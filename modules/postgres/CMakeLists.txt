@@ -42,49 +42,9 @@ if(WEAVE_POSTGRES_LDAP)
       DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/weave")
   endif()
 endif()
-install(FILES src/vendor/llhttp/LICENSE-MIT DESTINATION "${CMAKE_INSTALL_DATADIR}/weave/licenses" RENAME llhttp-LICENSE)
-install(FILES src/vendor/uriparser/COPYING.BSD-3-Clause DESTINATION "${CMAKE_INSTALL_DATADIR}/weave/licenses"
-  RENAME uriparser-LICENSE)
-
-# Private C parsers are embedded in the PostgreSQL archive, never exported as consumer dependencies.
 enable_language(C)
-function(weave_postgres_parser target prefix)
-  target_compile_features(${target} PRIVATE c_std_11)
-  if(MSVC)
-    target_compile_options(${target} PRIVATE "/FI${CMAKE_CURRENT_SOURCE_DIR}/src/${prefix}" /W3)
-    target_compile_definitions(${target} PRIVATE _CRT_SECURE_NO_WARNINGS)
-  else()
-    target_compile_options(${target} PRIVATE -include "${CMAKE_CURRENT_SOURCE_DIR}/src/${prefix}" -fvisibility=hidden)
-  endif()
-  if(WEAVE_ENABLE_ASAN)
-    if(MSVC)
-      target_compile_options(${target} PRIVATE /fsanitize=address /Zi)
-    else()
-      target_compile_options(${target} PRIVATE -fsanitize=address -fno-omit-frame-pointer)
-    endif()
-  endif()
-  set_target_properties(${target} PROPERTIES POSITION_INDEPENDENT_CODE ON)
-  target_sources(weave_postgres PRIVATE $<TARGET_OBJECTS:${target}>)
-endfunction()
-
-add_library(weave_postgres_http_parser OBJECT src/vendor/llhttp/src/api.c src/vendor/llhttp/src/http.c
-  src/vendor/llhttp/src/llhttp.c)
-target_include_directories(weave_postgres_http_parser PRIVATE src/vendor/llhttp/include)
-weave_postgres_parser(weave_postgres_http_parser oauth_llhttp_prefix.h)
-
-function(weave_postgres_uri_config)
-  set(PROJECT_VERSION 1.0.2)
-  set(HAVE_WPRINTF OFF)
-  set(HAVE_REALLOCARRAY OFF)
-  configure_file(src/vendor/uriparser/src/UriConfig.h.in uri/UriConfig.h)
-endfunction()
-weave_postgres_uri_config()
-add_library(weave_postgres_uri_parser OBJECT src/vendor/uriparser/src/UriCommon.c src/vendor/uriparser/src/UriMemory.c
-  src/vendor/uriparser/src/UriParseBase.c src/vendor/uriparser/src/UriParse.c
-  src/vendor/uriparser/src/UriIp4Base.c src/vendor/uriparser/src/UriIp4.c)
-target_include_directories(weave_postgres_uri_parser PRIVATE src/vendor/uriparser/include "${CMAKE_CURRENT_BINARY_DIR}/uri")
-weave_postgres_parser(weave_postgres_uri_parser oauth_uri_prefix.h)
-target_include_directories(weave_postgres PRIVATE src/vendor/uriparser/include)
+include("${PROJECT_SOURCE_DIR}/development/build/WeaveParsers.cmake")
+weave_embed_parsers(weave_postgres weave_pg)
 
 target_link_libraries(weave_postgres PUBLIC weave::tls weave::database
   PRIVATE $<BUILD_INTERFACE:weave_database_async> weave::local OpenSSL::Crypto ICU::uc ICU::i18n)

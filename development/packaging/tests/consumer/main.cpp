@@ -3,6 +3,8 @@
 #elif defined(WEAVE_USE_MYSQL)
 #include <weave/mysql.hpp>
 #include <weave/io.hpp>
+#elif defined(WEAVE_USE_HTTP)
+#include <weave/http.hpp>
 #elif defined(WEAVE_USE_REDIS)
 #include <weave/redis.hpp>
 #include <weave/io.hpp>
@@ -466,7 +468,24 @@ int main()
   if (weave::parse_port("8080") != 8080)
     return 5;
 
-#if defined(WEAVE_USE_REDIS)
+#if defined(WEAVE_USE_HTTP)
+  auto ctx = weave::Context::create();
+  if (!ctx)
+    return 1;
+  weave::http::Router router;
+  auto added = router.get("/user/:name", [](weave::http::Request &request) -> weave::Task<weave::http::Response> {
+    co_return weave::http::text(std::string(request.param("name").value_or("")));
+  });
+  if (!added)
+    return 2;
+  weave::http::Request request;
+  request.target = "/user/A%20B";
+  auto reply = ctx->run(router(request));
+  if (!reply || reply->body != "A B")
+    return 3;
+  auto invalid = ctx->run(weave::http::get("ftp://localhost"));
+  return invalid || invalid.error() != std::errc::invalid_argument;
+#elif defined(WEAVE_USE_REDIS)
   auto volatile disconnect = &weave::redis::Connection::disconnect;
   auto volatile execute = &weave::redis::Connection::execute;
   auto volatile get = &weave::redis::Connection::get;

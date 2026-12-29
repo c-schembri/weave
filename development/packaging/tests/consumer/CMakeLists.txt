@@ -31,7 +31,7 @@ if(NOT "postgres" IN_LIST WEAVE_EXPECTED_MODULES AND (TARGET ICU::uc OR TARGET I
   message(FATAL_ERROR "An unrequested PostgreSQL dependency leaked into the consumer")
 endif()
 
-foreach(component IN ITEMS core json database io runtime tcp udp local sync tls postgres mysql redis)
+foreach(component IN ITEMS core json database io runtime tcp udp local sync tls postgres http mysql redis)
   if(component IN_LIST WEAVE_EXPECTED_MODULES)
     if(NOT TARGET weave::${component})
       message(FATAL_ERROR "Missing transitive target weave::${component}")
@@ -58,6 +58,13 @@ foreach(component IN ITEMS core json database io runtime tcp udp local sync tls 
 endforeach()
 if(NOT "json" IN_LIST WEAVE_INSTALLED_MODULES AND EXISTS "${WEAVE_PREFIX}/include/glaze")
   message(FATAL_ERROR "Unselected JSON dependency headers were installed")
+endif()
+if("json" IN_LIST WEAVE_INSTALLED_MODULES AND "http" IN_LIST WEAVE_INSTALLED_MODULES)
+  if(NOT EXISTS "${WEAVE_PREFIX}/include/weave/http/json.hpp")
+    message(FATAL_ERROR "The HTTP JSON adapter header was not installed")
+  endif()
+elseif(EXISTS "${WEAVE_PREFIX}/include/weave/http/json.hpp")
+  message(FATAL_ERROR "The HTTP JSON adapter needs both HTTP and JSON")
 endif()
 
 enable_testing()

@@ -12,6 +12,7 @@ Start with the [project README](../README.md), then open the guide for the featu
 | [UDP](../modules/udp/README.md) | Datagram sockets, batching, truncation and cancellation |
 | [Synchronization](../modules/sync/README.md) | Bounded channels and semaphores |
 | [TLS](../modules/tls/README.md) | Verified connections, mTLS, sessions, revocation and credential policy |
+| [HTTP](../modules/http/README.md) | HTTP/1.1 and HTTP/2 clients, routing, middleware, JSON, ALPN and connection lifetime |
 | [PostgreSQL](../modules/postgres/README.md) | Connect, execute and map rows into structs |
 | [MySQL](../modules/mysql/README.md) | Connect, execute and map rows into structs |
 | [Redis](../modules/redis/README.md) | RESP2/RESP3, Streams, pub/sub, Cluster/Sentinel, TLS and blocking APIs |

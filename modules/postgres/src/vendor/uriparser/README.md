@@ -11,3 +11,8 @@ components. A first-party prefix header renames C linkage to `weave_pg_*`, avoid
 collisions with another uriparser in a consumer. No native types or headers are
 installed. Library-only consumers do not fetch dependencies. Do not reformat or
 patch the upstream code; its license is installed with PostgreSQL.
+
+HTTP compiles a separately prefixed copy, including the unmodified
+`UriEscape.c`, `UriQuery.c` and `UriResolve.c` from the same commit for
+parameter encoding/decoding and redirect resolution. The PostgreSQL
+archive does not include these additional sources.

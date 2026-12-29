@@ -14,6 +14,8 @@
     "${workspaceFolder}/modules/local/include",
     "${workspaceFolder}/modules/sync/include",
     "${workspaceFolder}/modules/tls/include",
+    "${workspaceFolder}/modules/http/include",
+    "${workspaceFolder}/modules/http/adapters/json/include",
     "${workspaceFolder}/modules/postgres/include",
     "${workspaceFolder}/modules/mysql/include"
   ],

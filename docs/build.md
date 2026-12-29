@@ -8,6 +8,7 @@
 | Windows networking | Windows x64, Visual Studio 2022 C++ workload |
 | Linux networking | GCC 14+, glibc, liburing 2.3+, pkg-config |
 | TLS | Separately installed, security-patched OpenSSL 3.5+ |
+| HTTP | TLS dependencies, zlib, and a C compiler for embedded llhttp, uriparser and nghttp2 |
 | PostgreSQL | TLS dependencies, ICU 70+, a C compiler for private vendored parsers |
 | MySQL | TLS dependencies; no native MySQL client SDK |
 | Redis | TLS dependencies; no hiredis or database SDK |
@@ -37,7 +38,11 @@ target_link_libraries(my_app PRIVATE weave::tcp weave::runtime)
 Required dependencies are selected automatically. Core, Database and JSON are header-only;
 other modules are static libraries. Database depends only on Core. Its private async
 pool support uses IO/Sync without becoming an installed component. TCP does not
-require Runtime, and Runtime does not require TCP. TLS adds TCP/Sync/OpenSSL;
+require Runtime, and Runtime does not require TCP. TLS adds TCP/Sync/OpenSSL.
+HTTP adds TLS and zlib, with no Runtime, database or external parser dependency.
+Set `ZLIB_ROOT` for nonstandard installations and `WEAVE_HTTP_RUNTIME_DIR`
+for Windows examples/tests if the zlib DLL is not beside the detected prefix.
+Selecting both `http` and `json` also installs the optional `<weave/http/json.hpp>` adapter.
 PostgreSQL adds Database, private JSON parsing, TLS, private local transport, OpenSSL Crypto and ICU.
 MySQL adds Database and TLS, with private OpenSSL Crypto authentication; it does not depend on PostgreSQL or Runtime.
 Redis adds TLS, portable Database pool inventory and private OpenSSL Crypto cleansing;
@@ -57,6 +62,7 @@ There is no all-features umbrella target or shared-library ABI/export support.
 | Local sockets | `<weave/local.hpp>` | `weave::local` |
 | Channels/semaphores | `<weave/sync.hpp>` | `weave::sync` |
 | TLS | `<weave/tls.hpp>` | `weave::tls` |
+| HTTP | `<weave/http.hpp>` | `weave::http` |
 | PostgreSQL | `<weave/postgres.hpp>` | `weave::postgres` |
 | MySQL | `<weave/mysql.hpp>` | `weave::mysql` |
 | Redis | `<weave/redis.hpp>` | `weave::redis` |
@@ -82,7 +88,7 @@ find_package(weave CONFIG REQUIRED COMPONENTS tcp)
 target_link_libraries(my_app PRIVATE weave::tcp)
 ```
 
-Components are `core`, `json`, `database`, `io`, `runtime`, `tcp`, `udp`, `local`, `sync`, `tls`,
+Components are `core`, `json`, `database`, `io`, `runtime`, `tcp`, `udp`, `local`, `sync`, `tls`, `http`,
 `postgres`, `mysql` and `redis`; each exports `weave::<component>`. Weave's public headers are self-contained
 and have no native OS header dependency.
 

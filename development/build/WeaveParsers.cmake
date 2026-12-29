@@ -1,0 +1,51 @@
+# Compile each embedded copy with its own private C ABI. The pinned sources
+# and the symbol lists are maintained alongside the original OAuth integration.
+function(weave_embed_parsers owner symbol_prefix)
+  set(parser_root "${PROJECT_SOURCE_DIR}/modules/postgres/src")
+  target_include_directories(${owner} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/private" "${parser_root}/vendor/llhttp/include")
+  install(FILES "${parser_root}/vendor/llhttp/LICENSE-MIT"
+    DESTINATION "${CMAKE_INSTALL_DATADIR}/weave/licenses" RENAME llhttp-LICENSE)
+  install(FILES "${parser_root}/vendor/uriparser/COPYING.BSD-3-Clause"
+    DESTINATION "${CMAKE_INSTALL_DATADIR}/weave/licenses" RENAME uriparser-LICENSE)
+
+  function(weave_embed_parser target prefix)
+    file(READ "${parser_root}/${prefix}" symbols)
+    string(REPLACE "weave_pg_" "${symbol_prefix}_" symbols "${symbols}")
+    file(CONFIGURE OUTPUT "private/${prefix}" CONTENT "${symbols}" @ONLY)
+    target_compile_features(${target} PRIVATE c_std_11)
+    if(MSVC)
+      target_compile_options(${target} PRIVATE "/FI${CMAKE_CURRENT_BINARY_DIR}/private/${prefix}" /W3)
+      target_compile_definitions(${target} PRIVATE _CRT_SECURE_NO_WARNINGS)
+    else()
+      target_compile_options(${target} PRIVATE -include "${CMAKE_CURRENT_BINARY_DIR}/private/${prefix}" -fvisibility=hidden)
+    endif()
+    if(WEAVE_ENABLE_ASAN)
+      if(MSVC)
+        target_compile_options(${target} PRIVATE /fsanitize=address /Zi)
+      else()
+        target_compile_options(${target} PRIVATE -fsanitize=address -fno-omit-frame-pointer)
+      endif()
+    endif()
+    set_target_properties(${target} PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    target_sources(${owner} PRIVATE $<TARGET_OBJECTS:${target}>)
+  endfunction()
+
+  add_library(${owner}_http_parser OBJECT ${parser_root}/vendor/llhttp/src/api.c ${parser_root}/vendor/llhttp/src/http.c
+    ${parser_root}/vendor/llhttp/src/llhttp.c)
+  target_include_directories(${owner}_http_parser PRIVATE ${parser_root}/vendor/llhttp/include)
+  weave_embed_parser(${owner}_http_parser oauth_llhttp_prefix.h)
+
+  function(weave_uri_config)
+    set(PROJECT_VERSION 1.0.2)
+    set(HAVE_WPRINTF OFF)
+    set(HAVE_REALLOCARRAY OFF)
+    configure_file(${parser_root}/vendor/uriparser/src/UriConfig.h.in uri/UriConfig.h)
+  endfunction()
+  weave_uri_config()
+  set(uri "${parser_root}/vendor/uriparser/src")
+  add_library(${owner}_uri_parser OBJECT ${uri}/UriCommon.c ${uri}/UriMemory.c
+    ${uri}/UriParseBase.c ${uri}/UriParse.c ${uri}/UriIp4Base.c ${uri}/UriIp4.c)
+  target_include_directories(${owner}_uri_parser PRIVATE ${parser_root}/vendor/uriparser/include "${CMAKE_CURRENT_BINARY_DIR}/uri")
+  weave_embed_parser(${owner}_uri_parser oauth_uri_prefix.h)
+  target_include_directories(${owner} PRIVATE ${parser_root}/vendor/uriparser/include)
+endfunction()

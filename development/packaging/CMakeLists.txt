@@ -26,6 +26,7 @@ if(WEAVE_BUILD_TESTS)
       "-DWEAVE_TEST_MODULES=${component}"
       "-DWEAVE_ASAN=${WEAVE_ENABLE_ASAN}"
       "-DWEAVE_PACKAGE_TLS=$<TARGET_EXISTS:weave_tls>"
+      "-DWEAVE_PACKAGE_HTTP=$<TARGET_EXISTS:weave_http>"
       "-DWEAVE_PACKAGE_POSTGRES=$<TARGET_EXISTS:weave_postgres>"
       "-DWEAVE_PACKAGE_MYSQL=$<TARGET_EXISTS:weave_mysql>"
       "-DWEAVE_PACKAGE_REDIS=$<TARGET_EXISTS:weave_redis>"
@@ -39,6 +40,8 @@ if(WEAVE_BUILD_TESTS)
       "-DOPENSSL_ROOT_DIR=${OPENSSL_ROOT_DIR}"
       "-DOPENSSL_USE_STATIC_LIBS=${OPENSSL_USE_STATIC_LIBS}"
       "-DWEAVE_TLS_RUNTIME_DIR=${WEAVE_TLS_RUNTIME_DIR}"
+      "-DWEAVE_HTTP_RUNTIME_DIR=${WEAVE_HTTP_RUNTIME_DIR}"
+      "-DZLIB_ROOT=${ZLIB_ROOT}"
       -P "${PROJECT_SOURCE_DIR}/development/packaging/tests/components.cmake")
     set(package_timeout 180)
     if(component STREQUAL "postgres" OR (component STREQUAL "all" AND TARGET weave_postgres))

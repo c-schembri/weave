@@ -1,0 +1,7 @@
+foreach(example IN ITEMS client server)
+  add_executable(http_${example} hello/${example}.cpp)
+  target_link_libraries(http_${example} PRIVATE weave::http)
+  weave_no_exceptions(http_${example})
+  weave_http_runtime(http_${example})
+  set_target_properties(http_${example} PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/$<CONFIG>")
+endforeach()
