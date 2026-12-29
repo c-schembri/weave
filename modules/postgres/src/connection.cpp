@@ -3670,7 +3670,7 @@ struct Connection::Impl {
     co_return value;
   }
 
-  Task<void> finish([[maybe_unused]] Borrow borrow = {})
+  Task<void> disconnect([[maybe_unused]] Borrow borrow = {})
   {
     co_await cancellation_point();
     if (copy == CopyMode::pipeline || copy == CopyMode::both || copy == CopyMode::exchange)
@@ -5458,9 +5458,9 @@ Task<Notification> Connection::wait_notification()
   return state().wait_notification(Borrow{*this});
 }
 
-Task<void> Connection::finish()
+Task<void> Connection::disconnect()
 {
-  return state().finish(Borrow{*this});
+  return state().disconnect(Borrow{*this});
 }
 
 Result<void> Connection::close() noexcept

@@ -59,8 +59,8 @@ static weave::Task<void> observe(pg::Options options)
   check(retained.size() == 16 && retained.front().payload == "0" && retained.back().payload == "7");
   auto previous = listener.on_notification({});
   check(previous && *previous);
-  co_await listener.finish();
-  co_await source.finish();
+  co_await listener.disconnect();
+  co_await source.disconnect();
 }
 
 static void blocking(pg::Options options)
@@ -80,7 +80,7 @@ static void blocking(pg::Options options)
     check(event && event->payload == "blocking");
   }
   check(count == 1 && listener->take_notifications().empty());
-  check(bool(listener->finish()));
+  check(bool(listener->disconnect()));
 }
 
 int main()

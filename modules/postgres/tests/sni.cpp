@@ -59,7 +59,7 @@ static weave::Task<void> session(pg::Options options, std::string mode)
   co_await old->request();
   co_await current->request();
   check(connection->open());
-  co_await connection->finish();
+  co_await connection->disconnect();
 }
 
 static void blocking(pg::Options options, const std::string &mode)
@@ -88,7 +88,7 @@ static void blocking(pg::Options options, const std::string &mode)
   check(old->request_blocking().has_value());
   check(current->request_blocking().has_value());
   check(connection->open());
-  check(connection->finish().has_value());
+  check(connection->disconnect().has_value());
 }
 
 static void parsing()

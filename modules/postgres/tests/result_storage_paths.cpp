@@ -83,7 +83,7 @@ static weave::Task<void> row_session(pg::Options options)
     check(recovered.size() == 1);
     memory_test::inspect(recovered.front());
     co_await connection.reset(options);
-    co_await connection.finish();
+    co_await connection.disconnect();
   }
   retained.verify();
 }
@@ -109,7 +109,7 @@ static void row_blocking(pg::Options options)
     check(recovered && recovered->size() == 1);
     memory_test::inspect(recovered->front());
     check(connection->reset(options).has_value());
-    check(connection->finish().has_value());
+    check(connection->disconnect().has_value());
   }
   retained.verify();
 }
@@ -173,7 +173,7 @@ static weave::Task<void> replication_session(pg::Options options)
     completion(retained, last);
     identity(co_await connection.query("IDENTIFY_SYSTEM"));
     co_await connection.reset(options);
-    co_await connection.finish();
+    co_await connection.disconnect();
   }
   completion(retained, last);
   auto tag = std::move(retained.back().command);
@@ -215,7 +215,7 @@ static void replication_blocking(pg::Options options)
     check(reusable.has_value());
     identity(*reusable);
     check(connection->reset(options).has_value());
-    check(connection->finish().has_value());
+    check(connection->disconnect().has_value());
   }
   completion(retained, last);
   auto tag = std::move(retained.back().command);

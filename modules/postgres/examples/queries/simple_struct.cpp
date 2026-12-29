@@ -22,7 +22,7 @@ static weave::Task<void> example(weave::pg::Options options)
     WEAVE_LOG_INFO("Shipment %lld for %s", static_cast<long long>(shipment->id), shipment->recipient.c_str());
   }
 
-  co_await db.finish();
+  co_await db.disconnect();
 }
 
 int main(int argc, char **argv)

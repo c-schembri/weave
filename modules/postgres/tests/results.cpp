@@ -63,7 +63,7 @@ static weave::Task<void> exercise(weave::Context &ctx, pg::Options options, std:
       check(result && !result->result && result->error.sqlstate() == "22012" && connection.open());
       check(pg::status_name(*result) == "sql_error");
       auto retained = *result;
-      co_await connection.finish();
+      co_await connection.disconnect();
       check(retained.error.message() == "retained failure");
     } else {
       check(!result && result.error() == pg::Error::protocol && !connection.open());
@@ -120,7 +120,7 @@ static weave::Task<void> exercise(weave::Context &ctx, pg::Options options, std:
   auto reusable = co_await connection.query_outcomes("NOOP");
   check(reusable.size() == 1 && reusable[0].result->kind == pg::ResultKind::command);
   check(connection.last_error().fields.empty());
-  co_await connection.finish();
+  co_await connection.disconnect();
   outcomes(retained);
 }
 
@@ -141,7 +141,7 @@ int main(int argc, char **argv)
     check(results.has_value());
     outcomes(*results);
     check(connection->query_outcomes("NOOP").has_value());
-    check(connection->finish().has_value());
+    check(connection->disconnect().has_value());
     outcomes(*results);
   }
 #if defined(WEAVE_POSTGRES_TEST_RUNTIME)

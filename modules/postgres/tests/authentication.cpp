@@ -32,7 +32,7 @@ static weave::Task<void> check(weave::pg::Options options, std::string expected,
   auto rows = co_await connection->query("SELECT 42");
   if (rows.size() != 1 || rows[0].rows.size() != 1 || rows[0].rows[0][0].integer<int>() != 42)
     co_await weave::fail(std::errc::bad_message);
-  co_await connection->finish();
+  co_await connection->disconnect();
 }
 
 int main(int argc, char **argv)

@@ -228,7 +228,7 @@ public:
   /// Copy a cancellation snapshot independent of later reset/close, usable through its own driver.
   Result<CancelHandle> cancel_handle() const;
   /// Gracefully send Terminate and close; blocks for protocol I/O.
-  Result<void> finish();
+  Result<void> disconnect();
   /// Reconnect synchronously using owned options: copy an lvalue or transfer with std::move(options).
   /// The source Options need not outlive this call or the reconnected session.
   Result<void> reset(Options options);

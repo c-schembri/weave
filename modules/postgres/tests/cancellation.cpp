@@ -34,7 +34,7 @@ static weave::Task<Handles> sessions(pg::Options options, bool reset)
   auto current = connection.cancel_handle();
   if (!current)
     co_await weave::fail(current.error());
-  co_await connection.finish();
+  co_await connection.disconnect();
   co_return Handles{std::move(*original), std::move(*current)};
 }
 
@@ -72,7 +72,7 @@ static weave::Task<void> deferred_cancel_reset(pg::Options options)
   auto pending = connection.request_cancel();
   co_await connection.reset(options);
   co_await std::move(pending);
-  co_await connection.finish();
+  co_await connection.disconnect();
 }
 
 static weave::Task<weave::Task<void>> detached_request(pg::Options options, bool move)
@@ -81,9 +81,9 @@ static weave::Task<weave::Task<void>> detached_request(pg::Options options, bool
   auto pending = connection.request_cancel();
   if (move) {
     auto relocated = std::move(connection);
-    co_await relocated.finish();
+    co_await relocated.disconnect();
   } else {
-    co_await connection.finish();
+    co_await connection.disconnect();
   }
   co_return std::move(pending);
 }
@@ -99,10 +99,10 @@ static weave::Result<weave::Task<void>> deferred_request(pg::Options options, bo
 static weave::Task<void> closed_request(pg::Options options)
 {
   auto connection = co_await pg::connect(options);
-  co_await connection.finish();
+  co_await connection.disconnect();
   auto pending = connection.request_cancel();
   co_await connection.reset(options);
-  co_await connection.finish();
+  co_await connection.disconnect();
   co_await std::move(pending);
 }
 

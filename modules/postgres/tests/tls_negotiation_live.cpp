@@ -114,7 +114,7 @@ static weave::Task<void> live(weave::pg::Options configuration)
   check(result.size() == 1 && result.front().rows.size() == 1 && result.front().rows.front().size() == 1);
   check(result.front().rows.front().front().bytes() == "43");
 
-  co_await connection.finish();
+  co_await connection.disconnect();
 }
 
 static void blocking_cancel(weave::pg::BlockingConnection &connection, weave::pg::Options configuration)
@@ -149,7 +149,7 @@ static void blocking_cancel(weave::pg::BlockingConnection &connection, weave::pg
         else
           dispatched = true;
 
-        if (auto finish = observer->finish(); !finish && !cancel_error)
+        if (auto finish = observer->disconnect(); !finish && !cancel_error)
           cancel_error = finish.error();
         return;
       }
@@ -202,7 +202,7 @@ int main()
       result.has_value() && result->size() == 1 && result->front().rows.size() == 1 &&
       result->front().rows.front().size() == 1);
     check(result->front().rows.front().front().bytes() == "44");
-    check(blocking->finish().has_value());
+    check(blocking->disconnect().has_value());
 
 #if defined(WEAVE_POSTGRES_TEST_RUNTIME)
     const std::array schedulers{weave::Scheduler::worker_affine, weave::Scheduler::work_stealing};

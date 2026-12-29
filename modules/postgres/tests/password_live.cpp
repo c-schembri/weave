@@ -111,7 +111,7 @@ static weave::Task<void> live(weave::Context &ctx, pg::Options options, std::str
   if (!old)
     std::printf("Old password rejection SQLSTATE: %s\n", pg::sqlstate(old.error()).c_str());
   check(!old && pg::sqlstate(old.error()) == "28P01");
-  co_await renewed.finish();
+  co_await renewed.disconnect();
 
   auto injection = co_await weave::as_result(connection.change_password("weave\"; SELECT 1; --", "pencil"));
   check(!injection && pg::sqlstate(injection.error()) == "42704" && connection.open());
@@ -129,7 +129,7 @@ static weave::Task<void> live(weave::Context &ctx, pg::Options options, std::str
   auto aborted = co_await weave::as_result(connection.password_verifier(options.user, "pencil"));
   check(!aborted && pg::sqlstate(aborted.error()) == "25P02" && connection.open());
   co_await connection.query("ROLLBACK");
-  co_await connection.finish();
+  co_await connection.disconnect();
 }
 
 #if defined(WEAVE_POSTGRES_TEST_RUNTIME)
@@ -138,7 +138,7 @@ static weave::Task<void> session(pg::Options options)
   auto connection = co_await pg::connect(std::move(options));
   auto verifier = co_await connection.password_verifier("weave", "pencil");
   check(verifier.starts_with("SCRAM-SHA-256$4096:"));
-  co_await connection.finish();
+  co_await connection.disconnect();
 }
 #endif
 
@@ -162,10 +162,10 @@ static weave::Task<void> legacy_changes(pg::Options options)
     check(renewed.authentication_method() == pg::Authentication::md5);
     auto old = co_await weave::as_result(pg::connect(options));
     check(!old && pg::sqlstate(old.error()) == "28P01");
-    co_await renewed.finish();
+    co_await renewed.disconnect();
     co_await connection.change_password(options.user, options.password, policy);
   }
-  co_await connection.finish();
+  co_await connection.disconnect();
 }
 
 int main()
@@ -227,7 +227,7 @@ int main()
   check(verifier && verifier->starts_with("SCRAM-SHA-256$4096:"));
   auto changed = blocking->change_password("weave", password);
   check(changed && changed->command == "ALTER ROLE");
-  check(static_cast<bool>(blocking->finish()));
+  check(static_cast<bool>(blocking->disconnect()));
 #if defined(WEAVE_POSTGRES_TEST_RUNTIME)
   const std::array schedulers{weave::Scheduler::worker_affine, weave::Scheduler::work_stealing};
   for (auto scheduler : schedulers) {

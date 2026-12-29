@@ -70,7 +70,7 @@ static weave::Task<void> session(pg::Options options, bool success)
   co_await old->request();
   co_await current->request();
   check(connection->open());
-  co_await connection->finish();
+  co_await connection->disconnect();
 }
 
 static void blocking(pg::Options options, bool success)
@@ -99,7 +99,7 @@ static void blocking(pg::Options options, bool success)
   check(old->request_blocking().has_value());
   check(current->request_blocking().has_value());
   check(connection->open());
-  check(connection->finish().has_value());
+  check(connection->disconnect().has_value());
 }
 
 int main(int argc, char **argv)

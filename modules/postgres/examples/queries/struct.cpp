@@ -49,7 +49,7 @@ static weave::Task<void> example(pg::Options options)
     }
   }
 
-  co_await db.finish();
+  co_await db.disconnect();
 }
 
 int main(int argc, char **argv)

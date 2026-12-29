@@ -160,7 +160,7 @@ weave::Task<void> replication(pg::Options options)
   if (!valid_identity(co_await connection.query("IDENTIFY_SYSTEM")))
     co_await weave::fail(std::errc::bad_message);
 
-  co_await connection.finish();
+  co_await connection.disconnect();
 
   options.replication = pg::Replication::database;
   auto database = co_await pg::connect(options);
@@ -172,7 +172,7 @@ weave::Task<void> replication(pg::Options options)
     sql.front().rows.front().front().bytes() != "42")
     co_await weave::fail(std::errc::bad_message);
 
-  co_await database.finish();
+  co_await database.disconnect();
 }
 
 weave::Result<void> replication_blocking(pg::Options options)
@@ -222,7 +222,7 @@ weave::Result<void> replication_blocking(pg::Options options)
   if (!results || !valid_completion(*results))
     return std::unexpected(std::make_error_code(std::errc::bad_message));
 
-  return connection->finish();
+  return connection->disconnect();
 }
 
 } // namespace fixture

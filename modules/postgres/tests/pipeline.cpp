@@ -476,7 +476,7 @@ static weave::Task<void> pipeline_lifetime(weave::u16 port)
     auto ordinary = co_await weave::as_result(connection.query("SELECT 1"));
     REQUIRE_FALSE(ordinary);
     CHECK(ordinary.error() == pg::Error::busy);
-    auto terminate = co_await weave::as_result(connection.finish());
+    auto terminate = co_await weave::as_result(connection.disconnect());
     REQUIRE_FALSE(terminate);
     CHECK(terminate.error() == pg::Error::busy);
     CHECK(connection.open());

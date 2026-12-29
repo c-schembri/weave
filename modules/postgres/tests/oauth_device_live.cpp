@@ -60,7 +60,7 @@ static weave::Task<void> session(pg::Options settings)
   rows(co_await connection.query("SELECT 42"), 42);
   co_await connection.reset(std::move(settings));
   rows(co_await connection.query("SELECT 43"), 43);
-  co_await connection.finish();
+  co_await connection.disconnect();
 }
 
 int main()
@@ -110,7 +110,7 @@ int main()
   auto second = blocking->query("SELECT 43");
   check(bool(second), "Blocking query after reset");
   rows(*second, 43);
-  check(bool(blocking->finish()), "Blocking finish");
+  check(bool(blocking->disconnect()), "Blocking disconnect");
   std::cout << "Blocking session/reset verified\n" << std::flush;
 
   unsigned expected_prompts = 4;

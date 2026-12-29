@@ -31,7 +31,7 @@ static weave::Task<void> example(weave::pg::Options options)
 
     std::printf("Shipment %lld for %s\n", static_cast<long long>(shipment->id), shipment->recipient.c_str());
   }
-  co_await db.finish();
+  co_await db.disconnect();
 }
 
 int main(int argc, char **argv)

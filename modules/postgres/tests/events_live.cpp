@@ -206,7 +206,7 @@ static void blocking(pg::Options options)
   check(results && results->size() == 2 && results->front().event_data(*key));
   copies(results->front(), *key, counts);
   check(bool(connection->reset(options)) && counts->reset == 1);
-  check(bool(connection->finish()));
+  check(bool(connection->disconnect()));
 }
 
 int main()

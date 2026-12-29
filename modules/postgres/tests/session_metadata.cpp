@@ -110,7 +110,7 @@ static weave::Task<void> session(pg::Options options)
   auto reset = snapshot(moved, 2);
   check(retained.server_options == "-c metadata.fixture=initial");
   check(reset.server_options == options.server_options);
-  co_await moved.finish();
+  co_await moved.disconnect();
   auto closed = moved.parameter("weave.fixture.value");
   check(!closed && closed.error() == pg::Error::closed);
   check(retained.server_version_number == reset.server_version_number);
@@ -140,7 +140,7 @@ static void blocking(pg::Options options)
   auto reset = snapshot(moved, 2);
   check(retained.server_options == "-c metadata.fixture=initial");
   check(reset.server_options == options.server_options);
-  check(moved.finish().has_value());
+  check(moved.disconnect().has_value());
   auto closed = moved.parameter("weave.fixture.value");
   check(!closed && closed.error() == pg::Error::closed);
   check(retained.server_version_number == reset.server_version_number);

@@ -207,7 +207,7 @@ static weave::Task<void> buffer_client(weave::u16 port, BufferBackend mode)
     }
   }
   CHECK(complete == (mode == BufferBackend::normal ? 2 : 1));
-  co_await database.finish();
+  co_await database.disconnect();
 }
 
 static weave::Task<void> exercise_buffers(weave::Context &ctx, BufferBackend mode)

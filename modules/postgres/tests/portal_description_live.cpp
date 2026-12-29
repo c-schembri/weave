@@ -92,7 +92,7 @@ static weave::Task<void> session(pg::Options options)
   auto no_data = co_await connection.describe_portal("");
   check(no_data.columns.empty() && no_data.parameter_types.empty() && no_data.rows.empty() && no_data.command.empty());
   co_await connection.query("COMMIT");
-  co_await connection.finish();
+  co_await connection.disconnect();
   columns(description, pg::Format::text);
   columns(bound, pg::Format::text);
   columns(binary, pg::Format::binary);
@@ -111,7 +111,7 @@ static void blocking(const pg::Options &options)
   auto missing = connection->describe_portal("probe");
   check(!missing && pg::sqlstate(missing.error()) == "34000" && connection->open());
   check(connection->query("ROLLBACK").has_value());
-  check(connection->finish().has_value());
+  check(connection->disconnect().has_value());
   columns(*description, pg::Format::text);
 }
 

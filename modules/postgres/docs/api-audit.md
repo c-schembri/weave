@@ -51,7 +51,7 @@ Weave mappings are in [connection.hpp](../include/weave/postgres/connection.hpp)
 | `PQconnectdb` | Mapped | `BlockingConnection::connect`; explicit `Options::parse/load` chooses ambient configuration behavior |
 | `PQconnectdbParams` | Mapped | Typed Options and blocking connect; not literal keyword-array/expand-dbname processing |
 | `PQsetdbLogin` | Mapped | Typed host/port/user/database/password/server_options fields and blocking connect |
-| `PQfinish` | Mapped | Owning destruction or `close`; `finish` also awaits protocol termination, and borrowers must drain |
+| `PQfinish` | Mapped | Owning destruction or `close`; `disconnect` also awaits protocol termination, and borrowers must drain |
 | `PQconndefaults` | Partial | Static option_schema and qualified owning Options::defaults expose metadata and explicit resolved nonsecret values; full keyword/deployment coverage remains open; strict loader errors/security defaults differ |
 | `PQconninfoParse` | Partial | Owning `Options::parse`, with documented supported/rejected keywords; not every libpq option |
 | `PQconninfo` | Partial | Owning configuration captures nonsecret typed startup settings and configured hosts; provider internals remain opaque, secrets are not exported, and full keyword/final deployment qualification remains open |

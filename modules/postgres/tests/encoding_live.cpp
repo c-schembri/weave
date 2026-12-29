@@ -76,7 +76,7 @@ static weave::Result<void> blocking_roundtrip(pg::Options options)
     return std::unexpected(rows.error());
   if (rows->size() != 1 || rows->front().rows.size() != 1 || rows->front().rows.front().front().bytes() != text)
     return std::unexpected(std::make_error_code(std::errc::bad_message));
-  return connection->finish();
+  return connection->disconnect();
 }
 
 static weave::Task<void> exercise(pg::Options options)
@@ -132,7 +132,7 @@ static weave::Task<void> exercise(pg::Options options)
     }
   }
   co_await connection.set_client_encoding(pg::Encoding::utf8);
-  co_await connection.finish();
+  co_await connection.disconnect();
   auto closed = connection.client_encoding();
   if (closed || closed.error() != pg::Error::closed)
     co_await weave::fail(std::errc::bad_message);

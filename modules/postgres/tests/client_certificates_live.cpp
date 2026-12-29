@@ -198,11 +198,11 @@ static weave::Task<void> session(pg::Options options, bool requests, bool succes
       weave::when_all(slow_query(*connection), cancel_after_notice(*connection)));
     check(scalar(co_await connection->query("SELECT 44")) == "44");
   }
-  auto finished = co_await weave::as_result(connection->finish());
+  auto finished = co_await weave::as_result(connection->disconnect());
   if (!finished) {
     std::fprintf(
       stderr,
-      "Session finish failure: category=%s value=%d message=%s\n",
+      "Session disconnect failure: category=%s value=%d message=%s\n",
       finished.error().category().name(),
       finished.error().value(),
       finished.error().message().c_str());
@@ -247,8 +247,8 @@ static void blocking_cancel(
         else
           dispatched = true;
         if (!failure)
-          phase = "observer finish";
-        auto finish = observer->finish();
+          phase = "observer disconnect";
+        auto finish = observer->disconnect();
         if (!finish && !failure)
           failure = finish.error();
         return;
@@ -322,7 +322,7 @@ static void blocking(pg::Options options, bool requests, bool success)
   blocking_cancel(*connection, options);
   rows = connection->query("SELECT 45");
   check(rows.has_value() && scalar(*rows) == "45");
-  check(connection->finish().has_value());
+  check(connection->disconnect().has_value());
 }
 
 int main()

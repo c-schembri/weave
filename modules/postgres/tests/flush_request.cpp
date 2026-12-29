@@ -125,7 +125,7 @@ static weave::Task<void> session(pg::Options options, bool live = false)
   }
   idle(connection);
   check(connection.on_trace({}));
-  co_await connection.finish();
+  co_await connection.disconnect();
 
   if (live)
     co_return;
@@ -159,7 +159,7 @@ static weave::Task<void> session(pg::Options options, bool live = false)
     check(pipeline->finish());
   }
   idle(limited);
-  co_await limited.finish();
+  co_await limited.disconnect();
 }
 
 static void blocking(pg::Options options, bool live = false)
@@ -195,7 +195,7 @@ static void blocking(pg::Options options, bool live = false)
     check(!pipeline->next()->has_value() && pipeline->finish());
   }
   idle(*connection);
-  check(connection->finish());
+  check(connection->disconnect());
 }
 
 static weave::Task<void> terminal(pg::Options options, std::string_view scenario, bool live = false)
@@ -224,7 +224,7 @@ static weave::Task<void> terminal(pg::Options options, std::string_view scenario
     idle(connection);
     co_await pipeline->flush();
     check(pipeline->finish());
-    co_await connection.finish();
+    co_await connection.disconnect();
     co_return;
   }
 

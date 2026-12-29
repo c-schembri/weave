@@ -236,12 +236,12 @@ static weave::Task<void> exercise(weave::Context &ctx, pg::Options options, std:
       check(connection->last_failure()->error == (reset ? std::error_code{} : reset.error()));
     }
     if (connection->open())
-      co_await connection->finish();
+      co_await connection->disconnect();
     co_return;
   }
   verify(report, mode, connection ? std::error_code{} : connection.error());
   if (connection)
-    co_await connection->finish();
+    co_await connection->disconnect();
 }
 
 int main(int argc, char **argv)
@@ -313,7 +313,7 @@ int main(int argc, char **argv)
         verify(report, mode, connection ? std::error_code{} : connection.error());
       }
       if (connection && connection->open())
-        check(connection->finish().has_value());
+        check(connection->disconnect().has_value());
     } else if (engine == "context") {
       auto ctx = weave::Context::create();
       check(ctx.has_value());

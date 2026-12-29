@@ -99,7 +99,7 @@ static weave::Task<void> mixed(pg::Options options)
   if (auto status = errors.finish(); !status)
     co_await weave::fail(status.error());
   co_await connection.query("SELECT 42");
-  co_await connection.finish();
+  co_await connection.disconnect();
 }
 
 static weave::Task<void> backup(pg::Options options)
@@ -133,7 +133,7 @@ static weave::Task<void> backup(pg::Options options)
   if (auto status = flow.finish(); !status)
     co_await weave::fail(status.error());
   co_await connection.query("IDENTIFY_SYSTEM");
-  co_await connection.finish();
+  co_await connection.disconnect();
 }
 
 static weave::Task<void> copy_lifetime(pg::Options options)
@@ -168,7 +168,7 @@ static weave::Task<void> copy_lifetime(pg::Options options)
   while (auto data = co_await connection.read_copy())
     received.append(reinterpret_cast<const char *>(data->data()), data->size());
   co_await check(received == "2\n");
-  co_await connection.finish();
+  co_await connection.disconnect();
 }
 
 static weave::Result<void> blocking(pg::Options options)
@@ -223,7 +223,7 @@ static weave::Result<void> blocking(pg::Options options)
     return std::unexpected(std::make_error_code(std::errc::bad_message));
   if (auto status = errors->finish(); !status)
     return status;
-  return connection->finish();
+  return connection->disconnect();
 }
 
 static weave::Result<void> blocking_backup(pg::Options options)
@@ -262,7 +262,7 @@ static weave::Result<void> blocking_backup(pg::Options options)
     return status;
   if (auto result = connection->query("IDENTIFY_SYSTEM"); !result)
     return std::unexpected(result.error());
-  return connection->finish();
+  return connection->disconnect();
 }
 
 static weave::Task<void> logical(pg::Options options, bool pgoutput, unsigned index, bool legacy = false)
@@ -372,8 +372,8 @@ static weave::Task<void> logical(pg::Options options, bool pgoutput, unsigned in
   if (pgoutput)
     co_await connection.query("DROP PUBLICATION " + publication);
   co_await connection.query("SELECT 42");
-  co_await connection.finish();
-  co_await writer.finish();
+  co_await connection.disconnect();
+  co_await writer.disconnect();
 }
 
 int main()

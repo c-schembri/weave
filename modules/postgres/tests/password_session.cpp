@@ -120,7 +120,7 @@ static weave::Task<void> exercise(weave::Context &ctx, pg::Options options, std:
   sensitive = false;
   auto reusable = co_await connection.query("NOOP");
   check(reusable.size() == 1 && reusable.front().command == "SELECT 1");
-  co_await connection.finish();
+  co_await connection.disconnect();
 }
 
 int main(int argc, char **argv)

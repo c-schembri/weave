@@ -125,7 +125,7 @@ static weave::Task<void> failure_reset(pg::Options options)
   check(connection.transaction() == pg::Transaction::idle);
   configuration(connection, attempted);
   check(!connection.last_failure()->error);
-  co_await connection.finish();
+  co_await connection.disconnect();
   check(connection.transaction() == pg::Transaction::unknown);
   configuration(connection, attempted);
 }
@@ -319,7 +319,7 @@ static weave::Task<void> session(pg::Options options, bool local = false)
   check(connection.copy_result().has_value());
   check(connection.on_trace({}).has_value());
 
-  co_await connection.finish();
+  co_await connection.disconnect();
   check(connection.transaction() == pg::Transaction::unknown);
   check(!connection.info() && connection.info().error() == pg::make_error_code(pg::Error::closed));
   metadata(retained, options, local);
@@ -345,7 +345,7 @@ static weave::Task<void> reset(pg::Options options)
   check(moved.transaction() == pg::Transaction::idle);
   check(!connection.info() && connection.info().error() == pg::make_error_code(pg::Error::closed));
   metadata(*moved.info(), next);
-  co_await moved.finish();
+  co_await moved.disconnect();
   check(moved.transaction() == pg::Transaction::unknown);
 }
 
@@ -465,7 +465,7 @@ int main()
     check(blocking->transaction() == pg::Transaction::unknown);
     check(moved.transaction() == pg::Transaction::idle);
     check(!blocking->info() && blocking->info().error() == pg::make_error_code(pg::Error::closed));
-    check(static_cast<bool>(moved.finish()));
+    check(static_cast<bool>(moved.disconnect()));
     check(moved.transaction() == pg::Transaction::unknown);
     metadata(*info, profile);
     check(!moved.info());

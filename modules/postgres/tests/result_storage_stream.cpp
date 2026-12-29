@@ -100,7 +100,7 @@ static weave::Task<void> session(pg::Options options)
     }
     check(exchange.finish());
   }
-  co_await connection.finish();
+  co_await connection.disconnect();
   observations.done();
   check((*events)[0] == (*events)[1]);
 }
@@ -127,7 +127,7 @@ static void blocking(pg::Options options)
     }
     check(exchange->finish());
   }
-  check(connection->finish());
+  check(connection->disconnect());
   observations.done();
 }
 

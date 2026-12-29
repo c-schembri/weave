@@ -179,7 +179,7 @@ static void blocking(pg::Options options)
       .payload_bytes = 0});
   check(previous && previous->handler, "Blocking owning save");
   check(bool(connection->query("SELECT 1")) && zero == 3, "Blocking application zero cap");
-  check(bool(connection->on_trace({})) && bool(connection->finish()), "Blocking disable before terminate");
+  check(bool(connection->on_trace({})) && bool(connection->disconnect()), "Blocking disable before terminate");
 }
 
 int main(int argc, char **argv)

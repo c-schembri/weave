@@ -98,7 +98,7 @@ static weave::Task<void> session(pg::Options options, std::string mode)
   auto rows = co_await connection->query("SELECT 42");
   check(rows.size() == 1 && rows[0].rows.size() == 1 && rows[0].rows[0][0].bytes() == "42");
   co_await connection->request_cancel();
-  co_await connection->finish();
+  co_await connection->disconnect();
 }
 
 static void blocking(pg::Options options, const std::string &mode)
@@ -112,7 +112,7 @@ static void blocking(pg::Options options, const std::string &mode)
   check(rows && rows->size() == 1 && (*rows)[0].rows.size() == 1 && (*rows)[0].rows[0][0].bytes() == "42");
   auto cancellation = connection->cancel_handle();
   check(cancellation.has_value() && cancellation->request_blocking().has_value());
-  check(connection->finish().has_value());
+  check(connection->disconnect().has_value());
 }
 
 static void exercise(const pg::Options &options, const std::string &mode)

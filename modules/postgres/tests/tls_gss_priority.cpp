@@ -40,7 +40,7 @@ static weave::Task<void> session(pg::Options options)
   rows = co_await connection.query("SELECT 42");
   check(rows.front().rows.front().front().bytes() == "42");
 
-  co_await connection.finish();
+  co_await connection.disconnect();
 }
 
 int main(int argc, char **argv)
@@ -75,7 +75,7 @@ int main(int argc, char **argv)
     check(blocking->reset(options).has_value());
     info = blocking->info();
     check(info.has_value() && info->gss_encrypted && !info->tls);
-    check(blocking->finish().has_value());
+    check(blocking->disconnect().has_value());
 
 #if defined(WEAVE_POSTGRES_TEST_RUNTIME)
     const std::array schedulers{weave::Scheduler::worker_affine, weave::Scheduler::work_stealing};

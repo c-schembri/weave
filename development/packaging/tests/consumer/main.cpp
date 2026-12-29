@@ -464,6 +464,11 @@ int main()
     return 5;
 
 #if defined(WEAVE_USE_MYSQL)
+  auto volatile disconnect = &weave::mysql::Connection::disconnect;
+  auto volatile blocking_disconnect = &weave::mysql::BlockingConnection::disconnect;
+  if (!disconnect || !blocking_disconnect)
+    return 2;
+
   auto ctx = weave::Context::create();
   if (!ctx)
     return 2;
@@ -478,7 +483,10 @@ int main()
   auto volatile blocking_request_flush = &weave::pg::BlockingPipeline::request_flush;
   auto volatile exchange = &weave::pg::Connection::exchange;
   auto volatile blocking_exchange = &weave::pg::BlockingConnection::exchange;
-  if (!attach || !blocking_attach || !request_flush || !blocking_request_flush || !exchange || !blocking_exchange)
+  auto volatile disconnect = &weave::pg::Connection::disconnect;
+  auto volatile blocking_disconnect = &weave::pg::BlockingConnection::disconnect;
+  if (!attach || !blocking_attach || !request_flush || !blocking_request_flush || !exchange || !blocking_exchange ||
+    !disconnect || !blocking_disconnect)
     return 2;
 
   weave::pg::Options configured{.user = "package-owner"};

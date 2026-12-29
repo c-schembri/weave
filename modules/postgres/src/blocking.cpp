@@ -619,9 +619,9 @@ Result<CancelHandle> BlockingConnection::cancel_handle() const
   return state().connection->cancel_handle();
 }
 
-Result<void> BlockingConnection::finish()
+Result<void> BlockingConnection::disconnect()
 {
-  return state().ctx->run(state().connection->finish());
+  return state().ctx->run(state().connection->disconnect());
 }
 
 Diagnostic BlockingConnection::last_error() const

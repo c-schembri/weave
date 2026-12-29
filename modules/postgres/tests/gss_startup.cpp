@@ -92,7 +92,7 @@ static weave::Task<void> exercise(pg::Options options, std::string mode)
   co_await connection.reset(options);
   co_await check(connection.authentication_method() == pg::Authentication::gss);
   co_await check(answer(co_await connection.execute("SELECT 42")));
-  co_await connection.finish();
+  co_await connection.disconnect();
 }
 
 static weave::Task<void> hostile(weave::Context &ctx, pg::Options options, std::string mode)

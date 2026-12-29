@@ -206,7 +206,7 @@ static weave::Task<void> client(weave::u16 port, Backend mode)
     auto results = co_await connection.query("SELECT 42");
     CHECK(results.size() == 1);
     CHECK(results.front().rows.front().front().integer<int>() == 42);
-    co_await connection.finish();
+    co_await connection.disconnect();
   } else {
     CHECK(failure == (mode == Backend::excessive ? pg::Error::resource_limit : pg::Error::protocol));
     CHECK_FALSE(connection.open());
@@ -371,7 +371,8 @@ static weave::Task<void> deadline_client(weave::u16 first, weave::u16 second, bo
 
   auto connection = co_await pg::connect(options);
   CHECK(connection.open());
-  co_await connection.finish();
+  co_await connection.disconnect();
+  CHECK_FALSE(connection.open());
 }
 
 TEST_CASE("PostgreSQL host deadlines drain before failover and parent cancellation stops further attempts")
@@ -428,7 +429,7 @@ static weave::Task<void> balanced_client(weave::u16 first, weave::u16 second, Ba
   if (mode == BalancedPeer::success) {
     REQUIRE(result);
     if (result)
-      co_await result->finish();
+      co_await result->disconnect();
     co_return;
   }
 
@@ -498,7 +499,7 @@ static weave::Task<void> balanced_address_client(weave::u16 port)
   options.host_balance = pg::HostBalance::random;
   for (unsigned iteration = 0; iteration < 8; ++iteration) {
     auto connection = co_await pg::connect(options);
-    co_await connection.finish();
+    co_await connection.disconnect();
   }
 }
 
@@ -647,7 +648,7 @@ static weave::Task<void> deferred_client(weave::u16 port)
   co_await pending_reset(connection, options, connection.fetch("portal"));
   co_await pending_reset(connection, options, connection.close_portal("portal"));
   co_await pending_reset(connection, options, connection.wait_notification());
-  co_await pending_reset(connection, options, connection.finish());
+  co_await pending_reset(connection, options, connection.disconnect());
   co_await pending_reset(connection, options, connection.for_each_row("SELECT 42", discard_row));
 
   namespace lo = pg::lo;
@@ -662,7 +663,7 @@ static weave::Task<void> deferred_client(weave::u16 port)
   co_await pending_reset(connection, options, lo::truncate(connection, 0, 0));
   co_await pending_reset(connection, options, lo::close(connection, 0));
   co_await pending_reset(connection, options, lo::remove(connection, 42));
-  co_await connection.finish();
+  co_await connection.disconnect();
 }
 
 TEST_CASE("PostgreSQL reset rejects every deferred session task without freeing its implementation")
@@ -694,7 +695,7 @@ static weave::Task<void> callback_client(weave::u16 port)
   pg::Options options{.host = "127.0.0.1", .port = port, .user = "test", .plaintext = true};
   auto connection = co_await pg::connect(options);
   co_await connection.for_each_row("SELECT 42", ResetFromRow{connection, options});
-  co_await connection.finish();
+  co_await connection.disconnect();
 }
 
 TEST_CASE("PostgreSQL row callbacks retain session metadata through nested reset rejection")

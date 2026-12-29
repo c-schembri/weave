@@ -165,7 +165,7 @@ static weave::Task<void> hostile_transport(weave::Context &context, pg::Options 
       if (!connection)
         co_await weave::fail(connection.error());
       co_await check(!connection->gss_encrypted());
-      co_await connection->finish();
+      co_await connection->disconnect();
     } else {
       co_await check(!connection);
       co_await check(diagnostic.message().find("untrusted") == std::string_view::npos);
@@ -228,7 +228,7 @@ static weave::Task<void> fallback(weave::Context &context, pg::GssContext provid
   options.tls_options = weave::TlsClientOptions{.ca_file = certificates.ca};
   auto connection = co_await pg::connect(options);
   co_await check(!connection.gss_encrypted());
-  co_await connection.finish();
+  co_await connection.disconnect();
   co_await std::move(*peer);
 }
 
@@ -314,7 +314,7 @@ static weave::Task<void> encrypted_login(pg::Options options, bool full)
     co_await check(connection.gss_encrypted());
     co_await check(answer(co_await connection.execute("SELECT 42")));
   }
-  co_await connection.finish();
+  co_await connection.disconnect();
 }
 
 static weave::Task<void> interrupted(pg::Connection &connection)
@@ -341,14 +341,14 @@ static weave::Task<void> encrypted_cancel(pg::Options options)
   co_await connection.reset(options);
   co_await std::move(pending);
   co_await check(answer(co_await connection.execute("SELECT 42")));
-  co_await connection.finish();
+  co_await connection.disconnect();
 }
 
 static weave::Task<weave::Task<void>> owning_cancel(pg::Options options)
 {
   auto connection = co_await pg::connect(options);
   auto pending = connection.request_cancel();
-  co_await connection.finish();
+  co_await connection.disconnect();
   co_return std::move(pending);
 }
 
@@ -370,7 +370,7 @@ static weave::Task<void> single_slot(pg::Options options)
     co_await weave::fail(closed.error());
   co_await connection.reset(options);
   co_await check(connection.gss_encrypted());
-  co_await connection.finish();
+  co_await connection.disconnect();
 }
 
 using RecordCount = unsigned (*)();
@@ -417,7 +417,7 @@ static weave::Task<void> record_cancellation(pg::Options options, std::string mo
   if (!stop) {
     co_await connection.reset(options);
     co_await check(answer(co_await connection.execute("SELECT 42")));
-    co_await connection.finish();
+    co_await connection.disconnect();
   }
 }
 
@@ -454,7 +454,7 @@ static int protected_suite(weave::u16 port, const char *cache)
     auto result = connection->execute("SELECT 42");
     if (!result || !answer(*result))
       return 1;
-    if (!connection->reset(options) || !connection->finish())
+    if (!connection->reset(options) || !connection->disconnect())
       return 1;
   }
   std::optional<weave::Task<void>> pending;

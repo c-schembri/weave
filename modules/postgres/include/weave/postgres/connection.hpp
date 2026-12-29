@@ -1008,7 +1008,7 @@ public:
   /// Wait for an owning LISTEN/NOTIFY event; session must not have a competing protocol reader.
   Task<Notification> wait_notification();
   /// Gracefully send Terminate and close the session; unlike close(), may perform network I/O.
-  Task<void> finish();
+  Task<void> disconnect();
   /// Reconnect using an owned configuration captured before the lazy Task starts.
   /// reset(options) copies; reset(std::move(options)) transfers. The source Options is not borrowed.
   Task<void> reset(Options options);

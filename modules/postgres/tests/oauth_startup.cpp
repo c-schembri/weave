@@ -501,7 +501,7 @@ static weave::Task<void> scenario(
       co_await weave::fail(result.error());
     if (result->authentication_method() != pg::Authentication::oauth)
       co_await weave::fail(std::errc::bad_message);
-    co_await result->finish();
+    co_await result->disconnect();
   };
   co_await weave::when_all(peer(listener, server_tls, counts, mode), client());
   bool early = mode == Mode::issuer_mismatch || mode == Mode::discovery_success || mode == Mode::duplicate_challenge ||

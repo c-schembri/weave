@@ -191,7 +191,7 @@ static weave::Task<void> client(pg::Options options, bool strict, const bool &ke
     co_await weave::fail(result.error());
   if (result->authentication_method() != pg::Authentication::sspi)
     co_await weave::fail(std::errc::bad_message);
-  co_await result->finish();
+  co_await result->disconnect();
 }
 
 static weave::Task<void> exchange(

@@ -180,7 +180,7 @@ static weave::Task<void> backlog(pg::Options options)
   check(saved && *saved);
   auto value = co_await connection.wait_notification();
   check(value.payload == "idle" && old_count == 0 && new_count == 1 && connection.take_notifications().empty());
-  co_await connection.finish();
+  co_await connection.disconnect();
 }
 
 static weave::Task<void> wait_once(pg::Connection &connection)
@@ -246,7 +246,7 @@ static void blocking(pg::Options options)
   check(bool(connection->query("ARM")));
   event = connection->wait_notification();
   check(event && event->payload == "idle" && count == 10);
-  check(bool(connection->finish()));
+  check(bool(connection->disconnect()));
 }
 
 int main(int argc, char **argv)

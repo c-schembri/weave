@@ -293,7 +293,7 @@ static weave::Task<void> weave_client(const Configuration &configuration, Contro
   control.advance(control.done);
   if (!co_await control.close_tasks.receive())
     co_await weave::fail(std::errc::operation_canceled);
-  co_await connection.finish();
+  co_await connection.disconnect();
 }
 
 using PqConnection = std::unique_ptr<PGconn, decltype(&PQfinish)>;

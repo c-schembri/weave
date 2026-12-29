@@ -167,7 +167,7 @@ static weave::Task<void> session(pg::Options options)
   auto reset = snapshot(moved, options, 2);
   check(reset.application_name == "after-reset" && retained.application_name == "before-reset");
   check(retained.hosts[0].name == "copy-mutated");
-  co_await moved.finish();
+  co_await moved.disconnect();
   check(!moved.open());
   auto closed = moved.configuration();
   check(closed.has_value() && closed->application_name == "after-reset");
@@ -207,7 +207,7 @@ static void blocking(pg::Options options)
   check(moved.reset(options).has_value());
   auto reset = snapshot(moved, options, 2);
   check(reset.application_name == "after-reset" && retained.application_name == "before-reset");
-  check(moved.finish().has_value());
+  check(moved.disconnect().has_value());
   auto closed = moved.configuration();
   check(closed.has_value() && closed->server_options == options.server_options);
 }

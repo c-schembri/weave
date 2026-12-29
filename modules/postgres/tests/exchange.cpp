@@ -66,7 +66,7 @@ static weave::Task<void> probe(pg::Options options, std::string mode)
     co_await weave::when_all(send(exchange), receive(exchange));
     if (auto status = exchange.finish(); !status)
       co_await weave::fail(status.error());
-    co_await connection.finish();
+    co_await connection.disconnect();
     co_return;
   }
 
@@ -126,7 +126,7 @@ static weave::Task<void> probe(pg::Options options, std::string mode)
     if (auto status = exchange.finish(); !status)
       co_await weave::fail(status.error());
     co_await connection.query("reuse");
-    co_await connection.finish();
+    co_await connection.disconnect();
   } else {
     co_await check(failure && !connection.open());
     if (sql_error)

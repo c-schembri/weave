@@ -11,7 +11,7 @@ stopped. **Before and percentage change are unavailable** for this implementatio
 
 Seven paired sequential samples alternate implementation order, using common
 iteration counts calibrated toward two seconds. Setup and cleanup are outside
-query timing; connect includes connection/authentication/finish. All consumed
+query timing; connect includes connection/authentication/disconnect. All consumed
 values and checksums matched. Protocol 3.0, required SCRAM, GSS disabled and
 client certificates disabled are pinned for both clients. TLS additionally pins
 verified TLS 1.3 and SCRAM-PLUS. Spread is `(max - min) / median`; throughput
@@ -152,7 +152,7 @@ python modules/postgres/benchmarks/run_concurrent.py \
 ```
 
 The runner's core reservation constrains client placement, not database affinity.
-Document server placement separately. Connect includes authentication/finish;
+Document server placement separately. Connect includes authentication/disconnect;
 Weave reuses credentials while libpq constructs TLS state per public connect.
 COPY inserts 1,000 text rows into a connection-private temporary table;
 large-object reads/overwrite/append transfer 64 KiB, without durable commits.

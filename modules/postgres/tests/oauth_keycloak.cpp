@@ -39,7 +39,7 @@ static weave::Task<void> session(pg::Options options)
   co_await connection.reset(options);
   check(connection.authentication_method() == pg::Authentication::oauth, "Reset authentication");
   rows(co_await connection.execute(sql));
-  co_await connection.finish();
+  co_await connection.disconnect();
 }
 
 static unsigned exercise(pg::Options options)
@@ -59,7 +59,7 @@ static unsigned exercise(pg::Options options)
   query = blocking->execute(sql);
   check(bool(query), "Blocking reset query");
   rows(*query);
-  check(bool(blocking->finish()), "Blocking finish");
+  check(bool(blocking->disconnect()), "Blocking disconnect");
 
   unsigned authorizations = 4;
 #if defined(WEAVE_POSTGRES_TEST_RUNTIME)

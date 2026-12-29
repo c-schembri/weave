@@ -73,7 +73,7 @@ static weave::Task<void> session(pg::Options settings)
   rows = co_await connection.query("SELECT 43");
   if (rows.size() != 1 || rows.front().rows.size() != 1 || rows.front().rows.front().front().integer<int>() != 43)
     co_await weave::fail(std::errc::bad_message);
-  co_await connection.finish();
+  co_await connection.disconnect();
 }
 
 int main()
@@ -139,7 +139,7 @@ int main()
     rows = blocking->query("SELECT 43");
     if (!rows || rows->front().rows.front().front().integer<int>() != 43)
       return 3;
-    if (auto finished = blocking->finish(); !finished)
+    if (auto finished = blocking->disconnect(); !finished)
       return weave::report_error(finished.error());
 
     unsigned expected_callbacks = 4;

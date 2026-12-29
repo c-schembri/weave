@@ -122,7 +122,7 @@ static weave::Task<void> local_client(std::string host, pg::ProtocolVersion vers
   auto handle = connection.cancel_handle();
   if (!handle)
     co_await weave::fail(handle.error());
-  co_await connection.finish();
+  co_await connection.disconnect();
   CHECK_FALSE(connection.open());
   co_await handle->request();
 }

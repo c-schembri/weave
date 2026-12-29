@@ -75,7 +75,7 @@ static weave::Task<void> exercise(pg::Options options, std::string mode)
   }
   co_await connection.reset(options);
   co_await check(connection.client_encoding() == pg::Encoding::utf8);
-  co_await connection.finish();
+  co_await connection.disconnect();
   auto closed = connection.client_encoding();
   co_await check(!closed && closed.error() == pg::Error::closed);
 }

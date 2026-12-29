@@ -38,7 +38,7 @@ static weave::Task<void> live_async(weave::pg::Options options, std::weak_ptr<in
   check(configuration.has_value() && configuration->tls_options->private_key_password_provider);
   auto result = co_await connection.query("SELECT 71");
   check(result.size() == 1 && result.front().rows.front().front().bytes() == "71");
-  co_await connection.finish();
+  co_await connection.disconnect();
 }
 
 static weave::Task<void> reset_failure(
@@ -142,7 +142,7 @@ static weave::Task<void> reset_ownership(
   check(weak.expired());
   result = co_await connection.query("SELECT 76");
   check(result.front().rows.front().front().bytes() == "76");
-  co_await connection.finish();
+  co_await connection.disconnect();
 }
 
 int main()
@@ -184,7 +184,7 @@ int main()
   lifetime.reset();
   check(blocking->reset(std::move(options)).has_value());
   check(weak.expired());
-  check(blocking->finish().has_value());
+  check(blocking->disconnect().has_value());
 
 #ifdef WEAVE_POSTGRES_TEST_RUNTIME
   const std::array schedulers{weave::Scheduler::worker_affine, weave::Scheduler::work_stealing};

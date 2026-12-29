@@ -188,7 +188,7 @@ static weave::Task<void> exercise(pg::Options options)
   check(!rejected && rejected.error() == std::errc::invalid_argument && database.open());
   while (co_await database.read_copy(buffer)) {
   }
-  co_await database.finish();
+  co_await database.disconnect();
 }
 
 int main()
@@ -261,5 +261,5 @@ int main()
     text.append(reinterpret_cast<const char *>(buffer.data()), (*received)->size);
   }
   check(text == std::string(20, 'z') + "\n");
-  check(blocking->finish().has_value());
+  check(blocking->disconnect().has_value());
 }

@@ -76,7 +76,7 @@ static weave::Task<void> session(pg::Options options, std::string mode)
     check(info.has_value() && info->tls && info->tls->negotiated_protocol == "postgresql");
   }
 
-  co_await result->finish();
+  co_await result->disconnect();
 }
 
 static void blocking(pg::Options options, const std::string &mode)
@@ -118,7 +118,7 @@ static void blocking(pg::Options options, const std::string &mode)
     check(info.has_value() && info->tls && info->tls->negotiated_protocol == "postgresql");
   }
 
-  check(result->finish().has_value());
+  check(result->disconnect().has_value());
 }
 
 int main(int argc, char **argv)

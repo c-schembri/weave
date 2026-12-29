@@ -227,7 +227,7 @@ It is not proof of rollback or of whether a command committed.
 [Cancellation and reset](connections.md#cancellation-and-reset).
 
 `close()` is immediate local teardown once operations have drained;
-`finish()` sends normal protocol termination asynchronously. Inspect
+`disconnect()` sends normal protocol termination asynchronously. Inspect
 `last_failure()` only after operations/leases drain.
 [Diagnostics and callbacks](observability.md).
 

@@ -60,7 +60,7 @@ static weave::Task<void> exercise(pg::Options options)
   {
     auto database = co_await pool.acquire();
     check(database->transaction() == pg::Transaction::idle && database->backend_process() == process);
-    co_await database->finish();
+    co_await database->disconnect();
   }
   {
     auto database = co_await pool.acquire();

@@ -162,14 +162,14 @@ static weave::Task<void> duplex_client(weave::u16 port)
     auto reset = co_await weave::as_result(connection.reset(options));
     CHECK_FALSE(reset);
     CHECK(reset.error() == pg::make_error_code(pg::Error::busy));
-    auto finish = co_await weave::as_result(connection.finish());
+    auto finish = co_await weave::as_result(connection.disconnect());
     CHECK_FALSE(finish);
     CHECK(finish.error() == pg::make_error_code(pg::Error::busy));
   }
   co_await weave::when_all(duplex_send(connection), duplex_read(connection));
   co_await connection.end_copy();
   CHECK(connection.copy_results()->size() == 2);
-  co_await connection.finish();
+  co_await connection.disconnect();
 }
 
 TEST_CASE("PostgreSQL COPY BOTH progresses both directions with queued writers")
@@ -277,7 +277,7 @@ static weave::Task<void> probe_client(weave::u16 port, CopyProbe mode)
       CHECK(completed.has_value());
       CHECK(connection.copy_results()->size() == 2);
       CHECK(connection.copy_results()->front().rows.front().front().bytes() == "42");
-      co_await connection.finish();
+      co_await connection.disconnect();
       co_return;
     }
     CHECK_FALSE(completed);

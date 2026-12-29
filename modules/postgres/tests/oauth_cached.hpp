@@ -235,7 +235,7 @@ static weave::Task<void> cached_scenario(
     if (success) {
       if (!result)
         co_await weave::fail(result.error());
-      co_await result->finish();
+      co_await result->disconnect();
       co_return;
     }
     std::error_code expected = pg::Error::authentication;

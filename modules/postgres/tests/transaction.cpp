@@ -154,7 +154,7 @@ static weave::Task<void> session(pg::Options options, std::string_view mode)
     state(connection, pg::Transaction::idle);
     auto moved = std::move(connection);
     state(connection, pg::Transaction::unknown);
-    co_await moved.finish();
+    co_await moved.disconnect();
     state(moved, pg::Transaction::unknown);
   } else if (mode == "cancel") {
     check(connection.cancel().has_value());
@@ -243,7 +243,7 @@ static void blocking(pg::Options options, std::string_view mode)
     state(*connection, pg::Transaction::idle);
     auto moved = std::move(*connection);
     state(*connection, pg::Transaction::unknown);
-    check(moved.finish().has_value());
+    check(moved.disconnect().has_value());
     state(moved, pg::Transaction::unknown);
   } else if (mode == "cancel") {
     check(connection->cancel().has_value());

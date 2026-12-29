@@ -99,7 +99,7 @@ static weave::Task<void> session(weave::Context &ctx, pg::Options options, std::
     if (reset) {
       auto info = result->info();
       check(info && same(info->authentication, report.authentication));
-      co_await result->finish();
+      co_await result->disconnect();
     } else {
       check(!result->open());
     }
@@ -111,7 +111,7 @@ static weave::Task<void> session(weave::Context &ctx, pg::Options options, std::
     check(info.has_value());
     check(same(info->authentication, report.authentication));
     auto moved = std::move(*result);
-    co_await moved.finish();
+    co_await moved.disconnect();
     check(same(info->authentication, report.authentication));
   }
   emit(report, result.has_value());
@@ -142,7 +142,7 @@ static void blocking(pg::Options options, std::string_view scenario)
     if (reset) {
       auto info = result->info();
       check(info && same(info->authentication, report.authentication));
-      check(result->finish().has_value());
+      check(result->disconnect().has_value());
     } else {
       check(!result->open());
     }
@@ -154,7 +154,7 @@ static void blocking(pg::Options options, std::string_view scenario)
     check(info.has_value());
     check(same(info->authentication, report.authentication));
     auto moved = std::move(*result);
-    check(moved.finish().has_value());
+    check(moved.disconnect().has_value());
     check(same(info->authentication, report.authentication));
   }
   emit(report, result.has_value());

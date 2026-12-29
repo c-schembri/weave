@@ -216,7 +216,7 @@ static weave::Task<void> session(pg::Options options)
   }
   co_await connection.reset(options);
   failure(retained);
-  co_await connection.finish();
+  co_await connection.disconnect();
   failure(retained);
   kind(description, pg::ResultKind::description);
   auto closed = co_await weave::as_result(connection.query_outcomes("SELECT 1"));
@@ -243,7 +243,7 @@ static void blocking(pg::Options options)
   kind(*reusable->result, pg::ResultKind::tuples);
   check(connection->reset(options).has_value());
   failure(result->back());
-  check(connection->finish().has_value());
+  check(connection->disconnect().has_value());
   failure(result->back());
 }
 

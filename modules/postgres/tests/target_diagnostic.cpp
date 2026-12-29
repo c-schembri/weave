@@ -67,7 +67,7 @@ static weave::Task<void> exercise(weave::Context &ctx, pg::Options options, std:
   if (mode == "success" || mode == "any") {
     check(connection.has_value());
     check(diagnostic.fields.empty());
-    co_await connection->finish();
+    co_await connection->disconnect();
   } else {
     check(!connection);
     failure(connection.error(), diagnostic, mode);
@@ -120,7 +120,7 @@ int main(int argc, char **argv)
     if (mode == "success" || mode == "any") {
       check(connection.has_value());
       check(diagnostic.fields.empty());
-      check(connection->finish().has_value());
+      check(connection->disconnect().has_value());
     } else {
       check(!connection);
       failure(connection.error(), diagnostic, mode);

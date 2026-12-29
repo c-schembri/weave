@@ -157,7 +157,7 @@ static weave::Task<void> session(weave::Context &ctx, pg::Options options, std::
     auto moved = std::move(connection);
     state(connection, pg::PipelineStatus::off);
     state(moved, pg::PipelineStatus::off);
-    co_await moved.finish();
+    co_await moved.disconnect();
     state(moved, pg::PipelineStatus::off);
     co_return;
   }
@@ -273,7 +273,7 @@ static void blocking(pg::Options options, std::string_view mode)
     auto moved = std::move(*connection);
     state(*connection, pg::PipelineStatus::off);
     state(moved, pg::PipelineStatus::off);
-    check(moved.finish());
+    check(moved.disconnect());
     state(moved, pg::PipelineStatus::off);
     return;
   }

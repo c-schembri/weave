@@ -36,7 +36,7 @@ static weave::Task<void> check_metadata(weave::pg::Options options, weave::pg::A
   auto rows = co_await connection.query("SELECT current_user");
   if (rows.size() != 1 || rows[0].rows.size() != 1 || rows[0].rows[0][0].bytes() != options.user)
     co_await weave::fail(std::errc::bad_message);
-  co_await connection.finish();
+  co_await connection.disconnect();
 }
 
 weave::Task<void> fixture::authentication(weave::pg::Options options)
@@ -87,7 +87,7 @@ weave::Result<void> fixture::authentication_blocking(weave::pg::Options options)
         return std::unexpected(rows.error());
       if (rows->size() != 1 || (*rows)[0].rows.size() != 1 || (*rows)[0].rows[0][0].bytes() != candidate.user)
         return std::unexpected(std::make_error_code(std::errc::bad_message));
-      if (auto finished = connection->finish(); !finished)
+      if (auto finished = connection->disconnect(); !finished)
         return finished;
     }
   }

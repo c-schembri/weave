@@ -187,7 +187,7 @@ static weave::Task<void> weave_loop(const Configuration &configuration, Metrics 
     for (std::size_t index = 0; index < configuration.count; ++index) {
       auto sample = Clock::now();
       auto connection = co_await weave::pg::connect(configuration.database);
-      co_await connection.finish();
+      co_await connection.disconnect();
       record(metrics, sample, 1);
     }
 
@@ -200,7 +200,7 @@ static weave::Task<void> weave_loop(const Configuration &configuration, Metrics 
   if (configuration.workload == "lo_read" || configuration.workload == "lo_write" ||
     configuration.workload == "lo_append") {
     co_await weave_large_objects(connection, configuration, metrics);
-    co_await connection.finish();
+    co_await connection.disconnect();
     co_return;
   }
   auto statement = sql(configuration);
@@ -290,7 +290,7 @@ static weave::Task<void> weave_loop(const Configuration &configuration, Metrics 
   metrics.seconds = std::chrono::duration<double>(Clock::now() - start).count();
   metrics.cpu = process_cpu() - cpu;
   metrics.allocations = allocations.finish();
-  co_await connection.finish();
+  co_await connection.disconnect();
 }
 
 static PGconn *pq_connect(const Configuration &configuration)
@@ -552,7 +552,7 @@ static weave::Task<std::size_t> weave_memory(
   consume(metrics, results.front());
   metrics.operations = results.front().rows.size();
   const auto retained = results.front().memory_size();
-  co_await connection.finish();
+  co_await connection.disconnect();
   co_return retained;
 }
 

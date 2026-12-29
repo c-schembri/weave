@@ -277,7 +277,7 @@ Retained results own accepted registrations/data, not their Connection. Result
 copy hooks explicitly select cloned/shared data; moves transfer without copy hooks.
 Registration failure rejects the registration; result-create/copy failure suppresses
 that observer on the destination without failing the query/value copy. Reset/destroy
-errors cannot veto cleanup. Close/finish end transport, not logical Connection
+errors cannot veto cleanup. Close/disconnect end transport, not logical Connection
 destruction. Pool return ends checkout observer state.
 
 Each registration serializes its callbacks, including result work on different

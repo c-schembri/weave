@@ -294,7 +294,7 @@ static weave::Task<void> session(pg::Options options, bool live = false)
     check(next == 3 && complete && !(co_await exchange.next()) && exchange.finish());
     retained.push_back(std::move(value));
   }
-  co_await connection.finish();
+  co_await connection.disconnect();
   retained.clear();
   check((*observed)[0] == (*observed)[1]);
 
@@ -316,7 +316,7 @@ static weave::Task<void> session(pg::Options options, bool live = false)
     }
     check(complete && next == 101 && chunks > 1 && exchange.finish());
   }
-  co_await limited.finish();
+  co_await limited.disconnect();
   auto oversized = co_await pg::connect(options);
   {
     auto exchange = co_await oversized.exchange("BIG", {.chunk_rows = 1});
@@ -460,7 +460,7 @@ static void blocking(pg::Options options, bool live = false)
     }
     check(next == 6 && complete && exchange->finish());
   }
-  check(connection->finish());
+  check(connection->disconnect());
 
   if (live)
     return;
@@ -486,7 +486,7 @@ static void blocking(pg::Options options, bool live = false)
     }
     check(next == 101 && complete && chunks > 1 && exchange->finish());
   }
-  check(limited->finish());
+  check(limited->disconnect());
   auto oversized = pg::BlockingConnection::connect(options);
   check(oversized);
   {
@@ -513,7 +513,7 @@ static weave::Task<void> early(pg::Options options)
   while (auto event = co_await exchange.next())
     result(std::get<pg::ResultSet>(*event), 2, next, complete);
   check(next == 6 && complete && exchange.finish());
-  co_await connection.finish();
+  co_await connection.disconnect();
 }
 
 static void blocking_early(pg::Options options)
@@ -538,7 +538,7 @@ static void blocking_early(pg::Options options)
     result(std::get<pg::ResultSet>(**event), 2, next, complete);
   }
   check(next == 6 && complete && exchange->finish());
-  check(connection->finish());
+  check(connection->disconnect());
 }
 
 static weave::Task<void> terminal(pg::Options options, std::string_view scenario)

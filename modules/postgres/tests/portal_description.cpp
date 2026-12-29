@@ -89,7 +89,7 @@ static weave::Task<void> exercise(weave::Context &ctx, pg::Options options, std:
     check(connection.last_error().sqlstate() == "34000");
     auto reusable = co_await connection.query("NOOP");
     check(reusable.size() == 1 && reusable[0].command == "SELECT 1");
-    co_await connection.finish();
+    co_await connection.disconnect();
     co_return;
   }
   if (mode != "normal") {
@@ -104,7 +104,7 @@ static weave::Task<void> exercise(weave::Context &ctx, pg::Options options, std:
   check(empty.columns.empty() && empty.rows.empty() && empty.parameter_types.empty() && empty.command.empty());
   auto reusable = co_await connection.query("NOOP");
   check(reusable.size() == 1 && reusable[0].command == "SELECT 1");
-  co_await connection.finish();
+  co_await connection.disconnect();
   columns(retained);
   auto closed = co_await weave::as_result(connection.describe_portal("probe"));
   check(!closed && closed.error() == pg::Error::closed);
@@ -123,7 +123,7 @@ static weave::Result<void> blocking(pg::Options options)
   check(empty && empty->columns.empty() && empty->parameter_types.empty());
   auto reusable = connection->query("NOOP");
   check(reusable && reusable->size() == 1);
-  auto finished = connection->finish();
+  auto finished = connection->disconnect();
   if (!finished)
     return std::unexpected(finished.error());
   columns(*result);

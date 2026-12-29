@@ -149,7 +149,7 @@ static weave::Task<void> parsed_options(const weave::pg::Options &profile, const
   auto encoding = connection.parameter("client_encoding");
   if (connection.backend_process() == process || !encoding || *encoding != "LATIN1")
     co_await weave::fail(std::errc::bad_message);
-  co_await connection.finish();
+  co_await connection.disconnect();
 }
 
 static weave::Task<void> loaded_options(const weave::pg::Options &profile, const fixture::Certificates &certificates)
@@ -203,7 +203,7 @@ static weave::Task<void> loaded_options(const weave::pg::Options &profile, const
   co_await connection.reset(*options);
   if (connection.backend_process() == process)
     co_await weave::fail(std::errc::bad_message);
-  co_await connection.finish();
+  co_await connection.disconnect();
 }
 
 static weave::Task<void> large_objects(weave::pg::Connection &connection)
@@ -457,8 +457,8 @@ static weave::Task<void> probe(weave::pg::Options options, std::size_t client = 
   co_await connection.close_portal("chunks");
   co_await connection.query("COMMIT");
 
-  progress.enter("finish");
-  co_await connection.finish();
+  progress.enter("disconnect");
+  co_await connection.disconnect();
   progress.complete = true;
 }
 
@@ -582,9 +582,9 @@ static weave::Task<void> connection_options(
     connection.last_error().sqlstate() != "28P01" || connection.open())
     co_await weave::fail(std::errc::bad_message);
   co_await connection.reset(options);
-  co_await connection.finish();
+  co_await connection.disconnect();
   co_await connection.reset(options);
-  co_await connection.finish();
+  co_await connection.disconnect();
 
   const std::array accepted{
     pg::TargetSession::read_write,
@@ -594,13 +594,13 @@ static weave::Task<void> connection_options(
     auto candidate = options;
     candidate.target_session = target;
     auto selected = co_await pg::connect(std::move(candidate));
-    co_await selected.finish();
+    co_await selected.disconnect();
   }
 
   options.server_options = "-c default_transaction_read_only=on";
   options.target_session = pg::TargetSession::read_only;
   auto read_only = co_await pg::connect(options);
-  co_await read_only.finish();
+  co_await read_only.disconnect();
   options.target_session = pg::TargetSession::read_write;
   auto mismatch = co_await weave::as_result(pg::connect(options));
   if (mismatch || mismatch.error() != pg::make_error_code(pg::Error::target_session))
@@ -631,7 +631,7 @@ static weave::Task<void> connection_options(
     auto recovery = co_await selected.query("SELECT pg_catalog.pg_is_in_recovery()");
     if (recovery.front().rows.front().front().bytes() != "t")
       co_await weave::fail(std::errc::bad_message);
-    co_await selected.finish();
+    co_await selected.disconnect();
   }
   std::reverse(options.hosts.begin(), options.hosts.end());
   const std::array primary_targets{pg::TargetSession::primary, pg::TargetSession::read_write};
@@ -641,7 +641,7 @@ static weave::Task<void> connection_options(
     auto recovery = co_await selected.query("SELECT pg_catalog.pg_is_in_recovery()");
     if (recovery.front().rows.front().front().bytes() != "f")
       co_await weave::fail(std::errc::bad_message);
-    co_await selected.finish();
+    co_await selected.disconnect();
   }
 }
 
@@ -663,7 +663,7 @@ static weave::Task<void> balanced_connections(
     auto recovery = rows.front().rows.front().front().bytes();
     if (recovery != "t" && recovery != "f")
       co_await weave::fail(std::errc::bad_message);
-    co_await connection.finish();
+    co_await connection.disconnect();
   }
 
   const std::array targets{
@@ -681,7 +681,7 @@ static weave::Task<void> balanced_connections(
     if (rows.front().rows.front().front().bytes() != (expect_standby ? "t" : "f"))
       co_await weave::fail(std::errc::bad_message);
     co_await connection.reset(options);
-    co_await connection.finish();
+    co_await connection.disconnect();
   }
 
   options.hosts.pop_back();
@@ -690,7 +690,7 @@ static weave::Task<void> balanced_connections(
   auto rows = co_await fallback.query("SELECT pg_catalog.pg_is_in_recovery()");
   if (rows.front().rows.front().front().bytes() != "f")
     co_await weave::fail(std::errc::bad_message);
-  co_await fallback.finish();
+  co_await fallback.disconnect();
 }
 
 static weave::Result<void> balanced_blocking(
@@ -719,7 +719,7 @@ static weave::Result<void> balanced_blocking(
     return std::unexpected(rows.error());
   if (rows->front().rows.front().front().bytes() != "f")
     return std::unexpected(std::make_error_code(std::errc::bad_message));
-  return connection->finish();
+  return connection->disconnect();
 }
 
 static weave::Result<void> blocking(weave::pg::Options options, const std::filesystem::path &directory)
@@ -818,7 +818,7 @@ static weave::Result<void> blocking(weave::pg::Options options, const std::files
     return std::unexpected(reset.error());
   if (!connection->open() || connection->backend_process() == process)
     return std::unexpected(std::make_error_code(std::errc::bad_message));
-  return connection->finish();
+  return connection->disconnect();
 }
 
 static weave::pg::Options key_options(

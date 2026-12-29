@@ -123,7 +123,7 @@ static weave::Task<void> session(pg::Options options)
   co_await connection.reset(options);
   check(connection.gss_encrypted(), "Reset stays protected");
   protected_rows(co_await connection.execute(protected_sql));
-  co_await connection.finish();
+  co_await connection.disconnect();
 }
 
 static unsigned exercise(pg::Options options)
@@ -143,7 +143,7 @@ static unsigned exercise(pg::Options options)
   rows = blocking->execute(protected_sql);
   check(bool(rows), "Blocking query after reset");
   protected_rows(*rows);
-  check(bool(blocking->finish()), "Blocking finish");
+  check(bool(blocking->disconnect()), "Blocking disconnect");
   unsigned authorizations = 4;
 #if defined(WEAVE_POSTGRES_TEST_RUNTIME)
   const std::array schedulers{weave::Scheduler::worker_affine, weave::Scheduler::work_stealing};
@@ -187,7 +187,7 @@ static weave::Task<void> dispatch(pg::Options options, pg::CancelHandle handle, 
     co_await weave::sleep_for(1ms);
   }
   co_await handle.request();
-  co_await monitor.finish();
+  co_await monitor.disconnect();
 }
 
 static weave::Task<void> cancel_session(pg::Options options)
@@ -204,7 +204,7 @@ static weave::Task<void> cancel_session(pg::Options options)
   co_await std::move(old);
   protected_rows(co_await connection.execute(protected_sql));
   auto owned = connection.request_cancel();
-  co_await connection.finish();
+  co_await connection.disconnect();
   co_await std::move(owned);
 }
 
