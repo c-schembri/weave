@@ -1,7 +1,7 @@
 # Testing And Deployment Boundaries
 
 Correctness and performance are separate. Windows CI runs Debug, Release and
-AddressSanitizer with TLS/PostgreSQL/MySQL enabled, without benchmark execution or
+AddressSanitizer with TLS/PostgreSQL/MySQL/Redis enabled, without benchmark execution or
 Tokio/libpq benchmark dependencies. Artifacts retain JUnit and failed-test logs.
 Sanitizers instrument first-party code, not every external provider.
 JSON checks cover Glaze struct mapping, strict document consumption, diagnostics
@@ -30,6 +30,9 @@ timer races, bounded synchronization, module packaging/standalone installed head
 TCP/local endpoints and fragmentation/refusal/reset/half-close. Runtime controls
 exercise both schedulers and four workers; Windows also covers both IOCP layouts.
 Linux tests use actual io_uring, not an emulation or inherited Windows result.
+
+Redis Runtime cases and the optional live Runtime driver live in `integration/redis/`;
+their protocol scenarios remain in `modules/redis/tests/`. This component owns the cross-module registration.
 
 GCC 15.2's Release ASan build does not tail-transfer the 20,000-level coroutine
 construction test: it exhausts an 8 MiB stack, while the same test passes with
@@ -73,6 +76,27 @@ retain failures, exact inventories and archive hashes. They are evidence, not an
 expanding implementation backlog or certification of future revisions.
 
 ## Deployment Limits
+
+Redis uses private synthetic TCP/TLS peers for binary values, RESP2/RESP3 replies,
+HELLO, push budgets, pipelines, MULTI/EXEC, the blocking facade and cancellation drain.
+Typed command tests cover key/hash/list/set/sorted-set/scan/publishing families and
+Streams in RESP2/RESP3 over TCP/TLS, malformed decoded shapes, pending-entry deletion,
+claim variants, local argument rejection and cancellation without replay or ACK.
+Dedicated pub/sub fixtures cover channel/pattern/sharded modes, binary deliveries,
+duplicate and unordered acknowledgements, bounded queues, cancellation and blocking calls.
+Cluster fixtures cover primary discovery, legacy fallback, TLS/auth, MOVED/ASK,
+atomic refresh, cache eviction, seed policy and cancellation without mutation replay.
+Sentinel fixtures cover every typed family, independent RESP/TLS/authentication realms,
+ROLE rejection, bounded peer discovery, failover, deadlines and cancellation in each phase.
+Pool fixtures cover bounded waiters, RESET/AUTH/HELLO/SELECT restoration, expiry, deferred
+leases, close/cancellation races and fatal ownership contracts in isolated processes.
+Redis fixtures name nested command/stream containers before awaiting them to avoid
+GCC 15 internal compiler errors on some direct braced initializers.
+Its transport-independent parser runs a fragmented/truncated corpus, 10,000
+deterministic mutations and an opt-in [libFuzzer/ASan harness](../../modules/redis/tests/fuzz/README.md).
+[Owned live fixtures](../../modules/redis/tests/live/README.md) qualify Redis 8.10.2 and
+Valkey 9.1.2 on Linux in Debug, Release, ASan and work-stealing modes. Server/CLI tools
+are explicit private inputs; standalone, Cluster and Sentinel deployments are discarded.
 
 Weave is experimental. Passing tests is not an independent security audit, every
 libpq deployment, arbitrary OpenSSL provider or literal C ABI compatibility.

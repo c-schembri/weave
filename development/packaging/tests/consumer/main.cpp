@@ -3,6 +3,9 @@
 #elif defined(WEAVE_USE_MYSQL)
 #include <weave/mysql.hpp>
 #include <weave/io.hpp>
+#elif defined(WEAVE_USE_REDIS)
+#include <weave/redis.hpp>
+#include <weave/io.hpp>
 #elif defined(WEAVE_USE_JSON)
 #include <weave/json.hpp>
 #elif defined(WEAVE_USE_DATABASE)
@@ -463,7 +466,46 @@ int main()
   if (weave::parse_port("8080") != 8080)
     return 5;
 
-#if defined(WEAVE_USE_MYSQL)
+#if defined(WEAVE_USE_REDIS)
+  auto volatile disconnect = &weave::redis::Connection::disconnect;
+  auto volatile execute = &weave::redis::Connection::execute;
+  auto volatile get = &weave::redis::Connection::get;
+  auto volatile set = static_cast<weave::Task<void> (weave::redis::Connection::*)(std::string, std::string)>(
+    &weave::redis::Connection::set);
+  auto volatile ping = &weave::redis::Connection::ping;
+  auto volatile pipeline = &weave::redis::Connection::pipeline;
+  auto volatile transaction = &weave::redis::Connection::transaction;
+  auto volatile next_push = &weave::redis::Connection::next_push;
+  auto volatile blocking_disconnect = &weave::redis::BlockingConnection::disconnect;
+  auto volatile blocking_pipeline = &weave::redis::BlockingConnection::pipeline;
+  auto volatile hgetall = &weave::redis::Connection::hgetall;
+  auto volatile xreadgroup = &weave::redis::Connection::xreadgroup;
+  auto volatile blocking_xautoclaim = &weave::redis::BlockingConnection::xautoclaim;
+  auto volatile subscribe = &weave::redis::subscribe;
+  auto volatile next_message = &weave::redis::Subscription::next;
+  auto volatile blocking_next_message = &weave::redis::BlockingSubscription::next;
+  auto volatile cluster_connect = &weave::redis::Cluster::connect;
+  auto volatile cluster_execute = &weave::redis::Cluster::execute;
+  auto volatile blocking_cluster_get = &weave::redis::BlockingCluster::get;
+  auto volatile sentinel_connect = &weave::redis::Sentinel::connect;
+  auto volatile sentinel_pipeline = &weave::redis::Sentinel::pipeline;
+  auto volatile blocking_sentinel_hgetall = &weave::redis::BlockingSentinel::hgetall;
+  auto volatile pool_create = &weave::redis::Pool::create;
+  auto volatile pool_acquire = &weave::redis::Pool::acquire;
+  auto volatile lease_release = &weave::redis::PooledConnection::release;
+  if (!disconnect || !execute || !get || !set || !ping || !pipeline || !transaction || !next_push ||
+    !blocking_disconnect || !blocking_pipeline || !hgetall || !xreadgroup || !blocking_xautoclaim || !subscribe ||
+    !next_message || !blocking_next_message || !cluster_connect || !cluster_execute || !blocking_cluster_get ||
+    !sentinel_connect || !sentinel_pipeline || !blocking_sentinel_hgetall || !pool_create || !pool_acquire ||
+    !lease_release)
+    return 2;
+  auto ctx = weave::Context::create();
+  if (!ctx)
+    return 2;
+  auto invalid = ctx->run(weave::redis::connect({.port = 0}));
+  if (invalid || invalid.error() != weave::redis::ClientError::invalid_options)
+    return 2;
+#elif defined(WEAVE_USE_MYSQL)
   auto volatile disconnect = &weave::mysql::Connection::disconnect;
   auto volatile blocking_disconnect = &weave::mysql::BlockingConnection::disconnect;
   if (!disconnect || !blocking_disconnect)

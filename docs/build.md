@@ -10,6 +10,7 @@
 | TLS | Separately installed, security-patched OpenSSL 3.5+ |
 | PostgreSQL | TLS dependencies, ICU 70+, a C compiler for private vendored parsers |
 | MySQL | TLS dependencies; no native MySQL client SDK |
+| Redis | TLS dependencies; no hiredis or database SDK |
 | Tests / automation | Python 3.11+; standard library only |
 | Optional Tokio comparison | Rust toolchain |
 
@@ -39,6 +40,8 @@ pool support uses IO/Sync without becoming an installed component. TCP does not
 require Runtime, and Runtime does not require TCP. TLS adds TCP/Sync/OpenSSL;
 PostgreSQL adds Database, private JSON parsing, TLS, private local transport, OpenSSL Crypto and ICU.
 MySQL adds Database and TLS, with private OpenSSL Crypto authentication; it does not depend on PostgreSQL or Runtime.
+Redis adds TLS, portable Database pool inventory and private OpenSSL Crypto cleansing;
+no JSON, ICU, SQL vendor SDK or Runtime dependency.
 JSON uses pinned vendored Glaze headers; no consumer fetch or separately installed package is required.
 There is no all-features umbrella target or shared-library ABI/export support.
 
@@ -56,6 +59,7 @@ There is no all-features umbrella target or shared-library ABI/export support.
 | TLS | `<weave/tls.hpp>` | `weave::tls` |
 | PostgreSQL | `<weave/postgres.hpp>` | `weave::postgres` |
 | MySQL | `<weave/mysql.hpp>` | `weave::mysql` |
+| Redis | `<weave/redis.hpp>` | `weave::redis` |
 
 Library-only builds do not fetch test/comparison dependencies. Tests, examples
 and benchmarks are independent opt-ins, off by default:
@@ -79,7 +83,7 @@ target_link_libraries(my_app PRIVATE weave::tcp)
 ```
 
 Components are `core`, `json`, `database`, `io`, `runtime`, `tcp`, `udp`, `local`, `sync`, `tls`,
-`postgres` and `mysql`; each exports `weave::<component>`. Weave's public headers are self-contained
+`postgres`, `mysql` and `redis`; each exports `weave::<component>`. Weave's public headers are self-contained
 and have no native OS header dependency.
 
 Consumers must deploy shared OpenSSL/ICU runtime libraries. Development targets
@@ -99,8 +103,8 @@ ctest --preset postgres-debug --label-exclude benchmark --no-tests=error
 | --- | --- | --- |
 | `windows-ci` | `ci-debug`, `ci-release` | Base networking, tests and examples; no benchmarks |
 | `windows-tls` | `tls-debug`, `tls-release` | Adds TLS |
-| `windows-postgres` | `postgres-debug`, `postgres-release` | Adds PostgreSQL and MySQL |
-| `asan-postgres` | `asan-postgres` | Release AddressSanitizer, including PostgreSQL and MySQL |
+| `windows-postgres` | `postgres-debug`, `postgres-release` | Adds PostgreSQL, MySQL and Redis |
+| `asan-postgres` | `asan-postgres` | Release AddressSanitizer, including PostgreSQL, MySQL and Redis |
 | `windows-runtime-bench` | `runtime-bench` (build only) | Local runtime comparisons |
 | `windows` | `debug`, `release` | Full developer suite and comparison dependencies |
 

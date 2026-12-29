@@ -14,8 +14,15 @@
 | Bounded channels and semaphores | Context or Runtime |
 | Native PostgreSQL client | Wire protocol 3.0/3.2; OpenSSL 3.5+; ICU 70+; server minimum TBD |
 | Native MySQL client | Classic protocol; OpenSSL 3.5+; server minimum TBD |
+| Native Redis client | RESP2/RESP3, typed commands, pipelines, transactions and blocking facade; OpenSSL 3.5+; RESP3/ACL require Redis 6+ |
+| Redis Streams and consumer groups | Redis 5+; XAUTOCLAIM 6.2+; SPUBLISH for sharded publishing requires Redis 7+ |
+| Redis pub/sub sessions | Channels/patterns: Redis 2+; sharded: Redis 7+; owning messages, bounded queues and blocking facade |
+| Redis Cluster routing | Cluster 3+; SHARDS 7+; primary slots, MOVED/ASK, explicit refresh and blocking facade |
+| Redis Sentinel discovery/failover | Redis 2.8.12+; Sentinel password auth 5.0.1+, ACL 6.2+; separate TLS/credential policies; no mutation replay |
+| Redis connection pooling | Redis 6.2+ with RESET permission; bounded admission, exclusive leases, session reset and expiry |
+| Redis/Valkey live qualification | Redis 8.10.2 / Valkey 9.1.2; Linux Debug/Release/ASan, Context and work-stealing; [scope and limits](../modules/redis/tests/live/README.md) |
 | Database row/struct mapping | C++23; Core only |
-| Database connection pooling | PostgreSQL or MySQL driver |
+| Database connection pooling | PostgreSQL, MySQL or Redis driver |
 | PostgreSQL schema migrations | PostgreSQL 10+; UTF-8 |
 | MySQL schema migrations | MySQL driver; server minimum TBD |
 | JSON serialization/deserialization | Bundled Glaze 9.0.0 |
@@ -34,7 +41,6 @@
 | Native HTTP/3 client/server | HTTP/3; QUIC |
 | Native QUIC | Version TBD; UDP and QUIC-specific TLS integration |
 | WebSocket clients/servers | TCP/TLS; HTTP handshake integration |
-| Native Redis client | Server/RESP versions TBD; TCP/TLS |
 | gRPC | HTTP/2; serialization version TBD |
 | GraphQL client | Specification revision TBD; HTTP/JSON |
 | GraphQL server | Schema validation, resolvers and execution; specification revision TBD |
@@ -80,6 +86,6 @@
 | Asynchronous file I/O | Platform file backends |
 | Consistent metrics and tracing | Existing runtime/protocol hooks |
 | Linux CI | Linux build requirements above |
-| Protocol fuzzing and interoperability testing | Protocol-specific peers and harnesses |
+| Broader protocol fuzzing and interoperability testing | Protocol-specific peers and harnesses; Redis libFuzzer/ASan implemented |
 | API stability and versioning policy | Policy TBD |
 | Project license | License TBD |

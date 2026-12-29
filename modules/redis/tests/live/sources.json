@@ -1,0 +1,12 @@
+{
+  "redis": {
+    "version": "8.10.2",
+    "url": "https://download.redis.io/releases/redis-8.10.2.tar.gz",
+    "sha256": "b9ffee226b5eecdba98a679260dad764b2a4ebd90dce4ad5ac9e9f3eef9c02b3"
+  },
+  "valkey": {
+    "version": "9.1.2",
+    "url": "https://api.github.com/repos/valkey-io/valkey/tarball/9.1.2",
+    "sha256": "8e8557da7426a51b4e0fb514a65ef6241dc7c85cb408243af389070abf379cec"
+  }
+}

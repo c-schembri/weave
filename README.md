@@ -22,6 +22,7 @@ No epoll or macOS backend.
 | Security | Verified TLS, mutual TLS, ALPN, sessions and revocation policies | [TLS](modules/tls/README.md) |
 | Synchronization | Bounded channels and semaphores | [Synchronization](modules/sync/README.md) |
 | Databases | Native PostgreSQL/MySQL clients, pooling, row/struct mapping and schema migrations | [PostgreSQL](modules/postgres/README.md), [MySQL](modules/mysql/README.md), [migrations](modules/database/docs/migrations.md) |
+| Redis | RESP2/RESP3, Streams, pub/sub, Cluster/Sentinel, TLS and blocking APIs | [Redis](modules/redis/README.md) |
 | Data | Glaze-backed JSON serialization and deserialization | [JSON](modules/json/README.md) |
 
 Async operations return `Task<T>`; fallible synchronous operations return `Result<T>`.
@@ -69,6 +70,7 @@ Each module exports `weave::<name>`. Installed packages also support
 | TLS server | [TLS echo](modules/tls/examples/echo/README.md) |
 | PostgreSQL | [Struct queries](modules/postgres/examples/queries/simple_struct.cpp), [more examples](modules/postgres/examples/README.md) |
 | MySQL | [Struct queries](modules/mysql/examples/query.cpp), [more examples](modules/mysql/examples/README.md) |
+| Redis | [Command examples](modules/redis/examples/commands/README.md), [guide](modules/redis/README.md) |
 | Data conversion | [JSON structs](modules/json/examples/struct.cpp) |
 
 ## Repository Map

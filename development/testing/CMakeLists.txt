@@ -18,6 +18,26 @@ if(TARGET weave_udp_tests AND TARGET weave_runtime)
   target_include_directories(weave_udp_tests PRIVATE "${PROJECT_SOURCE_DIR}/development/testing/support")
 endif()
 
+if(TARGET weave_redis_tests AND TARGET weave_runtime)
+  target_sources(weave_redis_tests PRIVATE integration/redis/connection.cpp)
+  target_sources(weave_redis_command_tests PRIVATE integration/redis/commands.cpp)
+  target_sources(weave_redis_pubsub_tests PRIVATE integration/redis/pubsub.cpp)
+  target_sources(weave_redis_cluster_tests PRIVATE integration/redis/cluster.cpp)
+  target_sources(weave_redis_sentinel_tests PRIVATE integration/redis/sentinel.cpp)
+  target_sources(weave_redis_pool_tests PRIVATE integration/redis/pool.cpp)
+
+  foreach(target IN ITEMS weave_redis_tests weave_redis_command_tests weave_redis_pubsub_tests
+      weave_redis_cluster_tests weave_redis_sentinel_tests weave_redis_pool_tests)
+    target_link_libraries(${target} PRIVATE weave::runtime)
+    target_include_directories(${target} PRIVATE "${PROJECT_SOURCE_DIR}/modules/redis/tests")
+  endforeach()
+
+  target_sources(weave_redis_live_tests PRIVATE integration/redis/live.cpp)
+  target_include_directories(weave_redis_live_tests PRIVATE "${PROJECT_SOURCE_DIR}/modules/redis/tests/live")
+  target_link_libraries(weave_redis_live_tests PRIVATE weave::runtime)
+  target_compile_definitions(weave_redis_live_tests PRIVATE WEAVE_REDIS_TEST_RUNTIME=1)
+endif()
+
 add_test(NAME source_layout_tests COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/layout.py")
 set_tests_properties(source_layout_tests PROPERTIES TIMEOUT 30 LABELS "tooling;layout")
 

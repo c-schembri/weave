@@ -36,11 +36,11 @@
     },
     {
       "name": "windows-postgres",
-      "displayName": "Windows correctness tests including TLS, PostgreSQL and MySQL",
+      "displayName": "Windows correctness tests including TLS, PostgreSQL, MySQL and Redis",
       "inherits": "windows-tls",
       "binaryDir": "${sourceDir}/build/windows-postgres",
       "cacheVariables": {
-        "WEAVE_MODULES": "core;io;runtime;tcp;udp;local;sync;tls;postgres;mysql",
+        "WEAVE_MODULES": "core;io;runtime;tcp;udp;local;sync;tls;postgres;mysql;redis",
         "WEAVE_POSTGRES_BENCHMARKS": "OFF"
       }
     },

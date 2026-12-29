@@ -14,6 +14,14 @@ Start with the [project README](../README.md), then open the guide for the featu
 | [TLS](../modules/tls/README.md) | Verified connections, mTLS, sessions, revocation and credential policy |
 | [PostgreSQL](../modules/postgres/README.md) | Connect, execute and map rows into structs |
 | [MySQL](../modules/mysql/README.md) | Connect, execute and map rows into structs |
+| [Redis](../modules/redis/README.md) | RESP2/RESP3, Streams, pub/sub, Cluster/Sentinel, TLS and blocking APIs |
+| [Redis usage](../modules/redis/docs/usage.md) | Raw commands, owning replies, bounds, security and cancellation |
+| [Redis commands](../modules/redis/docs/commands.md) | Typed keys, hashes, lists, sets, scans, publishing and Streams |
+| [Redis pub/sub](../modules/redis/docs/pubsub.md) | Dedicated channels, patterns and sharded subscriptions |
+| [Redis Cluster](../modules/redis/docs/cluster.md) | Primary routing, MOVED/ASK, bounded caches and explicit refresh |
+| [Redis Sentinel](../modules/redis/docs/sentinel.md) | Named-service discovery, ROLE checks, separate credentials and failover without replay |
+| [Redis pooling](../modules/redis/docs/pool.md) | Exclusive leases, bounded admission, reset, expiry and cancellation |
+| [Redis/Valkey qualification](../modules/redis/tests/live/README.md) | Disposable standalone, Cluster and Sentinel deployments; tested versions and limits |
 | [PostgreSQL usage](../modules/postgres/docs/usage.md) | Parameters, primitive values, pooling, streaming, COPY and lifetime contracts |
 | [MySQL usage](../modules/mysql/docs/usage.md) | Prepared statements, primitive values, streaming, pooling and security contracts |
 | [Database driver adapters](../modules/database/examples/adapters/README.md) | In-memory column and struct-mapping examples for driver authors |
@@ -31,7 +39,8 @@ Start with the [project README](../README.md), then open the guide for the featu
 Examples: [TCP echo](../modules/tcp/examples/echo/README.md),
 [TLS echo](../modules/tls/examples/echo/README.md),
 [PostgreSQL](../modules/postgres/examples/README.md),
-[MySQL](../modules/mysql/examples/README.md).
+[MySQL](../modules/mysql/examples/README.md),
+[Redis commands](../modules/redis/examples/commands/README.md).
 
 Implementation diaries and superseded qualification notes remain in Git history,
 not in the user guide. Current guides describe supported contracts; tests are not

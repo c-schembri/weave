@@ -36,14 +36,14 @@ force a full HTTP stack on every consumer.
 
 ```text
 core <- io <- runtime
-          <- tcp <- tls <- {postgres, mysql}
+          <- tcp <- tls <- {postgres, mysql, redis}
           <- udp
           <- local       <- postgres (private transport)
           <- sync <- tls
-core <- database <- {postgres, mysql}
+core <- database <- {postgres, mysql, redis}
 ```
 
-PostgreSQL and MySQL use public transports, not IOCP/io_uring or scheduler internals.
+PostgreSQL, MySQL and Redis use public transports, not IOCP/io_uring or scheduler internals.
 Their private protocol parsers and authentication dependencies do not become public
 native types. libpq/libmysqlclient exist only in optional comparison targets.
 [Build components](build.md).
@@ -51,7 +51,8 @@ native types. libpq/libmysqlclient exist only in optional comparison targets.
 ### Database Foundation
 
 The foundation separates reusable database machinery from PostgreSQL and MySQL,
-preserving their vendor-specific APIs. Additional drivers and compatibility targets
+preserving their vendor-specific APIs. Redis reuses only pool inventory/options and
+private asynchronous admission, not SQL storage or mapping. Additional drivers and compatibility targets
 are listed in the [feature matrix](features.md#planned), not implemented modules.
 
 - **`weave::database`:** Core-only arena/container storage, column lookup, fixed-array
@@ -92,7 +93,7 @@ Async admission is not an installed header or a selectable package component.
 ## Visibility
 
 Public concepts live under `weave`, with feature APIs such as `tcp`, `tls`, `pg`
-and `mysql`. Shared internal contracts belong in the owning `detail` namespace.
+and `mysql`/`redis`. Shared internal contracts belong in the owning `detail` namespace.
 File/platform-local helpers belong in an anonymous namespace inside the library
 namespace, before public/member definitions. Private does not automatically mean
 shared `detail`.
@@ -134,12 +135,14 @@ Connection objects are not shared concurrently between borrowers. A pool belongs
 to its creating Context or compatible work-stealing domain; affine workers use
 separate pools. Closing wakes acquisition waiters and retires idle sessions;
 existing leases drain independently and discard on return.
-[PostgreSQL pooling](../modules/postgres/docs/usage.md#pooling) / [MySQL pooling and reset](../modules/mysql/docs/usage.md#blocking-and-pooling).
+[PostgreSQL pooling](../modules/postgres/docs/usage.md#pooling) /
+[MySQL pooling and reset](../modules/mysql/docs/usage.md#blocking-and-pooling) /
+[Redis pooling](../modules/redis/docs/pool.md).
 
 ## Scope
 
 Implemented: core Tasks, IO, runtime, TCP, UDP, local sockets, synchronization, TLS and
-native PostgreSQL/MySQL. HTTP, WebSocket, portable asynchronous files, general blocking
+native PostgreSQL/MySQL/Redis. HTTP, WebSocket, portable asynchronous files, general blocking
 work offload and a macOS backend are not implemented. Linux shared I/O and Linux
 correctness CI remain separate work. TLS and database clients are experimental, not certified
 production-ready. [Qualification and deployment limits](../development/testing/README.md).

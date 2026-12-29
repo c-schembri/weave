@@ -30,6 +30,25 @@ class SourceLayoutTests(unittest.TestCase):
                 with self.subTest(document=document.relative_to(ROOT), target=target):
                     self.assertTrue((document.parent / path).exists(), "Missing local documentation target")
 
+    def test_redis_examples_have_scenario_owners(self):
+        examples = ROOT / "modules" / "redis" / "examples"
+        sources = list(examples.rglob("*.cpp"))
+        self.assertTrue(sources, "Redis examples must not disappear during reorganization")
+        for source in sources:
+            relative = source.relative_to(examples)
+            with self.subTest(source=relative):
+                self.assertGreaterEqual(len(relative.parts), 2, "Group examples under their scenario")
+                self.assertTrue((examples / relative.parts[0] / "README.md").is_file())
+
+    def test_redis_runtime_integration_is_development_owned(self):
+        module = ROOT / "modules" / "redis"
+        self.assertNotIn("weave::runtime", (module / "CMakeLists.txt").read_text(encoding="utf-8"))
+        for source in module.rglob("*"):
+            if source.suffix not in (".cpp", ".hpp"):
+                continue
+            with self.subTest(source=source.relative_to(ROOT)):
+                self.assertNotRegex(source.read_text(encoding="utf-8"), r"#include\s*[<\"]weave/runtime\.hpp[>\"]")
+
 
 if __name__ == "__main__":
     unittest.main()
