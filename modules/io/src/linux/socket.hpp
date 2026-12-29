@@ -6,7 +6,7 @@
 
 namespace weave::detail {
 
-// Native stream completion/cancellation machinery shared by TCP and local sockets.
+// Native completion/cancellation machinery shared by stream and datagram sockets.
 struct SocketIoAwaiter {
   static Error native_error(int code)
   {
@@ -17,14 +17,22 @@ struct SocketIoAwaiter {
     receive,
     send,
     accept,
-    connect
+    connect,
+    receive_message,
+    send_message,
+    multishot
   } kind;
 
+  // A vector attempt may have already established that the socket would block.
+  bool try_inline = true;
   Context &context;
   detail::Operation operation{};
   void *buffer = nullptr;
   unsigned size = 0;
-  const detail::SocketAddress *endpoint = nullptr;
+  union {
+    const detail::SocketAddress *endpoint = nullptr;
+    msghdr *message;
+  };
   bool *receive_nonempty = nullptr;
 
   struct Cancel {
@@ -38,14 +46,34 @@ struct SocketIoAwaiter {
 
   std::optional<std::stop_callback<Cancel>> cancellation;
 
+  static constexpr unsigned inline_limit = 32;
+
+  static bool complete_inline(Context &context) noexcept
+  {
+    auto &metrics = IoAccess::state(context).metrics_;
+    IoAccess::count(context, metrics.immediate_successes);
+    if (++inline_budget < inline_limit) {
+      IoAccess::count(context, metrics.inline_completions);
+      return true;
+    }
+    inline_budget = 0;
+    IoAccess::count(context, metrics.fairness_posts);
+    return false;
+  }
+
   SocketIoAwaiter(Kind kind, Context &context, int socket) : kind(kind), context(context)
   {
     operation.context = &context;
     operation.provider = this;
     operation.socket = socket;
-    if (kind == receive)
+    if (kind == multishot) {
+      operation.kind = Operation::Kind::multishot;
+      operation.provider = nullptr;
+      return;
+    }
+    if (kind == receive || kind == receive_message)
       operation.kind = detail::Operation::Kind::receive;
-    if (kind == send)
+    if (kind == send || kind == send_message)
       operation.kind = detail::Operation::Kind::send;
     operation.prepare = [](io_uring_sqe *entry, detail::Operation &operation) noexcept {
       auto &awaiter = *static_cast<SocketIoAwaiter *>(operation.provider);
@@ -67,6 +95,15 @@ struct SocketIoAwaiter {
         break;
       case connect:
         io_uring_prep_connect(entry, operation.socket, awaiter.endpoint->data(), awaiter.endpoint->size);
+        break;
+      case receive_message:
+        io_uring_prep_recvmsg(entry, operation.socket, awaiter.message, 0);
+        break;
+      case send_message:
+        io_uring_prep_sendmsg(entry, operation.socket, awaiter.message, MSG_NOSIGNAL);
+        break;
+      case multishot:
+        require(false); // Prepared by the ring owner after leasing its buffer group.
         break;
       }
     };
@@ -97,12 +134,24 @@ struct SocketIoAwaiter {
     };
     operation.event.executor = detail::current_executor;
     auto &io = detail::IoAccess::state(context);
-    if (kind == send && io.options_.skip_successful_completions) {
+    if (try_inline && io.options_.skip_successful_completions &&
+      (kind == send || kind == send_message || kind == receive_message)) {
       // Synchronous attempts do not touch the ring; any execution-compatible worker can try them.
 #if defined(WEAVE_PROFILE_RUNTIME)
-      detail::IoAccess::count(context, io.metrics_.write_calls);
+      detail::IoAccess::count(context, kind == receive_message ? io.metrics_.read_calls : io.metrics_.write_calls);
 #endif
-      const auto transferred = ::send(operation.socket, buffer, size, MSG_NOSIGNAL | MSG_DONTWAIT);
+      ssize_t transferred;
+      if (kind == receive_message) {
+        // Keep the original name capacity and flags intact for a pending recvmsg.
+        auto attempt = *message;
+        transferred = ::recvmsg(operation.socket, &attempt, MSG_DONTWAIT);
+        if (transferred >= 0)
+          *message = attempt;
+      } else if (kind == send_message) {
+        transferred = ::sendmsg(operation.socket, message, MSG_NOSIGNAL | MSG_DONTWAIT);
+      } else {
+        transferred = ::send(operation.socket, buffer, size, MSG_NOSIGNAL | MSG_DONTWAIT);
+      }
       const auto error = transferred < 0 ? errno : 0;
       if (transferred >= 0 || (error != EAGAIN && error != EWOULDBLOCK)) {
         operation.result = transferred < 0 ? -error : static_cast<int>(transferred);
@@ -112,14 +161,8 @@ struct SocketIoAwaiter {
           return false;
         }
 
-        detail::IoAccess::count(context, io.metrics_.immediate_successes);
-        if (++detail::inline_budget < 32) {
-          detail::IoAccess::count(context, io.metrics_.inline_completions);
+        if (complete_inline(context))
           return false;
-        }
-
-        detail::inline_budget = 0;
-        detail::IoAccess::count(context, io.metrics_.fairness_posts);
         detail::post(context, operation.event);
         return true;
       }
@@ -141,9 +184,9 @@ struct SocketIoAwaiter {
       return std::unexpected(native_error(-operation.result));
 #if defined(WEAVE_PROFILE_RUNTIME)
     auto &state = detail::IoAccess::state(context);
-    if (kind == receive)
+    if (operation.kind == Operation::Kind::receive)
       detail::IoAccess::count(context, state.metrics_.read_bytes, operation.result);
-    if (kind == send)
+    if (operation.kind == Operation::Kind::send)
       detail::IoAccess::count(context, state.metrics_.write_bytes, operation.result);
 #endif
     return static_cast<std::size_t>(operation.result);

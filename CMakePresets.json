@@ -8,7 +8,7 @@
       "architecture": "x64",
       "binaryDir": "${sourceDir}/build/windows",
       "cacheVariables": {
-        "WEAVE_MODULES": "core;io;runtime;tcp;local;sync",
+        "WEAVE_MODULES": "core;io;runtime;tcp;udp;local;sync",
         "WEAVE_BUILD_TESTS": "ON",
         "WEAVE_BUILD_BENCHMARKS": "ON",
         "WEAVE_BUILD_EXAMPLES": "ON"
@@ -31,7 +31,7 @@
       "inherits": "windows-ci",
       "binaryDir": "${sourceDir}/build/windows-tls",
       "cacheVariables": {
-        "WEAVE_MODULES": "core;io;runtime;tcp;local;sync;tls"
+        "WEAVE_MODULES": "core;io;runtime;tcp;udp;local;sync;tls"
       }
     },
     {
@@ -40,7 +40,7 @@
       "inherits": "windows-tls",
       "binaryDir": "${sourceDir}/build/windows-postgres",
       "cacheVariables": {
-        "WEAVE_MODULES": "core;io;runtime;tcp;local;sync;tls;postgres;mysql",
+        "WEAVE_MODULES": "core;io;runtime;tcp;udp;local;sync;tls;postgres;mysql",
         "WEAVE_POSTGRES_BENCHMARKS": "OFF"
       }
     },
@@ -65,7 +65,7 @@
       "binaryDir": "${sourceDir}/build/linux-debug",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
-        "WEAVE_MODULES": "core;io;runtime;tcp;local;sync;tls",
+        "WEAVE_MODULES": "core;io;runtime;tcp;udp;local;sync;tls",
         "WEAVE_BUILD_TESTS": "ON",
         "WEAVE_BUILD_BENCHMARKS": "OFF",
         "WEAVE_BUILD_EXAMPLES": "ON"

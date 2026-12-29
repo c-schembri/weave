@@ -124,16 +124,7 @@ Result<SOCKET> make_socket(Context &context, bool &skip_success, int family)
     return std::unexpected(error);
   }
 
-  bool supports_skipping = false;
-  if (detail::IoAccess::state(context).options_.skip_successful_completions) {
-    WSAPROTOCOL_INFOW protocol{};
-    int protocol_size = sizeof(protocol);
-    auto *protocol_data = reinterpret_cast<char *>(&protocol);
-    auto queried = getsockopt(socket, SOL_SOCKET, SO_PROTOCOL_INFOW, protocol_data, &protocol_size);
-    supports_skipping = queried == 0 && (protocol.dwServiceFlags1 & XP1_IFS_HANDLES) != 0;
-  }
-
-  auto attached = detail::IoAccess::attach(context, socket, supports_skipping);
+  auto attached = detail::attach_socket(context, socket);
   if (!attached) {
     auto error = attached.error();
     closesocket(socket);

@@ -37,6 +37,7 @@ force a full HTTP stack on every consumer.
 ```text
 core <- io <- runtime
           <- tcp <- tls <- {postgres, mysql}
+          <- udp
           <- local       <- postgres (private transport)
           <- sync <- tls
 core <- database <- {postgres, mysql}
@@ -137,7 +138,7 @@ existing leases drain independently and discard on return.
 
 ## Scope
 
-Implemented: core Tasks, IO, runtime, TCP, local sockets, synchronization, TLS and
+Implemented: core Tasks, IO, runtime, TCP, UDP, local sockets, synchronization, TLS and
 native PostgreSQL/MySQL. HTTP, WebSocket, portable asynchronous files, general blocking
 work offload and a macOS backend are not implemented. Linux shared I/O and Linux
 correctness CI remain separate work. TLS and database clients are experimental, not certified

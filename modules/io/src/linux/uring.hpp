@@ -9,6 +9,11 @@
 #include <thread>
 #include <vector>
 
+#if defined(IO_URING_VERSION_MAJOR) && \
+  (IO_URING_VERSION_MAJOR > 2 || (IO_URING_VERSION_MAJOR == 2 && IO_URING_VERSION_MINOR >= 6))
+#define WEAVE_HAS_MULTISHOT_RECVMSG 1
+#endif
+
 namespace weave {
 
 namespace detail {
@@ -35,13 +40,44 @@ struct TimerQueue {
 
 struct IoDomain {};
 
+#if defined(WEAVE_HAS_MULTISHOT_RECVMSG)
+// One lazy, bounded buffer group per ring. Only the owner touches the provided
+// ring. A completed reader can hold the data across executor migration.
+struct ReceiveGroup {
+  static constexpr unsigned depth = 16;
+  struct Buffer {
+    io_uring_recvmsg_out message;
+    sockaddr_storage address;
+    std::byte payload[65535];
+  };
+  struct Entry {
+    unsigned id;
+    int size;
+  };
+
+  std::atomic<bool> leased{false};
+  io_uring_buf_ring *ring = nullptr;
+  msghdr header{};
+  unsigned count = 0;
+  unsigned next = 0;
+  Entry entries[depth];
+  Buffer buffers[depth];
+
+  void release() noexcept
+  {
+    leased.store(false, std::memory_order_release);
+  }
+};
+#endif
+
 // Submission and cancellation commands are driven by the ring's owning Context.
 // The frame remains suspended until both the native request and cancel CQEs drain.
 struct Operation {
   enum class Kind {
     other,
     receive,
-    send
+    send,
+    multishot
   } kind = Kind::other;
   Posted event{};
   Posted submission{};
@@ -65,10 +101,14 @@ struct Context::Impl {
   struct Completion {
     u64 key;
     int result;
-    bool socket_nonempty;
+    unsigned flags;
   };
 
   io_uring ring_{};
+#if defined(WEAVE_HAS_MULTISHOT_RECVMSG)
+  std::unique_ptr<detail::ReceiveGroup> receive_group_;
+  bool multishot_unavailable_ = false;
+#endif
   std::vector<Completion> buffered_completions_;
   std::size_t next_completion_ = 0;
   int wake_fd_ = -1;

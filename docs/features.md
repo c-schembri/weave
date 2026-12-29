@@ -8,6 +8,7 @@
 | Context and multicore runtime | Windows IOCP or Linux io_uring |
 | Structured concurrency, cancellation and timers | Context or Runtime |
 | TCP clients/servers and asynchronous DNS | IPv4 and IPv6 |
+| UDP sockets, batching, multicast and broadcast | IPv4 and IPv6; IOCP or io_uring |
 | Local sockets | AF_UNIX |
 | TLS and mutual TLS | TLS 1.2/1.3; OpenSSL 3.5+ |
 | Bounded channels and semaphores | Context or Runtime |
@@ -31,7 +32,6 @@
 | Native HTTP/1.1 client/server | HTTP/1.1; TCP/TLS |
 | Native HTTP/2 client/server | HTTP/2; TCP/TLS |
 | Native HTTP/3 client/server | HTTP/3; QUIC |
-| UDP | IOCP/io_uring |
 | Native QUIC | Version TBD; UDP and QUIC-specific TLS integration |
 | WebSocket clients/servers | TCP/TLS; HTTP handshake integration |
 | Native Redis client | Server/RESP versions TBD; TCP/TLS |

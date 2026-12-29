@@ -15,6 +15,8 @@
 #include <weave/io.hpp>
 #elif defined(WEAVE_USE_TCP)
 #include <weave/tcp.hpp>
+#elif defined(WEAVE_USE_UDP)
+#include <weave/udp.hpp>
 #elif defined(WEAVE_USE_LOCAL)
 #include <weave/local.hpp>
 #elif defined(WEAVE_USE_RUNTIME)
@@ -635,6 +637,12 @@ int main()
   if (retired.size() != 1 || *retired.front() != 42 || !inventory.stats().closed)
     return 1;
   return record && record->id == 42 ? 0 : 1;
+#elif defined(WEAVE_USE_UDP)
+  auto ctx = weave::Context::create();
+  if (!ctx)
+    return 1;
+  auto socket = weave::udp::bind(*ctx, {weave::IpAddress::loopback_v4(), 0});
+  return socket && socket->local_endpoint() && socket->close() ? 0 : 2;
 #elif defined(WEAVE_USE_LOCAL)
   auto ctx = weave::Context::create();
   if (!ctx)

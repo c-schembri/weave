@@ -12,6 +12,12 @@ if(WEAVE_FULL_TESTS)
   target_compile_definitions(weave_tests PRIVATE ASIO_STANDALONE ASIO_NO_EXCEPTIONS)
 endif()
 
+if(TARGET weave_udp_tests AND TARGET weave_runtime)
+  target_sources(weave_udp_tests PRIVATE integration/udp.cpp)
+  target_link_libraries(weave_udp_tests PRIVATE weave::runtime)
+  target_include_directories(weave_udp_tests PRIVATE "${PROJECT_SOURCE_DIR}/development/testing/support")
+endif()
+
 add_test(NAME source_layout_tests COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/layout.py")
 set_tests_properties(source_layout_tests PROPERTIES TIMEOUT 30 LABELS "tooling;layout")
 

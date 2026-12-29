@@ -3,6 +3,13 @@ if(WIN32)
 else()
   find_package(PkgConfig REQUIRED)
   pkg_check_modules(LIBURING REQUIRED IMPORTED_TARGET GLOBAL liburing>=2.3)
+  # Newer headers enable the multishot path, which links buffer ring helpers
+  # introduced in liburing 2.4. Older builds still use the 2.3 baseline.
+  if(LIBURING_VERSION VERSION_GREATER_EQUAL 2.6)
+    set(WEAVE_INSTALLED_LIBURING_MINIMUM 2.4 PARENT_SCOPE)
+  else()
+    set(WEAVE_INSTALLED_LIBURING_MINIMUM 2.3 PARENT_SCOPE)
+  endif()
   find_package(Threads REQUIRED)
   add_library(weave_io STATIC src/linux/uring.cpp src/linux/timer.cpp src/linux/address.cpp src/linux/resolve.cpp)
 endif()

@@ -20,6 +20,10 @@ MIT Kerberos development packages (`krb5-gssapi` and `krb5` pkg-config modules).
 Set `WEAVE_POSTGRES_GSSAPI=OFF` to omit it. Windows uses system SSPI.
 LDAP configuration lookup is a separate `WEAVE_POSTGRES_LDAP=ON` opt-in.
 
+Building with liburing 2.6+ enables the experimental [UDP multishot](../modules/udp/README.md#experimental-linux-multishot)
+path on supported kernels. Static IO libraries built with this path require
+liburing 2.4+ at consumer link time for the buffer ring helpers.
+
 ## Include Only What You Need
 
 ```cmake
@@ -46,6 +50,7 @@ There is no all-features umbrella target or shared-library ABI/export support.
 | Context and timers | `<weave/io.hpp>` | `weave::io` |
 | Multicore runtime | `<weave/runtime.hpp>` | `weave::runtime` |
 | TCP | `<weave/tcp.hpp>` | `weave::tcp` |
+| UDP | `<weave/udp.hpp>` | `weave::udp` |
 | Local sockets | `<weave/local.hpp>` | `weave::local` |
 | Channels/semaphores | `<weave/sync.hpp>` | `weave::sync` |
 | TLS | `<weave/tls.hpp>` | `weave::tls` |
@@ -73,7 +78,7 @@ find_package(weave CONFIG REQUIRED COMPONENTS tcp)
 target_link_libraries(my_app PRIVATE weave::tcp)
 ```
 
-Components are `core`, `json`, `database`, `io`, `runtime`, `tcp`, `local`, `sync`, `tls`,
+Components are `core`, `json`, `database`, `io`, `runtime`, `tcp`, `udp`, `local`, `sync`, `tls`,
 `postgres` and `mysql`; each exports `weave::<component>`. Weave's public headers are self-contained
 and have no native OS header dependency.
 

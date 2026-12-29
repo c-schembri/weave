@@ -15,6 +15,7 @@ See [runtime scaling and results](../../modules/runtime/benchmarks/README.md) an
 | `modules/core/benchmarks` | Nested calls and fallible Task chains |
 | `modules/runtime/benchmarks` | Balanced/skewed multicore scheduling |
 | `modules/tcp/benchmarks` | Serial/bulk/concurrent TCP and 1,024 connections |
+| [UDP](../../modules/udp/benchmarks/README.md) | Standalone loopback echo, serial and burst with and without batching |
 | `development/benchmarks/integration` | Whole-system throughput, CPU and RTT tails |
 | `development/benchmarks/support` | Runner, profiling and native adapters |
 

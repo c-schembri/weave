@@ -9,6 +9,7 @@ Start with the [project README](../README.md), then open the guide for the featu
 | [JSON](../modules/json/README.md) | Glaze struct conversion, buffer APIs, diagnostics and validation boundaries |
 | [Execution](../modules/io/README.md) | Context, Runtime, Tasks, ownership, cancellation and timers |
 | [Networking](../modules/tcp/README.md) | TCP, addresses, DNS, local sockets and stream helpers |
+| [UDP](../modules/udp/README.md) | Datagram sockets, batching, truncation and cancellation |
 | [Synchronization](../modules/sync/README.md) | Bounded channels and semaphores |
 | [TLS](../modules/tls/README.md) | Verified connections, mTLS, sessions, revocation and credential policy |
 | [PostgreSQL](../modules/postgres/README.md) | Connect, execute and map rows into structs |

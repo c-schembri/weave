@@ -18,6 +18,7 @@ No epoll or macOS backend.
 | --- | --- | --- |
 | Execution | Coroutine Tasks, checked results, Context, multicore Runtime, scopes, cancellation and timers | [Execution](modules/io/README.md) |
 | Networking | TCP clients/servers, IPv4/IPv6, asynchronous DNS and local sockets | [Networking](modules/tcp/README.md) |
+| UDP | Connected and unconnected datagrams, batches, multicast and broadcast | [UDP](modules/udp/README.md) |
 | Security | Verified TLS, mutual TLS, ALPN, sessions and revocation policies | [TLS](modules/tls/README.md) |
 | Synchronization | Bounded channels and semaphores | [Synchronization](modules/sync/README.md) |
 | Databases | Native PostgreSQL/MySQL clients, pooling, row/struct mapping and schema migrations | [PostgreSQL](modules/postgres/README.md), [MySQL](modules/mysql/README.md), [migrations](modules/database/docs/migrations.md) |
@@ -32,7 +33,7 @@ not require libpq or libmysqlclient.
 
 | Area | Targets |
 | --- | --- |
-| Networking | UDP, QUIC, HTTP/1.1, HTTP/2, HTTP/3 and WebSocket |
+| Networking | QUIC, HTTP/1.1, HTTP/2, HTTP/3 and WebSocket |
 | APIs | GraphQL clients, server execution and subscriptions; gRPC |
 | Databases | Additional SQL, NoSQL, graph, search and analytics vendors; compatibility qualification |
 | Messaging | Kafka, NATS/JetStream, RabbitMQ, AMQP, MQTT, Pulsar and cloud messaging |

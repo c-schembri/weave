@@ -9,7 +9,22 @@
 
 namespace weave::detail {
 
-// Native stream completion/cancellation machinery shared by TCP and local sockets.
+// Only IFS providers can safely skip IOCP packets on immediate success. Use the
+// mode actually enabled by attach, not just the requested Context policy.
+inline Result<bool> attach_socket(Context &context, SOCKET socket)
+{
+  bool supports_skipping = false;
+  if (IoAccess::state(context).options_.skip_successful_completions) {
+    WSAPROTOCOL_INFOW protocol{};
+    int size = sizeof(protocol);
+    auto *data = reinterpret_cast<char *>(&protocol);
+    auto queried = getsockopt(socket, SOL_SOCKET, SO_PROTOCOL_INFOW, data, &size);
+    supports_skipping = queried == 0 && (protocol.dwServiceFlags1 & XP1_IFS_HANDLES) != 0;
+  }
+  return IoAccess::attach(context, socket, supports_skipping);
+}
+
+// Native completion/cancellation machinery shared by stream and datagram sockets.
 template <std::size_t AddressCapacity = sizeof(sockaddr_in6) + 16>
 struct SocketIoAwaiter {
   static Error win_error(int code)
@@ -26,7 +41,9 @@ struct SocketIoAwaiter {
     receive,
     send,
     accept,
-    connect
+    connect,
+    receive_from,
+    send_to
   } kind;
 
   Context &ctx;
@@ -35,7 +52,7 @@ struct SocketIoAwaiter {
   SOCKET socket;
   WSABUF buffer{};
   SOCKET accepted = INVALID_SOCKET;
-  const detail::SocketAddress *endpoint = nullptr;
+  detail::SocketAddress *endpoint = nullptr;
   LPFN_ACCEPTEX accept_fn = nullptr;
   LPFN_CONNECTEX connect_fn = nullptr;
   std::array<std::byte, 2 * AddressCapacity> addresses{};
@@ -108,16 +125,26 @@ struct SocketIoAwaiter {
     detail::trace(detail::TraceEvent::io_submit_begin, continuation.address(), kind);
     switch (kind) {
     case receive:
+    case receive_from:
 #if defined(WEAVE_PROFILE_RUNTIME)
       detail::IoAccess::count(ctx, io.metrics_.read_calls);
 #endif
-      result = WSARecv(socket, &buffer, 1, &bytes, &flags, &operation.overlapped, nullptr);
+      if (kind == receive_from)
+        result = WSARecvFrom(
+          socket, &buffer, 1, &bytes, &flags, endpoint->data(), &endpoint->size, &operation.overlapped, nullptr);
+      else
+        result = WSARecv(socket, &buffer, 1, &bytes, &flags, &operation.overlapped, nullptr);
       break;
     case send:
+    case send_to:
 #if defined(WEAVE_PROFILE_RUNTIME)
       detail::IoAccess::count(ctx, io.metrics_.write_calls);
 #endif
-      result = WSASend(socket, &buffer, 1, &bytes, 0, &operation.overlapped, nullptr);
+      if (kind == send_to)
+        result = WSASendTo(
+          socket, &buffer, 1, &bytes, 0, endpoint->data(), endpoint->size, &operation.overlapped, nullptr);
+      else
+        result = WSASend(socket, &buffer, 1, &bytes, 0, &operation.overlapped, nullptr);
       break;
     case accept: {
       auto succeeded = accept_fn(
@@ -145,9 +172,9 @@ struct SocketIoAwaiter {
     const auto submission_time = std::chrono::steady_clock::now() - submission_start;
     const auto submission_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(submission_time).count();
     detail::IoAccess::count(ctx, io.metrics_.submission_ns, submission_ns);
-    if (kind == receive)
+    if (kind == receive || kind == receive_from)
       detail::IoAccess::count(ctx, io.metrics_.read_submission_ns, submission_ns);
-    if (kind == send)
+    if (kind == send || kind == send_to)
       detail::IoAccess::count(ctx, io.metrics_.write_submission_ns, submission_ns);
 #endif
     if (result != 0) {
@@ -203,9 +230,9 @@ struct SocketIoAwaiter {
       return std::unexpected(operation.error);
 #if defined(WEAVE_PROFILE_RUNTIME)
     auto &io = detail::IoAccess::state(ctx);
-    if (kind == receive)
+    if (kind == receive || kind == receive_from)
       detail::IoAccess::count(ctx, io.metrics_.read_bytes, operation.transferred);
-    if (kind == send)
+    if (kind == send || kind == send_to)
       detail::IoAccess::count(ctx, io.metrics_.write_bytes, operation.transferred);
 #endif
     return operation.transferred;

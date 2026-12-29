@@ -21,10 +21,10 @@ Error native_error(int code)
   return {code, std::generic_category()};
 }
 
-bool socket_has_data([[maybe_unused]] const io_uring_cqe &completion) noexcept
+bool socket_has_data([[maybe_unused]] unsigned flags) noexcept
 {
 #if defined(IORING_CQE_F_SOCK_NONEMPTY)
-  return (completion.flags & IORING_CQE_F_SOCK_NONEMPTY) != 0;
+  return (flags & IORING_CQE_F_SOCK_NONEMPTY) != 0;
 #else
   return false;
 #endif
@@ -63,7 +63,7 @@ void flush(Context &context) noexcept
     io_uring_cqe *completion;
     io_uring_for_each_cqe(&state.ring_, head, completion)
     {
-      state.buffered_completions_.push_back({completion->user_data, completion->res, socket_has_data(*completion)});
+      state.buffered_completions_.push_back({completion->user_data, completion->res, completion->flags});
       ++count;
     }
     detail::require(count != 0);
@@ -71,7 +71,7 @@ void flush(Context &context) noexcept
   }
 }
 
-bool buffered(Context &context, u64 &key, int &result, bool &socket_nonempty) noexcept
+bool buffered(Context &context, u64 &key, int &result, unsigned &flags) noexcept
 {
   auto &state = detail::IoAccess::state(context);
   if (state.next_completion_ == state.buffered_completions_.size())
@@ -79,7 +79,7 @@ bool buffered(Context &context, u64 &key, int &result, bool &socket_nonempty) no
   const auto completion = state.buffered_completions_[state.next_completion_++];
   key = completion.key;
   result = completion.result;
-  socket_nonempty = completion.socket_nonempty;
+  flags = completion.flags;
   if (state.next_completion_ == state.buffered_completions_.size()) {
     state.buffered_completions_.clear();
     state.next_completion_ = 0;
@@ -115,6 +115,56 @@ void finish(detail::Operation &operation, bool from_cqe = false) noexcept
   detail::post(*operation.context, operation.event);
 }
 
+#if defined(WEAVE_HAS_MULTISHOT_RECVMSG)
+using detail::ReceiveGroup;
+constexpr unsigned receive_group_id = 1;
+
+bool acquire_group(detail::Operation &operation) noexcept
+{
+  auto &state = detail::IoAccess::state(*operation.context);
+  if (state.multishot_unavailable_)
+    return false;
+  if (!state.receive_group_) {
+    std::unique_ptr<ReceiveGroup> group{new (std::nothrow) ReceiveGroup};
+    if (!group)
+      return false;
+    int error{};
+    group->ring = io_uring_setup_buf_ring(&state.ring_, ReceiveGroup::depth, receive_group_id, 0, &error);
+    if (!group->ring) {
+      state.multishot_unavailable_ = true;
+      return false;
+    }
+    group->header.msg_namelen = sizeof(sockaddr_storage);
+    group->count = ReceiveGroup::depth;
+    for (unsigned i = 0; i < group->count; ++i)
+      group->entries[i].id = i;
+    state.receive_group_ = std::move(group);
+  }
+  auto &group = *state.receive_group_;
+  if (group.leased.exchange(true, std::memory_order_acquire))
+    return false;
+  // Only consumed buffers need replenishing. No previous request or user
+  // can still be referencing them when the lease becomes available.
+  for (unsigned i = 0; i < group.count; ++i) {
+    auto id = group.entries[i].id;
+    io_uring_buf_ring_add(
+      group.ring, &group.buffers[id], sizeof(ReceiveGroup::Buffer), id, ReceiveGroup::depth - 1, i);
+  }
+  io_uring_buf_ring_advance(group.ring, group.count);
+  group.count = group.next = 0;
+  operation.provider = &group;
+  return true;
+}
+
+void prepare_group(io_uring_sqe *entry, detail::Operation &operation) noexcept
+{
+  auto &group = *static_cast<ReceiveGroup *>(operation.provider);
+  io_uring_prep_recvmsg_multishot(entry, operation.socket, &group.header, 0);
+  entry->flags |= IOSQE_BUFFER_SELECT;
+  entry->buf_group = receive_group_id;
+}
+#endif
+
 void submit_native(void *address) noexcept
 {
   auto &operation = *static_cast<detail::Operation *>(address);
@@ -122,14 +172,23 @@ void submit_native(void *address) noexcept
   bool immediate;
   {
     std::lock_guard lock(operation.mutex);
+    const bool multi = operation.kind == detail::Operation::Kind::multishot;
     immediate = operation.cancelled;
+#if defined(WEAVE_HAS_MULTISHOT_RECVMSG)
+    if (!immediate && multi) {
+      immediate = !acquire_group(operation);
+      operation.prepare = prepare_group;
+    }
+#else
+    immediate = immediate || multi;
+#endif
     if (immediate) {
-      operation.result = -ECANCELED;
+      operation.result = operation.cancelled ? -ECANCELED : -EOPNOTSUPP;
       operation.native_done = true;
     } else {
 #if defined(WEAVE_PROFILE_RUNTIME)
       const auto started = std::chrono::steady_clock::now();
-      if (operation.kind == detail::Operation::Kind::receive)
+      if (operation.kind == detail::Operation::Kind::receive || multi)
         detail::IoAccess::count(*operation.context, state.metrics_.read_calls);
       if (operation.kind == detail::Operation::Kind::send)
         detail::IoAccess::count(*operation.context, state.metrics_.write_calls);
@@ -144,7 +203,7 @@ void submit_native(void *address) noexcept
       const auto elapsed = std::chrono::steady_clock::now() - started;
       const auto nanoseconds = std::chrono::duration_cast<std::chrono::nanoseconds>(elapsed).count();
       detail::IoAccess::count(*operation.context, state.metrics_.submission_ns, nanoseconds);
-      if (operation.kind == detail::Operation::Kind::receive)
+      if (operation.kind == detail::Operation::Kind::receive || multi)
         detail::IoAccess::count(*operation.context, state.metrics_.read_submission_ns, nanoseconds);
       if (operation.kind == detail::Operation::Kind::send)
         detail::IoAccess::count(*operation.context, state.metrics_.write_submission_ns, nanoseconds);
@@ -176,7 +235,39 @@ void cancel_native(void *address) noexcept
     finish(operation);
 }
 
-void complete(Context &context, u64 key, int result, bool socket_nonempty) noexcept
+#if defined(WEAVE_HAS_MULTISHOT_RECVMSG)
+// Keep the registry entry and frame until the terminal CQE *and* the cancel
+// command/CQE have drained, in either order. Never wait for a batch to fill.
+bool accumulate(detail::Operation &operation, int &result, unsigned flags) noexcept
+{
+  auto &group = *static_cast<ReceiveGroup *>(operation.provider);
+  if (flags & IORING_CQE_F_BUFFER) {
+    const unsigned id = flags >> IORING_CQE_BUFFER_SHIFT;
+    detail::require(id < ReceiveGroup::depth && group.count < ReceiveGroup::depth);
+    group.entries[group.count++] = {id, result};
+  } else if (result >= 0) {
+    result = -EIO;
+  }
+  if (flags & IORING_CQE_F_MORE) {
+    if (group.count == 1 && !operation.cancel_pending && !operation.cancelled) {
+      operation.cancel_pending = true;
+      detail::ContextAccess::post(*operation.context, operation.cancellation);
+    }
+    return true;
+  }
+  if (!group.count && (result == -EINVAL || result == -EOPNOTSUPP)) {
+    detail::IoAccess::state(*operation.context).multishot_unavailable_ = true;
+    result = -EOPNOTSUPP;
+  }
+  // Only our own stop is success. A caller's cancellation still belongs
+  // in BatchResult::error alongside any packets that won the race.
+  if (group.count && ((result == -ECANCELED && !operation.cancelled) || result == -ENOBUFS || result >= 0))
+    result = 0;
+  return false;
+}
+#endif
+
+void complete(Context &context, u64 key, int result, unsigned flags) noexcept
 {
   const bool cancel = (key & cancel_bit) != 0;
   auto &operation = *reinterpret_cast<detail::Operation *>(key & ~cancel_bit);
@@ -188,9 +279,13 @@ void complete(Context &context, u64 key, int result, bool socket_nonempty) noexc
       detail::require(result == 0 || result == -ENOENT || result == -EALREADY);
       operation.cancel_pending = false;
     } else {
+#if defined(WEAVE_HAS_MULTISHOT_RECVMSG)
+      if (operation.kind == detail::Operation::Kind::multishot && accumulate(operation, result, flags))
+        return;
+#endif
       operation.result = result;
       operation.native_done = true;
-      operation.socket_nonempty = socket_nonempty;
+      operation.socket_nonempty = socket_has_data(flags);
       auto &state = detail::IoAccess::state(context);
       detail::IoAccess::count(context, state.metrics_.completed);
     }
@@ -378,6 +473,14 @@ Context::~Context()
   detail::require(impl_->handles_ == 0 && impl_->metrics_.submitted == impl_->metrics_.completed);
   detail::require(impl_->ready_first_ == nullptr && impl_->operations_.empty() && impl_->timers_.heap.empty());
 
+#if defined(WEAVE_HAS_MULTISHOT_RECVMSG)
+  if (impl_->receive_group_) {
+    detail::require(!impl_->receive_group_->leased.load(std::memory_order_acquire));
+    detail::require(io_uring_free_buf_ring(
+      &impl_->ring_, impl_->receive_group_->ring, detail::ReceiveGroup::depth, receive_group_id) == 0);
+  }
+#endif
+
   // Closing a descriptor does not cancel io_uring requests. Drain the wake read too.
   auto *entry = next_entry(*this);
   io_uring_prep_cancel64(entry, wake_key, 0);
@@ -387,8 +490,8 @@ Context::~Context()
   while (drained != 2) {
     u64 key;
     int bytes;
-    bool socket_nonempty;
-    if (buffered(*this, key, bytes, socket_nonempty)) {
+    unsigned flags;
+    if (buffered(*this, key, bytes, flags)) {
       detail::require(key == wake_key || key == wake_cancel_key);
       ++drained;
       continue;
@@ -709,14 +812,14 @@ void Context::poll(bool wait)
     for (unsigned n = 0; n < 64; ++n) {
       u64 key;
       int bytes;
-      bool socket_nonempty;
-      if (!buffered(*this, key, bytes, socket_nonempty))
+      unsigned flags;
+      if (!buffered(*this, key, bytes, flags))
         break;
       if (key == wake_key) {
         detail::require(bytes == sizeof(impl_->wake_value_));
         arm_wake(*this);
       } else {
-        complete(*this, key, bytes, socket_nonempty);
+        complete(*this, key, bytes, flags);
       }
     }
     return;
@@ -747,14 +850,18 @@ void Context::poll(bool wait)
   for (unsigned n = 0; n < 64; ++n) {
     const auto key = completion->user_data;
     const auto bytes = completion->res;
-    const auto socket_nonempty = socket_has_data(*completion);
+    const auto flags = completion->flags;
     io_uring_cqe_seen(&impl_->ring_, completion);
     if (key == wake_key) {
       detail::require(bytes == sizeof(impl_->wake_value_));
       arm_wake(*this);
     } else {
-      complete(*this, key, bytes, socket_nonempty);
+      complete(*this, key, bytes, flags);
     }
+    // A nested submission can move CQEs into the overflow buffer. Do not
+    // overtake earlier shots with a terminal CQE from the live ring.
+    if (!impl_->buffered_completions_.empty())
+      break;
     result = io_uring_peek_cqe(&impl_->ring_, &completion);
     if (result == -EAGAIN)
       break;
