@@ -3,12 +3,14 @@
 #if !defined(_WIN32)
 #include <arpa/inet.h>
 #include <netinet/tcp.h>
+#include <poll.h>
 #include <sys/socket.h>
 #include <unistd.h>
 #endif
 #include <cstdint>
 #include <algorithm>
 #include <atomic>
+#include <cerrno>
 #include <cstdio>
 #include <thread>
 #include <vector>
@@ -71,7 +73,25 @@ inline Socket connect(std::uint16_t port)
   endpoint.sin_family = AF_INET;
   endpoint.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
   endpoint.sin_port = htons(port);
-  check(::connect(socket, reinterpret_cast<sockaddr *>(&endpoint), sizeof(endpoint)) == 0);
+  int connected = ::connect(socket, reinterpret_cast<sockaddr *>(&endpoint), sizeof(endpoint));
+#if !defined(_WIN32)
+  // With SO_SNDTIMEO set, io_uring work on this thread can interrupt connect; the attempt still continues.
+  if (connected != 0 && errno == EINTR) {
+    pollfd ready{socket, POLLOUT, 0};
+    int polled;
+    do {
+      polled = ::poll(&ready, 1, 5000);
+    } while (polled < 0 && errno == EINTR);
+    check(polled == 1);
+
+    int error = 0;
+    socklen_t size = sizeof(error);
+    check(getsockopt(socket, SOL_SOCKET, SO_ERROR, &error, &size) == 0);
+    errno = error;
+    connected = error == 0 ? 0 : -1;
+  }
+#endif
+  check(connected == 0);
   return socket;
 }
 
