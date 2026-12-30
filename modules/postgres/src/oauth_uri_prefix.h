@@ -78,6 +78,7 @@
 #define UriUriStructA weave_pg_UriUriStructA
 #define UriVersion weave_pg_UriVersion
 #define UrixA weave_pg_UrixA
+#define defaultMemoryManager weave_pg_defaultMemoryManager
 #define uriAddBaseUriA weave_pg_uriAddBaseUriA
 #define uriAddBaseUriExA weave_pg_uriAddBaseUriExA
 #define uriAddBaseUriExMmA weave_pg_uriAddBaseUriExMmA
