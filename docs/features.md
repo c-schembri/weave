@@ -88,4 +88,3 @@
 | Linux CI | Linux build requirements above |
 | Broader protocol fuzzing and interoperability testing | Protocol-specific peers and harnesses; Redis libFuzzer/ASan implemented |
 | API stability and versioning policy | Policy TBD |
-| Project license | License TBD |

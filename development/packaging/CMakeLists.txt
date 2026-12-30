@@ -8,6 +8,7 @@ write_basic_package_version_file("${PROJECT_BINARY_DIR}/weave-config-version.cma
 install(FILES "${PROJECT_BINARY_DIR}/weave-config.cmake"
   "${PROJECT_BINARY_DIR}/weave-config-version.cmake"
   DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/weave")
+install(FILES "${PROJECT_SOURCE_DIR}/LICENSE" DESTINATION "${CMAKE_INSTALL_DATADIR}/weave/licenses" RENAME weave-LICENSE)
 
 if(WEAVE_BUILD_TESTS)
   set(package_cases ${WEAVE_ENABLED_MODULES})

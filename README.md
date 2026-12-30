@@ -42,7 +42,7 @@ not require libpq or libmysqlclient.
 | Data | Protobuf, Avro, BSON, MessagePack and Schema Registry integration |
 | Storage | S3-compatible storage, Azure Blob Storage and Google Cloud Storage |
 | Execution and tooling | Blocking-work executor, asynchronous files and consistent metrics/tracing |
-| Releases | Protocol fuzzing/interoperability, API versioning and a project license |
+| Releases | Protocol fuzzing/interoperability and API versioning |
 
 The [full feature matrix](docs/features.md#planned) lists individual targets,
 dependencies and minimum versions. Planned features are not available modules.
@@ -139,4 +139,4 @@ Shared IOCP stays opt-in; default-layout throughput was essentially unchanged.
 
 ## License
 
-No project license has been selected. Third-party dependencies retain their licenses.
+Weave is available under the [MIT License](LICENSE). Bundled third-party code retains its own licenses.
