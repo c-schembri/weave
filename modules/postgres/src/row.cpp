@@ -32,6 +32,12 @@ public:
       return "PostgreSQL column name is ambiguous";
     case DecodeError::schema_mismatch:
       return "PostgreSQL column handle or decoder belongs to another schema";
+    case DecodeError::no_rows:
+      return "Expected one PostgreSQL row, received none";
+    case DecodeError::too_many_rows:
+      return "Expected at most one PostgreSQL row";
+    case DecodeError::unexpected_shape:
+      return "Unexpected PostgreSQL result kind or column count";
     }
     return "Unknown PostgreSQL decoding error";
   }

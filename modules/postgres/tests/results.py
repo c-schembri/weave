@@ -31,15 +31,33 @@ def session(stream, mode):
         body = base.exact(stream, size - 4)
         if kind == b"X" and not body:
             return
-        if mode.startswith("extended") and kind == b"P":
-            if b"PROBE\0" not in body:
+        if (mode.startswith("extended") or mode == "typed") and kind == b"P":
+            sql = body.split(b"\0")[1]
+            if mode != "typed" and sql != b"PROBE":
                 raise RuntimeError("Unexpected extended SQL")
             for expected in (b"B", b"D", b"E", b"S"):
                 actual = base.exact(stream, 1)
                 size = struct.unpack("!I", base.exact(stream, 4))[0]
                 if actual != expected or not 4 <= size <= 4096:
                     raise RuntimeError("Unexpected extended request framing")
-                base.exact(stream, size - 4)
+                payload = base.exact(stream, size - 4)
+                if expected == b"B" and sql == b"ACCOUNT":
+                    values = b"\0\0\0\x0242\0\0\0\x03Ada\0\0\0\x04true\xff\xff\xff\xff"
+                    if values not in payload:
+                        raise RuntimeError("Unexpected typed bind values")
+            if mode == "typed":
+                wide = sql in (b"ACCOUNT", b"WIDE")
+                count = struct.pack("!H", 2 if wide else 1)
+                columns = b"id\0" + struct.pack("!IhIhih", 0, 0, 23, 4, -1, 0)
+                data = struct.pack("!i", -1) if sql == b"NULL" else struct.pack("!i", 2) + b"42"
+                if wide:
+                    columns += b"name\0" + struct.pack("!IhIhih", 0, 0, 25, -1, -1, 0)
+                    data += struct.pack("!i", 3) + b"Ada"
+                rows = {b"NONE": 0, b"MANY": 2}.get(sql, 1)
+                response = message(b"1") + message(b"2") + message(b"T", count + columns)
+                response += message(b"D", count + data) * rows + message(b"C", b"SELECT %d\0" % rows)
+                stream.sendall(response + message(b"Z", b"I"))
+                continue
             response = message(b"1") + message(b"2") + message(b"T", struct.pack("!H", 0))
             if mode == "extended_extra_error":
                 response += message(b"C", b"SELECT 0\0")
@@ -81,7 +99,7 @@ def main():
     parser.add_argument("--executable", type=Path, required=True)
     parser.add_argument("--runtime", action="store_true")
     args = parser.parse_args()
-    modes = ["normal", "blocking", "cancel", "duplicate_error", "after_error", "invalid_state",
+    modes = ["typed", "normal", "blocking", "cancel", "duplicate_error", "after_error", "invalid_state",
              "truncated_error", "bad_ready", "oversized", "retained_resource", "eof", "extended_error", "extended_extra_error",
              "missing", "unexpected_copy"]
     if args.runtime:

@@ -4,8 +4,32 @@
 #include <span>
 #include <cstddef>
 #include <limits>
+#include <ranges>
+#include <type_traits>
 
 namespace weave {
+
+/// Borrow a byte-sized character buffer without a cast. Const input yields read-only bytes.
+/// The underlying storage must survive any operation using the returned span.
+template <class T>
+  requires(
+    std::same_as<std::remove_const_t<T>, unsigned char> || std::same_as<std::remove_const_t<T>, signed char> ||
+    std::same_as<std::remove_const_t<T>, char> || std::same_as<std::remove_const_t<T>, std::byte>)
+auto bytes(T *data, std::size_t size) noexcept
+{
+  if constexpr (std::is_const_v<T>)
+    return std::as_bytes(std::span{data, size});
+  else
+    return std::as_writable_bytes(std::span{data, size});
+}
+
+/// Borrow every byte of an array or contiguous byte range, including any terminating zero.
+template <std::ranges::borrowed_range R>
+  requires requires(R &range) { weave::bytes(std::ranges::data(range), std::ranges::size(range)); }
+auto bytes(R &&range)
+{
+  return weave::bytes(std::ranges::data(range), std::ranges::size(range));
+}
 
 /// Stream reading asynchronously into caller storage, with zero indicating EOF.
 template <class S>

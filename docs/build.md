@@ -92,10 +92,20 @@ Components are `core`, `json`, `database`, `io`, `runtime`, `tcp`, `udp`, `local
 `postgres`, `mysql` and `redis`; each exports `weave::<component>`. Weave's public headers are self-contained
 and have no native OS header dependency.
 
-Consumers must deploy shared OpenSSL/ICU runtime libraries. Development targets
-copy detected Windows DLLs; override `WEAVE_TLS_RUNTIME_DIR` /
-`WEAVE_POSTGRES_RUNTIME_DIR` when needed. These copy rules are not an installed
-application deployment mechanism.
+On Windows, call the optional helper after linking in the directory that defines
+the executable. It works with installed packages and source builds:
+
+```cmake
+target_link_libraries(my_app PRIVATE weave::http weave::postgres)
+weave_copy_runtime_dlls(my_app)
+```
+
+Direct links select OpenSSL, ICU and zlib DLLs as needed. For indirect links or
+generator expressions use `weave_copy_runtime_dlls(my_app http postgres)`. Override
+`WEAVE_TLS_RUNTIME_DIR`, `WEAVE_POSTGRES_RUNTIME_DIR` or `WEAVE_HTTP_RUNTIME_DIR`
+to point at the appropriate DLL directories. Only matching files found at configure
+time are copied after building; check the selected versions before distribution.
+The helper does not install dependencies and does nothing on Linux.
 
 ## Windows Development
 

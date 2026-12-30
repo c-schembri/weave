@@ -4,6 +4,20 @@
 #include <array>
 #include <algorithm>
 
+TEST_CASE("Byte views borrow buffers and preserve constness")
+{
+  unsigned char buffer[2]{};
+  auto bytes = weave::bytes(buffer);
+  static_assert(std::same_as<decltype(bytes), std::span<std::byte>>);
+  bytes[1] = std::byte{42};
+  CHECK(buffer[1] == 42);
+  const auto *input = buffer;
+  auto view = weave::bytes(input, 1);
+  static_assert(std::same_as<decltype(view), std::span<const std::byte>>);
+  CHECK(view.size() == 1);
+  CHECK(view.data() == bytes.data());
+}
+
 struct MemorySource {
   std::vector<std::byte> bytes;
   std::size_t position = 0;

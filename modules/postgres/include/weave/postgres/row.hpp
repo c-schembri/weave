@@ -49,7 +49,10 @@ enum class DecodeError {
   unsupported_type,
   missing_column,
   ambiguous_column,
-  schema_mismatch
+  schema_mismatch,
+  no_rows,
+  too_many_rows,
+  unexpected_shape
 };
 
 /// Convert a decode failure to the standard error-code channel.

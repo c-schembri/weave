@@ -16,13 +16,7 @@ get_filename_component(openssl_prefix "${OPENSSL_INCLUDE_DIR}" DIRECTORY)
 set(WEAVE_TLS_RUNTIME_DIR "${openssl_prefix}/bin" CACHE PATH "Directory containing shared OpenSSL runtime DLLs")
 
 function(weave_tls_runtime target)
-  if(WIN32 AND EXISTS "${WEAVE_TLS_RUNTIME_DIR}")
-    file(GLOB dlls "${WEAVE_TLS_RUNTIME_DIR}/*crypto*.dll" "${WEAVE_TLS_RUNTIME_DIR}/*ssl*.dll")
-    foreach(dll IN LISTS dlls)
-      add_custom_command(TARGET ${target} POST_BUILD COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-        "${dll}" "$<TARGET_FILE_DIR:${target}>")
-    endforeach()
-  endif()
+  weave_copy_runtime_dlls(${target} tls)
 endfunction()
 
 if(WEAVE_BUILD_TESTS)

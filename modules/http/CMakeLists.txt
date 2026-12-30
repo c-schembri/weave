@@ -12,11 +12,7 @@ get_filename_component(zlib_prefix "${ZLIB_INCLUDE_DIR}" DIRECTORY)
 set(WEAVE_HTTP_RUNTIME_DIR "${zlib_prefix}/bin" CACHE PATH "Directory containing the zlib runtime DLL")
 
 function(weave_http_runtime target)
-  weave_tls_runtime(${target})
-  if(WIN32 AND EXISTS "${WEAVE_HTTP_RUNTIME_DIR}/zlib1.dll")
-    add_custom_command(TARGET ${target} POST_BUILD COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-      "${WEAVE_HTTP_RUNTIME_DIR}/zlib1.dll" "$<TARGET_FILE_DIR:${target}>")
-  endif()
+  weave_copy_runtime_dlls(${target} http)
 endfunction()
 
 include("${PROJECT_SOURCE_DIR}/development/build/WeaveParsers.cmake")
@@ -76,7 +72,7 @@ if(WEAVE_BUILD_TESTS)
     target_link_libraries(weave_http_tests PRIVATE weave::json)
     target_compile_definitions(weave_http_tests PRIVATE WEAVE_HTTP_TEST_JSON=1)
   endif()
-  weave_http_runtime(weave_http_tests)
+  weave_copy_runtime_dlls(weave_http_tests)
   set_tests_properties(weave_http_tests PROPERTIES TIMEOUT 30)
   add_test(NAME weave_http_report_tests
     COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/benchmarks/test_report.py")

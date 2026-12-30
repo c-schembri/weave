@@ -1,5 +1,42 @@
 #include <doctest/doctest.h>
 #include <weave/io.hpp>
+#include <weave/interrupt.hpp>
+#include <weave/timer.hpp>
+#if defined(_WIN32)
+#include "windows/interrupt.hpp"
+#else
+#include <csignal>
+#endif
+
+TEST_CASE("Interrupt waits are exclusive and release their handlers on cancellation and delivery")
+{
+  using namespace std::chrono_literals;
+  auto ctx = weave::Context::create();
+  REQUIRE(ctx);
+  if (!ctx)
+    return;
+  auto cancelled = ctx->run(weave::timeout(5ms, weave::wait_for_interrupt()));
+  CHECK_FALSE(cancelled);
+  if (!cancelled)
+    CHECK(cancelled.error() == std::errc::timed_out);
+
+  auto notify = []() -> weave::Task<void> {
+    auto duplicate = co_await weave::as_result(weave::wait_for_interrupt());
+    if (duplicate || duplicate.error() != std::errc::device_or_resource_busy)
+      co_await weave::fail(std::errc::invalid_argument);
+#if defined(_WIN32)
+    // Exercise the actual callback without broadcasting events to the host console.
+    CHECK_FALSE(weave::detail::console_interrupt(CTRL_CLOSE_EVENT));
+    CHECK(weave::detail::console_interrupt(CTRL_BREAK_EVENT));
+#else
+    CHECK(std::raise(SIGTERM) == 0);
+#endif
+  };
+  CHECK(ctx->run(weave::timeout(2s, weave::try_join(weave::wait_for_interrupt(), notify()))));
+#if defined(_WIN32)
+  CHECK_FALSE(weave::detail::console_interrupt(CTRL_C_EVENT));
+#endif
+}
 
 static weave::Task<int> cancellation_value(int &calls)
 {

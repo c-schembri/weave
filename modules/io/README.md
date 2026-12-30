@@ -159,6 +159,25 @@ scheduling fairness through `ctx.yield()`; yielding alone is not a cancellation 
 `when_all(...)` joins every child, then propagates an error. It does **not**
 cancel siblings on first failure; an unending sibling still prevents completion.
 
+Use `try_join` for coupled operations such as a reader and a writer. The first
+observed failure requests cancellation of the other children and propagates only
+after they drain. Success (including normal EOF) does not cancel a sibling. Both
+joining functions take `Task<void>` children and run them in one serialized graph.
+
+```cpp
+co_await weave::with_cleanup(
+  weave::try_join(read_loop(session), write_loop(session)), session.disconnect());
+```
+
+Both Tasks are constructed up front. To defer acquiring a resource until cleanup,
+pass a callable returning `void`, `Result<void>` or `Task<void>` instead, e.g.
+`co_await weave::with_cleanup(serve(pool), [&] { pool.close(); });`.
+Once the wrapper starts, cleanup runs even
+on body failure or task cancellation. It is shielded from parent cancellation,
+not Context shutdown. A body error takes precedence over cleanup failure. Keep
+borrowed state outside the body; do not preconstruct cleanup that would take an
+exclusive lease needed by the body.
+
 `weave::scope(body)` owns a TaskScope. Its body receives `TaskScope &` and can
 spawn children. Normal exit joins; body failure/cancellation cancels and drains
 children before propagating. Unhandled child failure propagates after draining;
@@ -191,3 +210,36 @@ Both cancel and drain the losing operation/timer before returning. An immediate
 operation starts first and can win a zero timeout. Deadlines are not hard wall-clock
 bounds: scheduling, blocking code or a foreign noncancellable operation can delay
 safe draining. Windows waits round up to milliseconds.
+
+For repeated operations, include `<weave/timed_stream.hpp>`:
+
+```cpp
+weave::TimedStream stream{socket, {.read = 5s, .write = 2s}};
+unsigned char header[8];
+co_await stream.read_exactly(weave::bytes(header));
+co_await stream.write_all(weave::bytes(payload, length));
+```
+
+Each call snapshots its budget. Zero disables the timer. A single deadline covers
+all short reads in `read_exactly` or all writes in `write_all`. A timeout can leave
+partial data transferred. The adapter borrows the stream and does not close it.
+`weave::bytes` in `<weave/stream.hpp>` borrows byte or character storage, preserves
+constness and includes every element of an array, even a string terminator.
+
+## Process Interrupts
+
+```cpp
+#include <weave/interrupt.hpp>
+
+weave::Task<void> stop_on_interrupt(weave::Context &ctx)
+{
+  co_await weave::wait_for_interrupt();
+  ctx.request_stop();
+}
+```
+
+Run this alongside service work, for example with `ctx->detach(stop_on_interrupt(*ctx))`.
+The wait catches Windows console Ctrl+C/Ctrl+Break or Linux SIGINT/SIGTERM without
+polling. It is process-wide and one-shot: only one active waiter is allowed, and
+handlers are restored on completion or cancellation. Do not change handlers during
+the wait. It does not unblock masked Linux signals or handle Windows service events.

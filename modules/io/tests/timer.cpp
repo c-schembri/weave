@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 #include <weave/timer.hpp>
+#include <weave/timed_stream.hpp>
 #include <weave/io.hpp>
 #include <atomic>
 #include <limits>
@@ -12,6 +13,107 @@ static weave::Task<int> timed_value(std::chrono::milliseconds delay)
 {
   co_await weave::sleep_for(delay);
   co_return 42;
+}
+
+TEST_CASE("try_join cancels siblings and waits for shielded cleanup before reporting the first failure")
+{
+  auto ctx = weave::Context::create();
+  REQUIRE(ctx);
+  if (!ctx)
+    return;
+  int cleaned = 0;
+  auto cleanup = [&]() -> weave::Task<void> {
+    co_await weave::sleep_for(1ms);
+    ++cleaned;
+  };
+  auto failure = []() -> weave::Task<void> {
+    co_await weave::fail(std::errc::io_error);
+  };
+  auto result = ctx->run(weave::try_join(weave::with_cleanup(weave::sleep_for(2s), cleanup()), failure(), cleanup()));
+  CHECK_FALSE(result);
+  if (!result)
+    CHECK(result.error() == std::errc::io_error);
+  CHECK(cleaned == 1);
+  CHECK(ctx->run(weave::try_join(cleanup(), cleanup())));
+  CHECK(cleaned == 3);
+  CHECK(ctx->run(weave::with_cleanup(timed_value(1ms), cleanup())) == 42);
+  CHECK(cleaned == 4);
+  bool closed = false;
+  auto delayed = weave::with_cleanup(timed_value(1ms), [&] {
+    closed = true;
+  });
+  CHECK_FALSE(closed);
+  CHECK(ctx->run(std::move(delayed)) == 42);
+  CHECK(closed);
+  auto refused = ctx->run(weave::with_cleanup(weave::sleep_for(0ms), []() -> weave::Result<void> {
+    return std::unexpected(std::make_error_code(std::errc::permission_denied));
+  }));
+  CHECK_FALSE(refused);
+  if (!refused)
+    CHECK(refused.error() == std::errc::permission_denied);
+
+  auto failed_cleanup = ctx->run(weave::with_cleanup(timed_value(1ms), failure));
+  CHECK_FALSE(failed_cleanup);
+  if (!failed_cleanup)
+    CHECK(failed_cleanup.error() == std::errc::io_error);
+  auto both = ctx->run(weave::with_cleanup(failure(), weave::timeout(1ms, weave::sleep_for(2s))));
+  CHECK_FALSE(both);
+  if (!both)
+    CHECK(both.error() == std::errc::io_error);
+  auto cancelled = ctx->run(
+    weave::timeout(5ms, weave::try_join(weave::with_cleanup(weave::sleep_for(2s), cleanup()), weave::sleep_for(2s))));
+  CHECK_FALSE(cancelled);
+  if (!cancelled)
+    CHECK(cancelled.error() == std::errc::timed_out);
+  CHECK(cleaned == 5);
+}
+
+TEST_CASE("TimedStream bounds partial reads and writes and propagates EOF")
+{
+  struct SlowStream {
+    int remaining = 1;
+    bool eof = false;
+
+    weave::Task<std::size_t> read(std::span<std::byte> buffer)
+    {
+      if (remaining == 0) {
+        if (!eof)
+          co_await weave::sleep_for(2s);
+        co_return 0;
+      }
+      --remaining;
+      buffer.front() = std::byte{42};
+      co_return 1;
+    }
+
+    weave::Task<void> write_all(std::span<const std::byte>)
+    {
+      co_await weave::sleep_for(2s);
+    }
+  } stream;
+
+  auto ctx = weave::Context::create();
+  REQUIRE(ctx);
+  if (!ctx)
+    return;
+  weave::TimedStream timed{stream, {.read = 5ms, .write = 5ms}};
+  unsigned char buffer[2]{};
+  auto read = ctx->run(timed.read_exactly(weave::bytes(buffer)));
+  CHECK_FALSE(read);
+  if (!read)
+    CHECK(read.error() == std::errc::timed_out);
+  CHECK(buffer[0] == 42);
+  auto write = ctx->run(timed.write_all(weave::bytes(buffer)));
+  CHECK_FALSE(write);
+  if (!write)
+    CHECK(write.error() == std::errc::timed_out);
+  timed.timeouts.read = 0ms;
+  stream.eof = true;
+  CHECK(ctx->run(timed.read(weave::bytes(buffer))) == 0);
+  auto eof = ctx->run(timed.read_exactly(weave::bytes(buffer)));
+  CHECK_FALSE(eof);
+  if (!eof)
+    CHECK(eof.error() == std::errc::connection_reset);
 }
 
 TEST_CASE("Timers use steady deadlines and do not complete early")
@@ -102,11 +204,15 @@ TEST_CASE("Timeout preserves values and errors and drains the losing timer")
   REQUIRE_FALSE(result);
   CHECK(result.error() == std::errc::timed_out);
   CHECK(ctx->run(weave::timeout_at(TimerClock::now() + 1s, timed_value(1ms))) == 42);
-  auto failure = []() -> weave::Task<void> { co_await weave::fail(std::errc::io_error); };
+  auto failure = []() -> weave::Task<void> {
+    co_await weave::fail(std::errc::io_error);
+  };
   auto failed = ctx->run(weave::timeout(1h, failure()));
   REQUIRE_FALSE(failed);
   CHECK(failed.error() == std::errc::io_error);
-  auto immediate = []() -> weave::Task<int> { co_return 7; };
+  auto immediate = []() -> weave::Task<int> {
+    co_return 7;
+  };
   CHECK(ctx->run(weave::timeout(0ms, immediate())) == 7);
 }
 

@@ -917,6 +917,21 @@ public:
   /// Returned results own their data. Use execute_borrowed() to avoid copying caller input storage.
   Task<ResultSet> execute(std::string sql, std::vector<Parameter> parameters = {}, Format format = Format::text);
 
+  /// Execute one statement and decode exactly one row into an owning record by column name.
+  /// Include <weave/postgres.hpp>. Own SQL and bind values immediately; borrow this serialized
+  /// connection until the lazy Task is dropped or drained. Missing or extra rows fail decoding.
+  template <class T, class... Args>
+  Task<T> query_one(std::string sql, Args &&...args);
+
+  /// Like query_one, but no rows returns nullopt. T can also be an owning single-column primitive;
+  /// use optional<T> as the column type to distinguish SQL NULL from an absent row.
+  template <class T, class... Args>
+  Task<std::optional<T>> query_optional(std::string sql, Args &&...args);
+
+  /// Like query_one, but require exactly one column and decode an owning primitive or optional primitive.
+  template <class T, class... Args>
+  Task<T> scalar(std::string sql, Args &&...args);
+
   /// Like execute(), owning SQL/parameters and returning SQL errors as outcomes.
   Task<Outcome> execute_outcome(std::string sql, std::vector<Parameter> parameters = {}, Format format = Format::text);
 

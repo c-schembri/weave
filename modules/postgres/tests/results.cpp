@@ -40,9 +40,54 @@ static void outcomes(const std::vector<pg::Outcome> &results)
   check(pg::status_name(results[3].error) == "diagnostic");
 }
 
+struct Account {
+  int id;
+  std::string name;
+};
+
+static weave::Task<void> typed_queries(pg::Connection &connection, pg::Options &options)
+{
+  const char *missing = nullptr;
+  auto values = pg::params(
+    -42,
+    1.25,
+    false,
+    std::optional<int>{7},
+    std::nullopt,
+    missing,
+    pg::Parameter{.data = "value", .type = 17, .format = pg::Format::binary});
+  check(values.size() == 7 && values[0].data == "-42" && values[1].data == "1.25" && values[2].data == "false");
+  check(values[3].data == "7" && !values[4].data && !values[5].data);
+  check(values[6].type == 17 && values[6].format == pg::Format::binary);
+  std::string name = "Ada";
+  auto query = connection.query_one<Account>("ACCOUNT", 42, std::string_view(name), true, nullptr);
+  name.clear();
+  auto blocked = co_await weave::as_result(connection.reset(options));
+  check(!blocked && blocked.error() == pg::Error::busy);
+  auto account = co_await std::move(query);
+  check(account.name == "Ada" && account.id == 42);
+  check(co_await connection.scalar<int>("ONE") == 42);
+  auto none = co_await connection.query_optional<Account>("NONE");
+  check(!none);
+  auto null = co_await connection.query_optional<std::optional<int>>("NULL");
+  check(null && !*null);
+  auto absent = co_await weave::as_result(connection.scalar<int>("NONE"));
+  check(!absent && absent.error() == pg::make_error_code(pg::DecodeError::no_rows));
+  auto many = co_await weave::as_result(connection.query_optional<int>("MANY"));
+  check(!many && many.error() == pg::make_error_code(pg::DecodeError::too_many_rows));
+  auto shape = co_await weave::as_result(connection.scalar<int>("WIDE"));
+  check(!shape && shape.error() == pg::make_error_code(pg::DecodeError::unexpected_shape));
+  check(connection.open() && account.name == "Ada");
+}
+
 static weave::Task<void> exercise(weave::Context &ctx, pg::Options options, std::string mode)
 {
   auto connection = co_await pg::connect(options);
+  if (mode == "typed") {
+    co_await typed_queries(connection, options);
+    co_await connection.disconnect();
+    co_return;
+  }
   auto invalid = co_await weave::as_result(connection.query_outcomes(std::string{"bad\0sql", 7}));
   check(!invalid && invalid.error() == std::errc::invalid_argument && connection.open());
   {

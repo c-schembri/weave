@@ -148,6 +148,7 @@ bool valid_request(const Request &request, Limits limits);
 bool valid_response(const Response &response, Limits limits);
 bool valid_authority(std::string_view authority);
 bool valid_target(std::string_view target);
+bool append_query(std::string &target, const Query &query);
 bool valid_token(std::string_view token);
 bool cookie_pair(std::string_view name, std::string_view value);
 

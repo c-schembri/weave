@@ -496,6 +496,13 @@ Task<Response> Client::get(std::string target, Headers headers)
   return request(std::move(message));
 }
 
+Task<Response> Client::get(std::string target, Query fields, Headers headers)
+{
+  if (!detail::append_query(target, fields))
+    co_await fail(std::errc::invalid_argument);
+  co_return co_await get(std::move(target), std::move(headers));
+}
+
 Task<Response> Client::post(std::string target, std::string body, Headers headers)
 {
   Request message;
@@ -527,6 +534,13 @@ Task<Response> get(std::string url, Headers headers)
   Request request;
   request.headers = std::move(headers);
   return send_once(std::move(url), std::move(request));
+}
+
+Task<Response> get(std::string url, Query fields, Headers headers)
+{
+  if (!detail::append_query(url, fields))
+    co_await fail(std::errc::invalid_argument);
+  co_return co_await get(std::move(url), std::move(headers));
 }
 
 Task<Response> post(std::string url, std::string body, Headers headers)

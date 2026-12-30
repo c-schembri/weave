@@ -9,6 +9,13 @@ using namespace weave;
 using namespace std::chrono_literals;
 using http::Version;
 
+// The query overload must not steal braced headers from existing calls.
+static_assert(requires(http::Client &client) {
+  client.get("/", {});
+  client.get("/", {{"accept", "text/plain"}});
+  http::get("http://localhost/", {{"accept", "text/plain"}});
+});
+
 static Task<http::Response> echo(http::Request &request)
 {
   CHECK(!request.authority.empty());
@@ -40,6 +47,15 @@ static Task<void> round_trip(http::ClientOptions options, Version expected)
   CHECK(first.version == expected);
   CHECK(first.body == "/a%2Fb?q=42");
   CHECK(http::header(first.headers, "CONTENT-Type") == "text/plain; charset=utf-8");
+  std::string field = "a+b &c#";
+  auto deferred = client.get("/items?x=1", http::query("a b", std::string_view(field), "k", -12, "k", true));
+  field.clear();
+  auto encoded = co_await std::move(deferred);
+  CHECK(encoded.body == "/items?x=1&a%20b=a%2Bb%20%26c%23&k=-12&k=true");
+  auto nul = co_await as_result(client.get("/", http::query("k", std::string("a\0b", 3))));
+  CHECK_FALSE(nul);
+  if (!nul)
+    CHECK(nul.error() == std::errc::invalid_argument);
 
   std::vector<http::Request> requests(4);
   requests[0].target = "/missing";

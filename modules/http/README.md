@@ -37,6 +37,16 @@ weave::Task<http::Response> submit(std::string origin, std::string payload)
 
 `http::get(url)` and `http::post(url, body)` make one request. The matching
 `client.get(path)` and `client.post(path, body)` use an existing connection.
+
+```cpp
+auto response = co_await client.get("/search", http::query("q", "C++ & C", "page", 2, "live", true));
+// /search?q=C%2B%2B%20%26%20C&page=2&live=true
+```
+
+The same query argument works with `http::get(url, fields)`. Give it raw
+name/value pairs, not escaped strings. It owns the text, preserves duplicate keys
+and appends to existing fields. An embedded NUL fails before network I/O.
+
 All four take optional headers as their last argument. For other methods
 pass a complete `Request` to `client.request(message)`.
 `client.batch(requests)` takes a vector by value and returns responses in

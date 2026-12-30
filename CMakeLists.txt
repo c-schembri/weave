@@ -26,6 +26,7 @@ endif()
 
 include(GNUInstallDirs)
 include(development/build/WeaveModule.cmake)
+include(development/build/WeaveRuntime.cmake)
 
 set(WEAVE_ENABLED_MODULES core)
 foreach(module IN LISTS WEAVE_MODULES)

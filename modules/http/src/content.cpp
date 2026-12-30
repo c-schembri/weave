@@ -160,6 +160,51 @@ Result<void> detail::decompress(Response &response, std::size_t limit)
   return {};
 }
 
+namespace {
+
+bool encode_fields(std::string &out, const std::vector<Parameter> &fields, bool form)
+{
+  auto append = [&](const std::string &value) {
+    if (value.contains('\0') || value.size() > (out.max_size() - out.size() - 1) / 3)
+      return false;
+    auto offset = out.size();
+    out.resize(offset + value.size() * 3 + 1);
+    auto end = uriEscapeExA(
+      value.data(),
+      value.data() + value.size(),
+      out.data() + offset,
+      form ? URI_TRUE : URI_FALSE,
+      URI_FALSE);
+    out.resize(static_cast<std::size_t>(end - out.data()));
+    return true;
+  };
+  bool first = true;
+  for (const auto &field : fields) {
+    if (!first)
+      out += '&';
+    first = false;
+    if (!append(field.name))
+      return false;
+    out += '=';
+    if (!append(field.value))
+      return false;
+  }
+  return true;
+}
+
+} // namespace
+
+bool detail::append_query(std::string &target, const Query &query)
+{
+  if (query.fields.empty())
+    return true;
+  if (!target.contains('?'))
+    target += '?';
+  else if (!target.ends_with('&') && target.find('?') != target.size() - 1)
+    target += '&';
+  return encode_fields(target, query.fields, false);
+}
+
 Result<Request> form(std::string target, const std::vector<Parameter> &fields)
 {
   if (!detail::valid_target(target))
@@ -168,25 +213,8 @@ Result<Request> form(std::string target, const std::vector<Parameter> &fields)
   request.method = "POST";
   request.target = std::move(target);
   request.headers.push_back({"content-type", "application/x-www-form-urlencoded"});
-  auto append = [&](const std::string &value) {
-    if (value.contains('\0') || value.size() > (request.body.max_size() - request.body.size() - 1) / 3)
-      return false;
-    auto offset = request.body.size();
-    request.body.resize(offset + value.size() * 3 + 1);
-    auto
-      end = uriEscapeExA(value.data(), value.data() + value.size(), request.body.data() + offset, URI_TRUE, URI_FALSE);
-    request.body.resize(static_cast<std::size_t>(end - request.body.data()));
-    return true;
-  };
-  for (const auto &field : fields) {
-    if (!request.body.empty())
-      request.body += '&';
-    if (!append(field.name))
-      return invalid;
-    request.body += '=';
-    if (!append(field.value))
-      return invalid;
-  }
+  if (!encode_fields(request.body, fields, true))
+    return invalid;
   return request;
 }
 

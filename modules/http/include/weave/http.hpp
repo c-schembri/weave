@@ -2,6 +2,7 @@
 
 #include <weave/tls.hpp>
 #include <chrono>
+#include <charconv>
 #include <span>
 #include <functional>
 #include <memory>
@@ -9,6 +10,8 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#include <type_traits>
+#include <utility>
 
 namespace weave::http {
 
@@ -44,6 +47,58 @@ struct Parameter {
   std::string name;
   std::string value;
 };
+
+/// Owning outbound query fields, in wire order. Pass to get(); use query() for typed values.
+struct Query {
+  std::vector<Parameter> fields;
+
+  /// Copy lvalue fields or take ownership of a moved vector.
+  explicit Query(std::same_as<std::vector<Parameter>> auto values) : fields(std::move(values))
+  {
+  }
+};
+
+namespace detail {
+
+template <class T, class... Rest>
+void add_query_fields(Query &out, std::string_view name, T &&value, Rest &&...rest)
+{
+  using U = std::remove_cvref_t<T>;
+  std::string text;
+
+  if constexpr (std::same_as<U, bool>) {
+    text = value ? "true" : "false";
+  } else if constexpr (std::is_arithmetic_v<U>) {
+    char buffer[64];
+    auto result = std::to_chars(buffer, buffer + sizeof(buffer), value);
+    weave::detail::require(result.ec == std::errc{});
+    text.assign(buffer, result.ptr);
+  } else {
+    static_assert(std::convertible_to<T, std::string_view>, "Expected text, a number or a boolean query value");
+    if constexpr (std::is_pointer_v<U>)
+      weave::detail::require(value != nullptr);
+    text = std::forward<T>(value);
+  }
+
+  out.fields.push_back({std::string(name), std::move(text)});
+  if constexpr (sizeof...(Rest))
+    add_query_fields(out, std::forward<Rest>(rest)...);
+}
+
+} // namespace detail
+
+/// Own alternating name/value pairs, preserving duplicates. Names and text are unescaped input;
+/// numbers and bool use locale-independent text. Copies views and lvalues, moves rvalue strings.
+/// C strings must be non-null and terminated.
+template <class... Args>
+  requires(sizeof...(Args) >= 2 && sizeof...(Args) % 2 == 0)
+Query query(Args &&...args)
+{
+  Query out(std::vector<Parameter>{});
+  out.fields.reserve(sizeof...(Args) / 2);
+  detail::add_query_fields(out, std::forward<Args>(args)...);
+  return out;
+}
 
 /// Fill a borrowed buffer asynchronously; return zero at EOF. Never retain the span.
 using BodySource = std::function<Task<std::size_t>(std::span<std::byte>)>;
@@ -218,6 +273,10 @@ public:
   /// GET an owned origin-form path on this connection.
   Task<Response> get(std::string target, Headers headers = {});
 
+  /// Append percent-encoded fields to an origin-form target, preserving any existing query.
+  /// Own all inputs as for get(); NUL in a field fails the lazy request with invalid_argument.
+  Task<Response> get(std::string target, Query fields, Headers headers = {});
+
   /// POST owned binary or text bytes with optional headers on this connection.
   Task<Response> post(std::string target, std::string body, Headers headers = {});
 
@@ -247,6 +306,9 @@ private:
 /// Own an absolute HTTP(S) URL and perform one GET on the active Context.
 /// Does not follow redirects. Use Client to retain a connection or supply credentials.
 Task<Response> get(std::string url, Headers headers = {});
+
+/// One-shot GET with owning query fields; encoding and lifetime rules match Client::get.
+Task<Response> get(std::string url, Query fields, Headers headers = {});
 
 /// Own URL, body and fields before suspension. POST once on the active Context without replay.
 Task<Response> post(std::string url, std::string body, Headers headers = {});

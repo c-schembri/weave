@@ -6,6 +6,7 @@ configure_package_config_file("${CMAKE_CURRENT_SOURCE_DIR}/weave-config.cmake.in
 write_basic_package_version_file("${PROJECT_BINARY_DIR}/weave-config-version.cmake"
   VERSION ${PROJECT_VERSION} COMPATIBILITY SameMajorVersion)
 install(FILES "${PROJECT_BINARY_DIR}/weave-config.cmake"
+  "${PROJECT_SOURCE_DIR}/development/build/WeaveRuntime.cmake"
   "${PROJECT_BINARY_DIR}/weave-config-version.cmake"
   DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/weave")
 install(FILES "${PROJECT_SOURCE_DIR}/LICENSE" DESTINATION "${CMAKE_INSTALL_DATADIR}/weave/licenses" RENAME weave-LICENSE)

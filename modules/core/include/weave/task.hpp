@@ -664,4 +664,82 @@ Task<void> when_all(Operations... operations)
     co_await fail(result.error());
 }
 
+/// Run owned Task<void> children in one serialized graph. The first observed failure cancels siblings;
+/// drain all children before reporting that failure. A cancelled, not-yet-started child skips its body.
+/// Parent cancellation is forwarded. Keep all borrowed resources alive through the join.
+template <class... Operations>
+  requires(sizeof...(Operations) > 0 && (std::same_as<Operations, Task<void>> && ...))
+Task<void> try_join(Operations... operations)
+{
+  CancelSource siblings;
+  auto parent = co_await detail::GetCancellation{};
+  detail::CancelLink link(parent.native_token(), detail::ForwardCancel{siblings});
+  std::optional<Error> first;
+
+  auto watch = [&](Task<void> task) {
+    auto child = std::move(task).on_error([&](Error error) noexcept {
+      if (!first) {
+        first = error;
+        siblings.cancel();
+      }
+    });
+    detail::TaskAccess::bind(child, siblings.token());
+    return child;
+  };
+
+  auto result = co_await detail::AllAwaiter<sizeof...(Operations)>{{watch(std::move(operations))...}};
+  if (first)
+    co_await fail(*first);
+  if (!result)
+    co_await fail(result.error());
+}
+
+/// Once started, await body and then run cleanup without inheriting cancellation. Body failure takes
+/// precedence; otherwise cleanup failure propagates. An unstarted wrapper performs no cleanup.
+/// Own both Tasks; resources borrowed by cleanup must live outside body and survive the entire operation.
+template <class T>
+Task<T> with_cleanup(Task<T> body, Task<void> cleanup)
+{
+  auto result = co_await as_result(std::move(body));
+  detail::TaskAccess::bind(cleanup, {});
+  auto cleaned = co_await as_result(std::move(cleanup));
+  if (!result)
+    co_await fail(result.error());
+  if (!cleaned)
+    co_await fail(cleaned.error());
+  if constexpr (!std::is_void_v<T>)
+    co_return std::move(*result);
+}
+
+namespace detail {
+
+template <class F>
+Task<void> invoke_cleanup(F cleanup)
+{
+  using Return = std::invoke_result_t<F &>;
+  if constexpr (std::same_as<Return, Task<void>>) {
+    co_await std::invoke(cleanup);
+  } else if constexpr (std::same_as<Return, Result<void>>) {
+    auto result = std::invoke(cleanup);
+    if (!result)
+      co_await fail(result.error());
+  } else {
+    static_assert(std::same_as<Return, void>, "Cleanup must return void, Result<void> or Task<void>");
+    std::invoke(cleanup);
+  }
+  co_return;
+}
+
+} // namespace detail
+
+/// Defer invoking cleanup until the body drains. The owned callable may return void, Result<void>
+/// or Task<void>; references it captures must remain valid through cleanup. Same error precedence
+/// and cancellation shielding as the two-Task overload.
+template <class T, class F>
+  requires std::invocable<F &>
+Task<T> with_cleanup(Task<T> body, F cleanup)
+{
+  return with_cleanup(std::move(body), detail::invoke_cleanup(std::move(cleanup)));
+}
+
 } // namespace weave
