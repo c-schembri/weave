@@ -39,8 +39,9 @@ TEST_CASE("PostgreSQL quoting validates UTF8 and bounds fully escaped output")
 TEST_CASE("PostgreSQL bytea owns exact bytes and rejects malformed or oversized input")
 {
   std::vector<std::byte> bytes;
-  for (unsigned value = 0; value < 256; ++value)
+  for (unsigned value = 0; value < 256; ++value) {
     bytes.push_back(static_cast<std::byte>(value));
+  }
 
   auto encoded = pg::encode_bytea(bytes, 514);
   REQUIRE(encoded);
@@ -56,8 +57,9 @@ TEST_CASE("PostgreSQL bytea owns exact bytes and rejects malformed or oversized 
   CHECK(pg::decode_bytea("\\x AB\tcd \n") == hex);
 
   const std::array malformed{"\\x0", "\\x0 1", "\\xgg", "\\", "\\0", "\\008", "\\400", "\\q"};
-  for (auto text : malformed)
+  for (auto text : malformed) {
     CHECK_FALSE(pg::decode_bytea(text));
+  }
 }
 
 TEST_CASE("PostgreSQL function calls preserve mixed formats and validate the complete packet size")
@@ -139,8 +141,9 @@ TEST_CASE("PostgreSQL rows preserve binary bytes NULL and empty values")
   CHECK(binary.binary_integer<weave::i32>() == -1);
   CHECK_FALSE(binary.binary_integer<weave::i64>());
 
-  for (std::size_t size = 0; size < message.bytes.size(); ++size)
+  for (std::size_t size = 0; size < message.bytes.size(); ++size) {
     CHECK_FALSE(wire::row(std::span{message.bytes}.first(size), 3));
+  }
 }
 
 TEST_CASE("PostgreSQL diagnostics SQLSTATE and command counts own their data")
@@ -235,22 +238,27 @@ TEST_CASE("PostgreSQL hostile message bodies are bounded and never read out of r
   std::minstd_rand random{20261007};
   for (std::size_t iteration = 0; iteration < 4096; ++iteration) {
     wire::Bytes bytes(iteration % 257);
-    for (auto &byte : bytes)
+    for (auto &byte : bytes) {
       byte = static_cast<std::byte>(random() & 255);
+    }
 
     auto columns = wire::columns(bytes);
     auto row = wire::row(bytes, iteration % 8);
     auto diagnostic = wire::diagnostic(bytes);
     auto notification = wire::notification(bytes);
     if (columns) {
-      for (const auto &column : *columns)
+      for (const auto &column : *columns) {
         CHECK((column.format == pg::Format::text || column.format == pg::Format::binary));
+      }
     }
-    if (row)
+    if (row) {
       CHECK(row->size() == iteration % 8);
-    if (diagnostic)
+    }
+    if (diagnostic) {
       CHECK(diagnostic->fields.size() <= bytes.size());
-    if (notification)
+    }
+    if (notification) {
       CHECK(notification->channel.size() + notification->payload.size() + 6 == bytes.size());
+    }
   }
 }

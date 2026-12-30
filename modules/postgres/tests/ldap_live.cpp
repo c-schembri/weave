@@ -51,12 +51,13 @@ int main(int argc, char **argv)
     return 0;
   }
   auto positive = load(normal + "\nuser=ignored\n", "service=sample application_name=explicit");
-  if (!positive)
+  if (!positive) {
     std::fprintf(
       stderr,
       "LDAP positive failure: %s (%d)\n",
       positive.error().message().c_str(),
       positive.error().value());
+  }
   check(static_cast<bool>(positive));
   check(positive->user == "directory_user");
   check(positive->host == "127.0.0.1");
@@ -99,8 +100,9 @@ int main(int argc, char **argv)
     "/cn=normal,dc=weave,dc=test?description?base?%00"};
   for (auto query : bad_queries) {
     auto rejected = load(endpoint + query + "\nuser=fallback\nsslmode=disable\n");
-    if (rejected)
+    if (rejected) {
       std::fprintf(stderr, "LDAP unexpectedly accepted query %s\n", query);
+    }
     check(!rejected);
   }
   auto empty = load(endpoint + "/cn=empty,dc=weave,dc=test?description?base?(objectClass=*)\n");
@@ -144,8 +146,9 @@ int main(int argc, char **argv)
   }
 
   std::string exhausted;
-  for (unsigned index = 0; index < 17; ++index)
+  for (unsigned index = 0; index < 17; ++index) {
     exhausted += unavailable + "/cn=normal,dc=weave,dc=test?description?base?(objectClass=*)\n";
+  }
   auto bounded = load(exhausted + "user=fallback\nsslmode=disable\n");
   check(!bounded && bounded.error() == std::errc::value_too_large);
   auto start = std::chrono::steady_clock::now();
@@ -154,12 +157,13 @@ int main(int argc, char **argv)
     "/cn=normal,dc=weave,dc=test?description?base?(objectClass=*)\n"
     "user=fallback\nsslmode=disable\n");
   auto elapsed = std::chrono::steady_clock::now() - start;
-  if (!deadline)
+  if (!deadline) {
     std::printf(
       "Search stall rejected: %s (%d), elapsed %lld ms\n",
       deadline.error().category().name(),
       deadline.error().value(),
       static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count()));
+  }
   check(!deadline);
   check(elapsed >= std::chrono::milliseconds{100} && elapsed < std::chrono::seconds{5});
   sources.ldap = false;

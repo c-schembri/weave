@@ -18,8 +18,9 @@ struct Profile {
   void report(benchmark::State &state) const
   {
 #if defined(WEAVE_PROFILE_RUNTIME)
-    if (state.iterations() == 0)
+    if (state.iterations() == 0) {
       return;
+    }
     const weave::f64 iterations = static_cast<weave::f64>(state.iterations());
     const auto &io = ctx.metrics();
     state.counters["frames/iteration"] = (weave::detail::frame_metrics.allocations - frames_before.allocations) /
@@ -58,8 +59,9 @@ inline constexpr auto use_result = asio::as_tuple(asio::use_awaitable);
 
 inline void completed(std::exception_ptr failure)
 {
-  if (failure)
+  if (failure) {
     std::abort();
+  }
 }
 
 } // namespace bench

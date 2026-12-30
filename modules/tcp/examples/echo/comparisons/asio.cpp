@@ -27,14 +27,16 @@ static asio::awaitable<void> echo(tcp::socket client)
 
   while (!error) {
     auto received = co_await client.async_read_some(asio::buffer(buffer), use_result);
-    if (error)
+    if (error) {
       break;
+    }
 
     co_await asio::async_write(client, asio::buffer(buffer.data(), received), use_result);
   }
 
-  if (error != asio::error::eof)
+  if (error != asio::error::eof) {
     std::fprintf(stderr, "Client: %s\n", error.message().c_str());
+  }
 }
 
 static asio::awaitable<void> serve(tcp::acceptor &listener)
@@ -66,10 +68,12 @@ int main(int argc, char **argv)
   tcp::acceptor listener(context);
   asio::error_code error;
   listener.open(tcp::v4(), error);
-  if (!error)
+  if (!error) {
     listener.bind({asio::ip::address_v4::loopback(), *port}, error);
-  if (!error)
+  }
+  if (!error) {
     listener.listen(512, error);
+  }
   if (error) {
     std::fprintf(stderr, "Listen: %s\n", error.message().c_str());
     return 1;

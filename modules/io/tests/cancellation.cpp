@@ -13,17 +13,20 @@ TEST_CASE("Interrupt waits are exclusive and release their handlers on cancellat
   using namespace std::chrono_literals;
   auto ctx = weave::Context::create();
   REQUIRE(ctx);
-  if (!ctx)
+  if (!ctx) {
     return;
+  }
   auto cancelled = ctx->run(weave::timeout(5ms, weave::wait_for_interrupt()));
   CHECK_FALSE(cancelled);
-  if (!cancelled)
+  if (!cancelled) {
     CHECK(cancelled.error() == std::errc::timed_out);
+  }
 
   auto notify = []() -> weave::Task<void> {
     auto duplicate = co_await weave::as_result(weave::wait_for_interrupt());
-    if (duplicate || duplicate.error() != std::errc::device_or_resource_busy)
+    if (duplicate || duplicate.error() != std::errc::device_or_resource_busy) {
       co_await weave::fail(std::errc::invalid_argument);
+    }
 #if defined(_WIN32)
     // Exercise the actual callback without broadcasting events to the host console.
     CHECK_FALSE(weave::detail::console_interrupt(CTRL_CLOSE_EVENT));
@@ -91,8 +94,9 @@ TEST_CASE("Precancellation on detached tasks cleans owned parameters before repo
       ++reported;
     });
   auto wait = [&]() -> weave::Task<void> {
-    while (reported == 0)
+    while (reported == 0) {
       co_await ctx->yield();
+    }
   };
   REQUIRE(ctx->run(wait()));
   CHECK(reported == 1);
@@ -120,8 +124,9 @@ TEST_CASE("Direct children inherit cancellation but independent detach does not"
   REQUIRE_FALSE(result);
   CHECK(result.error() == std::errc::operation_canceled);
   auto wait = [&]() -> weave::Task<void> {
-    while (independent_calls == 0)
+    while (independent_calls == 0) {
       co_await ctx->yield();
+    }
   };
   REQUIRE(ctx->run(wait()));
   CHECK(child_calls == 0);

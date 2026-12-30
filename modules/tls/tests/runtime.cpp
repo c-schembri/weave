@@ -12,8 +12,9 @@ static weave::Task<void> echo(weave::TcpStream transport, const weave::TlsContex
   auto peer = co_await weave::tls::server(std::move(transport), credentials);
   std::array<std::byte, 4096> buffer;
 
-  while (auto received = co_await peer.read(buffer))
+  while (auto received = co_await peer.read(buffer)) {
     co_await peer.write_all(std::span{buffer}.first(received));
+  }
 
   co_await peer.shutdown();
 }
@@ -26,12 +27,14 @@ static weave::Task<void> clients(weave::u16 port, const weave::TlsContext &crede
 
   co_await weave::scope([&](weave::TaskScope &children) -> weave::Task<void> {
     auto reading = children.spawn(peer.read_exactly(received));
-    if (!reading)
+    if (!reading) {
       co_await weave::fail(reading.error());
+    }
 
     auto writing = children.spawn(peer.write_all(sent));
-    if (!writing)
+    if (!writing) {
       co_await weave::fail(writing.error());
+    }
 
     co_await children.join();
   });
@@ -48,15 +51,17 @@ static weave::Task<void> exchange(const weave::TlsContext &server, const weave::
 
     for (int i = 0; i < 8; ++i) {
       auto job = children.spawn(clients(port, client));
-      if (!job)
+      if (!job) {
         co_await weave::fail(job.error());
+      }
     }
 
     for (int i = 0; i < 8; ++i) {
       auto transport = co_await listener.accept({.no_delay = true});
       auto job = children.spawn(echo(std::move(transport), server));
-      if (!job)
+      if (!job) {
         co_await weave::fail(job.error());
+      }
     }
 
     co_await children.join();

@@ -109,8 +109,9 @@ public:
     enter(nullptr);
     detail::TaskAccess::inherit(operation, detail::context_cancellation(*this));
     detail::TaskAccess::start(operation);
-    while (!detail::TaskAccess::done(operation))
+    while (!detail::TaskAccess::done(operation)) {
       poll();
+    }
 
     auto result = detail::TaskAccess::take(operation);
     leave();

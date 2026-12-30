@@ -37,10 +37,11 @@ static void check(bool value, std::source_location location = std::source_locati
 
 static void outcome(const weave::Result<pg::ServerStatus> &result, std::string_view mode)
 {
-  if (result)
+  if (result) {
     std::printf("Probe status: %d\n", static_cast<int>(*result));
-  else
+  } else {
     std::printf("Probe error: %s / %d\n", result.error().category().name(), result.error().value());
+  }
   std::fflush(stdout);
 
   if (mode == "untrusted") {
@@ -65,10 +66,11 @@ static weave::Task<void> cancel_entered(weave::CancelSource &source, std::string
 #if !defined(_WIN32)
   using Entered = unsigned (*)();
   const char *symbol = "weave_test_gss_entered";
-  if (mode == "gss_wrap_cancel")
+  if (mode == "gss_wrap_cancel") {
     symbol = "weave_test_gss_wrapped";
-  else if (mode == "gss_unwrap_cancel")
+  } else if (mode == "gss_unwrap_cancel") {
     symbol = "weave_test_gss_unwrapped";
+  }
 
   auto entered = reinterpret_cast<Entered>(dlsym(RTLD_DEFAULT, symbol));
   check(entered != nullptr);
@@ -98,27 +100,33 @@ static weave::Task<void> exercise(weave::Context &ctx, pg::Options options, std:
 
   if (mode == "pre_cancel" || mode.ends_with("_cancel")) {
     weave::CancelSource source;
-    if (mode == "pre_cancel")
+    if (mode == "pre_cancel") {
       source.cancel();
+    }
 
     auto job = ctx.spawn(pg::ping(std::move(options)), {.cancel = source.token()});
     check(job.has_value());
     auto before = std::chrono::steady_clock::now();
-    if (mode != "pre_cancel")
+    if (mode != "pre_cancel") {
       co_await cancel_entered(source, mode);
+    }
 
     outcome(co_await weave::as_result(std::move(*job)), mode);
-    if (mode == "gss_cancel")
+    if (mode == "gss_cancel") {
       check(std::chrono::steady_clock::now() - before >= 150ms);
-    if (mode == "gss_wrap_cancel" || mode == "gss_unwrap_cancel")
+    }
+    if (mode == "gss_wrap_cancel" || mode == "gss_unwrap_cancel") {
       check(std::chrono::steady_clock::now() - before >= 80ms);
+    }
   } else {
     auto before = std::chrono::steady_clock::now();
     unsigned repetitions = mode == "gss_reuse" ? 4 : 1;
-    for (unsigned index = 0; index < repetitions; ++index)
+    for (unsigned index = 0; index < repetitions; ++index) {
       co_await probing(options, mode);
-    if (mode == "gss_deadline")
+    }
+    if (mode == "gss_deadline") {
       check(std::chrono::steady_clock::now() - before >= 150ms);
+    }
   }
 }
 
@@ -135,8 +143,9 @@ int main(int argc, char **argv)
       certificates.client_key,
       certificates.untrusted,
       certificates.expired};
-    for (const auto &path : paths)
+    for (const auto &path : paths) {
       std::printf("%s\n", path.c_str());
+    }
     std::fflush(stdout);
     check(std::getchar() == '\n');
     return 0;
@@ -170,14 +179,16 @@ int main(int argc, char **argv)
     options.tls_options = std::move(tls);
   }
 
-  if (mode == "wrong_database")
+  if (mode == "wrong_database") {
     options.database = "absent_database";
+  }
   if (mode == "refused") {
     options.port = *closed_port;
     options.hosts[0].port = *closed_port;
   }
-  if (mode == "retry")
+  if (mode == "retry") {
     options.hosts.insert(options.hosts.begin(), {"localhost", *closed_port, *address});
+  }
 
   if (mode.starts_with("local")) {
     options.host = argv[10];
@@ -189,32 +200,38 @@ int main(int argc, char **argv)
   const bool native_gss = mode.starts_with("gss_");
   if (native_gss) {
     options.gss_encryption = pg::GssEncryption::require;
-    if (mode == "gss_auth")
+    if (mode == "gss_auth") {
       options.gss_encryption = pg::GssEncryption::disable;
-    else if (mode == "gss_prefer")
+    } else if (mode == "gss_prefer") {
       options.gss_encryption = pg::GssEncryption::prefer;
+    }
 
-    if (mode == "gss_wrong_service")
+    if (mode == "gss_wrong_service") {
       options.gss_service = "absent_service";
-    if (mode == "gss_deadline")
+    }
+    if (mode == "gss_deadline") {
       options.connect_timeout = 20ms;
+    }
 
     pg::GssContextOptions provider{
       .workers = mode == "gss_reuse" ? 1u : 2u,
       .capacity = mode == "gss_reuse" ? 1u : 64u};
-    if (mode != "gss_capture_default")
+    if (mode != "gss_capture_default") {
       provider.credential_cache = argv[10];
+    }
 
     auto gss = pg::GssContext::create(std::move(provider));
     check(gss.has_value());
     options.gss = *gss;
 
 #if !defined(_WIN32)
-    if (mode == "gss_capture_default")
+    if (mode == "gss_capture_default") {
       check(setenv("KRB5CCNAME", "FILE:/nonexistent/weave-health-cache", 1) == 0);
+    }
 #endif
-    if (mode == "gss_missing" || mode == "gss_wrong_service" || mode == "gss_deadline" || mode.ends_with("_cancel"))
+    if (mode == "gss_missing" || mode == "gss_wrong_service" || mode == "gss_deadline" || mode.ends_with("_cancel")) {
       options.hosts.push_back({"localhost", *forbidden_port, *weave::IpAddress::parse("127.0.0.1")});
+    }
   }
 
   if (engine == "context") {
@@ -227,8 +244,9 @@ int main(int argc, char **argv)
       auto pending = pg::ping(options);
     } else {
       unsigned repetitions = mode == "gss_reuse" ? 4 : 1;
-      for (unsigned index = 0; index < repetitions; ++index)
+      for (unsigned index = 0; index < repetitions; ++index) {
         outcome(pg::ping_blocking(options), mode);
+      }
     }
   } else {
 #if defined(WEAVE_POSTGRES_TEST_RUNTIME)
@@ -245,8 +263,9 @@ int main(int argc, char **argv)
       check(job.has_value());
       jobs.push_back(std::move(*job));
     }
-    for (auto &job : jobs)
+    for (auto &job : jobs) {
       check(std::move(job).get().has_value());
+    }
 #else
     check(false);
 #endif

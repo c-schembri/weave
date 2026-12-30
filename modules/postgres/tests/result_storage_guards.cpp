@@ -20,11 +20,13 @@ struct Heap {
     ++heap.calls;
     std::printf("request %zu\n", heap.calls);
     std::fflush(stdout);
-    if (heap.calls > heap.limit)
+    if (heap.calls > heap.limit) {
       return nullptr;
+    }
     auto *data = ::operator new(size, std::align_val_t{alignment}, std::nothrow);
-    if (data)
+    if (data) {
       ++heap.live;
+    }
     return data;
   }
 
@@ -46,8 +48,9 @@ int main(int argc, char **argv)
 #if defined(_MSC_VER)
   _set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
 #endif
-  if (argc != 2)
+  if (argc != 2) {
     return 1;
+  }
   const std::string_view scenario = argv[1];
   std::printf("guard %s reached\n", argv[1]);
   std::fflush(stdout);
@@ -94,15 +97,17 @@ int main(int argc, char **argv)
     {
       auto arena = storage::ResultArena::create(heap.provider());
       auto *data = arena.allocate(511, 256);
-      if (reinterpret_cast<std::uintptr_t>(data) % 256 != 0)
+      if (reinterpret_cast<std::uintptr_t>(data) % 256 != 0) {
         return 1;
+      }
       storage::ResultStorage::deallocate(data, 511);
       auto *empty = arena.allocate(0, 8);
       storage::ResultStorage::deallocate(empty, 0);
     }
     // Control storage, an exact block for the larger request and the first shared chunk.
-    if (heap.live != 0 || heap.calls != 3)
+    if (heap.live != 0 || heap.calls != 3) {
       return 1;
+    }
     std::puts("guard valid passed");
     return 0;
   } else {

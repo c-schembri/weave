@@ -16,8 +16,9 @@ static std::string primary_reply(weave::u16 port)
 
 static std::string role_reply(bool primary)
 {
-  if (primary)
+  if (primary) {
     return "*3\r\n$6\r\nmaster\r\n:0\r\n*0\r\n";
+  }
   return "*5\r\n$5\r\nslave\r\n$9\r\n127.0.0.1\r\n:6379\r\n$9\r\nconnected\r\n:0\r\n";
 }
 
@@ -105,8 +106,9 @@ static weave::Task<void> families(
     auto client = co_await weave::redis::Sentinel::connect(std::move(options));
     auto address = client.primary();
     REQUIRE((address && *address));
-    if (address && *address)
+    if (address && *address) {
       CHECK((*address)->port == database.local_port());
+    }
     co_await exercise(client, data_protocol);
     CHECK_FALSE(client.open());
   };
@@ -128,8 +130,9 @@ TEST_CASE("Redis Sentinel forwards every typed family through independently auth
     {.certificate_file = data_identity.leaf, .private_key_file = data_identity.private_key});
   auto data_client = weave::TlsContext::client({.ca_file = data_identity.ca});
   REQUIRE((sentinel_server && sentinel_client && data_server && data_client));
-  if (!sentinel_server || !sentinel_client || !data_server || !data_client)
+  if (!sentinel_server || !sentinel_client || !data_server || !data_client) {
     return;
+  }
   // The two realms are separate connections, so every pair of protocol and transport choices is enough.
   run(families(Protocol::resp2, Protocol::resp2));
   run(families(Protocol::resp3, Protocol::resp3));
@@ -200,15 +203,17 @@ static weave::Task<void> failover(bool readonly)
     auto client = co_await weave::redis::Sentinel::connect(options);
     auto failed = co_await weave::as_result(client.set("key", "uncertain"));
     CHECK_FALSE(failed);
-    if (readonly && !failed)
+    if (readonly && !failed) {
       CHECK(failed.error() == ClientError::server_error);
+    }
     auto address = client.primary();
     CHECK((address && *address && (*address)->port == a.local_port()));
 
     auto forbidden = co_await weave::as_result(client.execute({"MULTI"}));
     CHECK_FALSE(forbidden);
-    if (!forbidden)
+    if (!forbidden) {
       CHECK(forbidden.error() == ClientError::unsupported);
+    }
     co_await client.set("key", "explicit-next-call");
     CHECK(co_await client.get("key") == "new-primary");
     co_await client.refresh();
@@ -248,8 +253,9 @@ static weave::Task<void> stale_primary(bool later_round)
   };
 
   auto second = [&]() -> weave::Task<void> {
-    if (later_round)
+    if (later_round) {
       co_return;
+    }
     auto socket = co_await s2.accept();
     Peer peer{socket};
     co_await lookup(peer, primary_reply(fresh.local_port()));
@@ -277,8 +283,9 @@ static weave::Task<void> stale_primary(bool later_round)
 
   auto client = [&]() -> weave::Task<void> {
     weave::redis::SentinelOptions options{.sentinels = {{"127.0.0.1", s1.local_port()}}, .service = "shipping"};
-    if (!later_round)
+    if (!later_round) {
       options.sentinels.push_back({"127.0.0.1", s2.local_port()});
+    }
     options.sentinel.plaintext = true;
     options.connection.plaintext = true;
     options.retry_interval = 1ms;
@@ -287,8 +294,9 @@ static weave::Task<void> stale_primary(bool later_round)
     CHECK((address && *address && (*address)->port == fresh.local_port()));
     auto sources = client.sentinels();
     REQUIRE(sources);
-    if (sources)
+    if (sources) {
       CHECK(sources->front().port == (later_round ? s1.local_port() : s2.local_port()));
+    }
     co_await client.ping();
     co_await client.disconnect();
   };
@@ -324,8 +332,9 @@ static std::string metadata(Protocol protocol, std::vector<std::string> pairs)
 {
   const auto count = protocol == Protocol::resp3 ? pairs.size() / 2 : pairs.size();
   std::string wire = (protocol == Protocol::resp3 ? "%" : "*") + std::to_string(count) + "\r\n";
-  for (const auto &pair : pairs)
+  for (const auto &pair : pairs) {
     wire += pair;
+  }
   return wire;
 }
 
@@ -492,15 +501,17 @@ static weave::Task<void> pipeline_and_pushes()
     std::vector<weave::redis::Command> forbidden{{"SELECT", "1"}};
     auto blocked = co_await weave::as_result(client.pipeline(std::move(forbidden)));
     CHECK_FALSE(blocked);
-    if (!blocked)
+    if (!blocked) {
       CHECK(blocked.error() == ClientError::unsupported);
+    }
     std::vector<weave::redis::Command> body{{"SET", "key", "value"}};
     CHECK((co_await client.transaction(std::move(body))).kind == weave::redis::ValueKind::array);
     co_await client.ping();
     auto queued = client.take_push();
     REQUIRE((queued && *queued));
-    if (queued && *queued)
+    if (queued && *queued) {
       CHECK((*queued)->elements.back().text == "one");
+    }
 
     auto next = co_await client.next_push();
     CHECK(next.elements.back().text == "two");
@@ -567,14 +578,16 @@ static weave::Task<void> recovery_boundary(bool failed_refresh)
     if (failed_refresh) {
       auto refreshed = co_await weave::as_result(client.refresh());
       CHECK_FALSE(refreshed);
-      if (!refreshed)
+      if (!refreshed) {
         CHECK(refreshed.error() == ClientError::unknown_service);
+      }
     } else {
       std::vector<weave::redis::Command> commands{{"SET", "key", "never-replay"}};
       auto outcome = co_await weave::as_result(client.transaction(std::move(commands)));
       CHECK_FALSE(outcome);
-      if (!outcome)
+      if (!outcome) {
         CHECK(outcome.error() == ClientError::server_error);
+      }
       auto failure = client.last_failure();
       CHECK((failure && *failure && (*failure)->code == "EXECABORT"));
     }
@@ -618,8 +631,9 @@ static weave::Task<void> discovery_error(std::string reply, ClientError error, b
     options.max_sentinels = 1;
     auto result = co_await weave::as_result(weave::redis::Sentinel::connect(options));
     CHECK_FALSE(result);
-    if (!result)
+    if (!result) {
       CHECK(result.error() == error);
+    }
   };
 
   co_await weave::when_all(server(), client());
@@ -649,8 +663,9 @@ static weave::Task<void> unreachable()
   options.connection.plaintext = true;
   auto result = co_await weave::as_result(weave::redis::Sentinel::connect(options));
   CHECK_FALSE(result);
-  if (!result)
+  if (!result) {
     CHECK(result.error() == ClientError::sentinel_unreachable);
+  }
 }
 
 TEST_CASE("Redis Sentinel reports when no configured Sentinel is reachable")
@@ -669,16 +684,18 @@ static weave::Task<void> cancellation(unsigned phase)
     Peer peer{socket};
     std::vector<std::string> request{"SENTINEL", "GET-MASTER-ADDR-BY-NAME", "shipping"};
     co_await peer.expect(std::move(request));
-    if (phase == 0)
+    if (phase == 0) {
       co_await ready.send(1);
-    else
+    } else {
       co_await peer.send(primary_reply(data.local_port()));
+    }
     co_await peer.eof();
   };
 
   auto database = [&]() -> weave::Task<void> {
-    if (phase == 0)
+    if (phase == 0) {
       co_return;
+    }
     auto socket = co_await data.accept();
     Peer peer{socket};
     co_await peer.expect({"ROLE"});
@@ -706,22 +723,25 @@ static weave::Task<void> cancellation(unsigned phase)
         children.cancel();
         auto job = children.spawn(std::move(deferred));
         REQUIRE(job);
-        if (job)
+        if (job) {
           static_cast<void>(co_await weave::as_result(children.join()));
+        }
       };
 
       auto cancelled = co_await weave::as_result(weave::scope(unstarted));
       CHECK_FALSE(cancelled);
-      if (!cancelled)
+      if (!cancelled) {
         CHECK(cancelled.error() == std::errc::operation_canceled);
+      }
     }
 
     auto body = [&](weave::TaskScope &children) -> weave::Task<void> {
       auto operation = [&]() -> weave::Task<void> {
-        if (client)
+        if (client) {
           co_await client->set("key", "pending");
-        else
+        } else {
           client.emplace(co_await weave::redis::Sentinel::connect(options));
+        }
       };
 
       auto cancel = [&]() -> weave::Task<void> {
@@ -731,8 +751,9 @@ static weave::Task<void> cancellation(unsigned phase)
 
           auto busy = co_await weave::as_result(client->refresh());
           CHECK_FALSE(busy);
-          if (!busy)
+          if (!busy) {
             CHECK(busy.error() == ClientError::busy);
+          }
         }
         children.cancel();
       };
@@ -742,8 +763,9 @@ static weave::Task<void> cancellation(unsigned phase)
 
     auto stopped = co_await weave::as_result(weave::scope(body));
     CHECK_FALSE(stopped);
-    if (!stopped)
+    if (!stopped) {
       CHECK(stopped.error() == std::errc::operation_canceled);
+    }
     if (client) {
       {
         auto dropped = client->refresh();
@@ -753,8 +775,9 @@ static weave::Task<void> cancellation(unsigned phase)
 
       auto closed = co_await weave::as_result(std::move(deferred));
       CHECK_FALSE(closed);
-      if (!closed)
+      if (!closed) {
         CHECK(closed.error() == ClientError::closed);
+      }
       auto moved = std::move(*client);
       CHECK_FALSE(moved.open());
     }
@@ -790,8 +813,9 @@ static weave::Task<void> credential_failure(
 
   auto reject = [&](weave::TcpStream socket) -> weave::Task<void> {
     auto stream = co_await weave::as_result(weave::tls::server(std::move(socket), server_tls));
-    if (!stream)
+    if (!stream) {
       co_return;
+    }
     Peer peer{*stream};
     if (failure == AuthFailure::untrusted) {
       co_await peer.eof();
@@ -799,8 +823,9 @@ static weave::Task<void> credential_failure(
     }
     std::vector<std::string> auth{"AUTH", data_realm ? "data-user" : "sentinel-user", "synthetic-secret"};
     co_await peer.expect(std::move(auth));
-    if (failure == AuthFailure::rejected)
+    if (failure == AuthFailure::rejected) {
       co_await peer.send("-WRONGPASS fixture\r\n");
+    }
     if (failure == AuthFailure::dropped) {
       CHECK(stream->close());
       co_return;
@@ -820,8 +845,9 @@ static weave::Task<void> credential_failure(
   };
 
   auto database = [&]() -> weave::Task<void> {
-    if (data_realm)
+    if (data_realm) {
       co_await reject(co_await data.accept());
+    }
   };
 
   auto body = [&](weave::TaskScope &children) -> weave::Task<void> {
@@ -845,10 +871,12 @@ static weave::Task<void> credential_failure(
       CHECK_FALSE(result);
       if (!result) {
         CHECK(result.error() != ClientError::sentinel_unreachable);
-        if (failure == AuthFailure::rejected)
+        if (failure == AuthFailure::rejected) {
           CHECK(result.error() == ClientError::server_error);
-        if (failure == AuthFailure::timeout)
+        }
+        if (failure == AuthFailure::timeout) {
           CHECK(result.error() == std::errc::timed_out);
+        }
       }
       children.cancel();
     };
@@ -872,13 +900,15 @@ TEST_CASE("Redis Sentinel never fails through authentication rejection, ambiguou
   auto client = weave::TlsContext::client({.ca_file = trusted.ca});
   auto wrong_trust = weave::TlsContext::client({.ca_file = untrusted.ca});
   REQUIRE((server && client && wrong_trust));
-  if (!server || !client || !wrong_trust)
+  if (!server || !client || !wrong_trust) {
     return;
+  }
   const std::array realms{false, true};
   const std::array failures{AuthFailure::rejected, AuthFailure::dropped, AuthFailure::timeout};
   for (auto data_realm : realms) {
-    for (auto failure : failures)
+    for (auto failure : failures) {
       run(credential_failure(data_realm, failure, *server, *client));
+    }
     run(credential_failure(data_realm, AuthFailure::untrusted, *server, *wrong_trust));
   }
 }
@@ -887,8 +917,9 @@ TEST_CASE("Redis Sentinel validates both credential policies before contacting a
 {
   auto ctx = weave::Context::create();
   REQUIRE(ctx);
-  if (!ctx)
+  if (!ctx) {
     return;
+  }
   std::vector<weave::redis::SentinelOptions> cases(7);
   for (auto &options : cases) {
     options.service = "shipping";
@@ -905,8 +936,9 @@ TEST_CASE("Redis Sentinel validates both credential policies before contacting a
   for (std::size_t index = 0; index < cases.size(); ++index) {
     auto result = ctx->run(weave::redis::Sentinel::connect(std::move(cases[index])));
     CHECK_FALSE(result);
-    if (!result)
+    if (!result) {
       CHECK(result.error() == (index < 5 ? ClientError::invalid_options : ClientError::tls_required));
+    }
   }
   CHECK(ctx->metrics().submitted == 0);
 }
@@ -957,8 +989,9 @@ static weave::Task<void> slow_source()
     auto client = co_await weave::redis::Sentinel::connect(options);
     auto sources = client.sentinels();
     REQUIRE(sources);
-    if (sources)
+    if (sources) {
       CHECK(sources->front().port == fast.local_port());
+    }
     CHECK(co_await client.get("key") == "database-five");
     co_await client.disconnect();
   };
@@ -1006,8 +1039,9 @@ static weave::Task<void> stale_deadline()
       options.retry_interval = 10ms;
       auto result = co_await weave::as_result(weave::redis::Sentinel::connect(options));
       CHECK_FALSE(result);
-      if (!result)
+      if (!result) {
         CHECK(result.error() == std::errc::timed_out);
+      }
       children.cancel();
     };
 
@@ -1079,27 +1113,31 @@ TEST_CASE("Redis blocking Sentinel uses the same verified-primary engine without
     };
 
     auto result = ctx->run(weave::timeout(10s, weave::when_all(controller(), data())));
-    if (!result)
+    if (!result) {
       error = result.error();
+    }
   });
   const auto selected = ports.get();
   REQUIRE((selected.first && selected.second));
-  if (!selected.first || !selected.second)
+  if (!selected.first || !selected.second) {
     return;
+  }
   weave::redis::SentinelOptions options{.sentinels = {{"127.0.0.1", selected.first}}, .service = "shipping"};
   options.sentinel.plaintext = true;
   options.connection.plaintext = true;
   auto client = weave::redis::BlockingSentinel::connect(options);
   REQUIRE(client);
-  if (!client)
+  if (!client) {
     return;
+  }
   CHECK(client->set("key", "value"));
   auto value = client->get("key");
   CHECK((value && *value == "value"));
   auto fields = client->hgetall("hash");
   REQUIRE((fields && fields->size() == 1));
-  if (fields && fields->size() == 1)
+  if (fields && fields->size() == 1) {
     CHECK(fields->front().second == "value");
+  }
   auto primary = client->primary();
   CHECK((primary && *primary && (*primary)->port == selected.second));
   auto sources = client->sentinels();

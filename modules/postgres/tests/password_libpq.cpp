@@ -124,8 +124,9 @@ int main()
     Profile{"weave_md5", true, "SET password_encryption=md5"}};
   for (auto profile : profiles) {
     auto connection = connect(profile.user, password, profile.tls);
-    if (connection && PQstatus(connection.get()) != CONNECTION_OK)
+    if (connection && PQstatus(connection.get()) != CONNECTION_OK) {
       std::fprintf(stderr, "libpq connection failure: %s\n", PQerrorMessage(connection.get()));
+    }
     check(connection && PQstatus(connection.get()) == CONNECTION_OK);
     command(connection.get(), profile.policy);
     Text automatic{PQencryptPasswordConn(connection.get(), "pencil", profile.user, nullptr), &PQfreemem};

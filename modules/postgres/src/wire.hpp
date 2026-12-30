@@ -37,8 +37,9 @@ public:
   u32 integer(std::size_t size = 4) noexcept
   {
     u32 value = 0;
-    for (auto byte : take(size))
+    for (auto byte : take(size)) {
       value = (value << 8) | std::to_integer<u8>(byte);
+    }
 
     return value;
   }
@@ -84,8 +85,9 @@ public:
 
   void integer(u32 value, std::size_t size = 4)
   {
-    for (auto shift = size; shift > 0; --shift)
+    for (auto shift = size; shift > 0; --shift) {
       bytes.push_back(static_cast<std::byte>((value >> ((shift - 1) * 8)) & 255));
+    }
   }
 
   void raw(std::span<const std::byte> value)

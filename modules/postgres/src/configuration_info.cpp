@@ -14,8 +14,9 @@ TlsOptionsInfo tls_info(const TlsClientOptions &options)
   info.max_version = options.max_version;
   info.certificate_file = options.certificate_file;
   // Provider URIs can embed PINs; a nonsecret snapshot must never publish them.
-  if (options.private_key_format != TlsPrivateKeyFormat::store)
+  if (options.private_key_format != TlsPrivateKeyFormat::store) {
     info.private_key_file = options.private_key_file;
+  }
   info.ca_directory = options.ca_directory;
   info.crl_file = options.crl_file;
   info.crl_directory = options.crl_directory;
@@ -54,14 +55,16 @@ OptionsInfo Options::info() const
   info.connect_timeout = connect_timeout;
   info.limits = limits;
   info.hosts.reserve(hosts.size());
-  for (const auto &destination : hosts)
+  for (const auto &destination : hosts) {
     info.hosts.push_back({destination.name, destination.port, destination.address});
+  }
   info.target_session = target_session;
   info.server_options = server_options;
-  if (tls_options)
+  if (tls_options) {
     info.tls_options = tls_info(*tls_options);
-  else if (!info.plaintext && !tls)
+  } else if (!info.plaintext && !tls) {
     info.tls_options = tls_info(TlsClientOptions{});
+  }
   if (info.tls_options && info.tls_mode != TlsMode::verify_full) {
     auto &policy = *info.tls_options;
     policy.verification = info.tls_mode == TlsMode::verify_ca || !policy.ca_file.empty() || !policy.ca_directory.empty()
@@ -101,8 +104,9 @@ OptionsInfo Options::info() const
 Result<OptionsInfo> Options::defaults(ConfigSources sources)
 {
   auto options = load({}, std::move(sources));
-  if (!options)
+  if (!options) {
     return std::unexpected(options.error());
+  }
 
   detail::OptionsCleanup cleanup{*options};
   return options->info();

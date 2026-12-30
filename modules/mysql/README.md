@@ -21,8 +21,9 @@ weave::Task<void> example(weave::mysql::Options options)
 
   for (const auto &row : result.rows) {
     auto shipment = row.as<Shipment>();
-    if (!shipment)
+    if (!shipment) {
       co_await weave::fail(shipment.error());
+    }
 
     WEAVE_LOG_INFO("Shipment %lld for %s", static_cast<long long>(shipment->id), shipment->recipient.c_str());
   }

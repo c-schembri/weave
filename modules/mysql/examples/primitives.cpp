@@ -19,16 +19,21 @@ static weave::Task<void> query(weave::u16 port)
     auto recipient = row["recipient"].as<std::string_view>();
     auto notes = row["notes"].as<std::optional<std::string_view>>();
 
-    if (!id)
+    if (!id) {
       co_await weave::fail(id.error());
-    if (!weight)
+    }
+    if (!weight) {
       co_await weave::fail(weight.error());
-    if (!delivered)
+    }
+    if (!delivered) {
       co_await weave::fail(delivered.error());
-    if (!recipient)
+    }
+    if (!recipient) {
       co_await weave::fail(recipient.error());
-    if (!notes)
+    }
+    if (!notes) {
       co_await weave::fail(notes.error());
+    }
 
     WEAVE_LOG_INFO("%lld: %.1f kg, delivered=%d", static_cast<long long>(*id), *weight, *delivered);
     WEAVE_LOG_INFO(
@@ -50,10 +55,12 @@ int main(int argc, char **argv)
   }
 
   auto ctx = weave::Context::create();
-  if (!ctx)
+  if (!ctx) {
     return weave::report_error(ctx.error());
+  }
 
   auto result = ctx->run(query(*port));
-  if (!result)
+  if (!result) {
     return weave::report_error(result.error());
+  }
 }

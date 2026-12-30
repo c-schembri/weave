@@ -22,43 +22,52 @@ static weave::Task<void> example(pg::Options options)
 
     // Resolve once, then reuse the handle without column-name searches.
     auto weight_column = result.column("weight");
-    if (!weight_column)
+    if (!weight_column) {
       co_await weave::fail(weight_column.error());
+    }
 
     for (const auto &row : result.rows) {
       auto id = row[0].as<weave::i64>();
-      if (!id)
+      if (!id) {
         co_await weave::fail(id.error());
+      }
 
       auto weight = row[*weight_column].floating();
-      if (!weight)
+      if (!weight) {
         co_await weave::fail(weight.error());
+      }
 
       auto delivered = row["delivered"].boolean();
-      if (!delivered)
+      if (!delivered) {
         co_await weave::fail(delivered.error());
+      }
 
       auto recipient = row.get<std::string>("recipient");
-      if (!recipient)
+      if (!recipient) {
         co_await weave::fail(recipient.error());
+      }
 
       auto notes = row["notes"].optional<std::string_view>();
-      if (!notes)
+      if (!notes) {
         co_await weave::fail(notes.error());
+      }
 
       // Each reader has its own position. Both sequential styles work together.
       auto fields = row.reader();
       auto skipped = fields.skip(1);
-      if (!skipped)
+      if (!skipped) {
         co_await weave::fail(skipped.error());
+      }
 
       auto quantity = fields.next<int>();
-      if (!quantity)
+      if (!quantity) {
         co_await weave::fail(quantity.error());
+      }
 
       auto sequential_weight = fields.next().as<double>();
-      if (!sequential_weight)
+      if (!sequential_weight) {
         co_await weave::fail(sequential_weight.error());
+      }
 
       std::printf(
         "%s: shipment %lld, %d packages, %.2f kg, delivered=%s, recipient=%s, notes=%s\n",
@@ -83,14 +92,17 @@ int main(int argc, char **argv)
   }
 
   auto options = pg::Options::load(argc == 2 ? argv[1] : "");
-  if (!options)
+  if (!options) {
     return weave::report_error(options.error());
+  }
 
   auto ctx = weave::Context::create();
-  if (!ctx)
+  if (!ctx) {
     return weave::report_error(ctx.error());
+  }
 
   auto result = ctx->run(example(std::move(*options)));
-  if (!result)
+  if (!result) {
     return weave::report_error(result.error());
+  }
 }

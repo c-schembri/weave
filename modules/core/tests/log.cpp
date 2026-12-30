@@ -23,10 +23,11 @@ TEST_CASE("Logging macros format records and are safe in if/else statements")
   log_test_stream = stream.get();
 
   int calls = 0;
-  if (true)
+  if (true) {
     WEAVE_LOG_INFO("client=%d", ++calls);
-  else
+  } else {
     CHECK(false);
+  }
   WEAVE_LOG_WARN("ready");
   WEAVE_LOG_ERROR("error=%s progress=100%%", "failed");
   WEAVE_LOG_DEBUG("debug=%d", ++calls);

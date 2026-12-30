@@ -11,8 +11,9 @@ template <class T>
 static void expect_error(weave::Result<T> result, db::MigrationError error)
 {
   CHECK_FALSE(result.has_value());
-  if (!result)
+  if (!result) {
     CHECK(result.error() == error);
+  }
 }
 
 namespace fixture {
@@ -70,8 +71,9 @@ TEST_CASE("schema descriptions own names, literals and composite constraints")
   CHECK(column.name == "recipient");
   CHECK(!column.allows_null);
   REQUIRE(std::holds_alternative<std::string>(column.default_literal));
-  if (!std::holds_alternative<std::string>(column.default_literal))
+  if (!std::holds_alternative<std::string>(column.default_literal)) {
     return;
+  }
   CHECK(std::get<std::string>(column.default_literal) == "O'Reilly");
 
   auto table = schema::create_table(
@@ -87,8 +89,9 @@ TEST_CASE("schema descriptions own names, literals and composite constraints")
   CHECK(table.object.schema == "app");
   CHECK(table.columns.size() == 3);
   REQUIRE(table.constraints.size() == 3);
-  if (table.constraints.size() != 3)
+  if (table.constraints.size() != 3) {
     return;
+  }
   CHECK(table.constraints[2].columns.size() == 2);
   CHECK(table.constraints[2].referenced_table.name == "customers");
   CHECK(table.constraints[2].delete_action == schema::Action::cascade);
@@ -163,8 +166,9 @@ TEST_CASE("forward targets cannot downgrade and reverse plans require every down
   auto entries = fixture::manifest();
   auto range = db::detail::forward_migrations(entries, 1, std::nullopt);
   REQUIRE(range.has_value());
-  if (!range)
+  if (!range) {
     return;
+  }
   CHECK(range->first == 1);
   CHECK(range->last == 2);
   CHECK_FALSE(db::detail::forward_migrations(entries, 2, 1));
@@ -189,8 +193,9 @@ TEST_CASE("borrowed manifests reject temporary owning ranges without requiring a
   auto entries = fixture::manifest();
   auto result = db::migrate(connection, entries);
   REQUIRE(result.has_value());
-  if (result)
+  if (result) {
     CHECK(result->applied == 2);
+  }
 }
 
 TEST_CASE("generated manifest metadata mismatches become description errors")

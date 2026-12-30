@@ -29,7 +29,7 @@ static void columns(const pg::ResultSet &description, pg::Format format)
 {
   if (description.columns.size() == 2) {
     const auto &column = description.columns[0];
-    if (column.type_size != 4 || column.modifier != -1 || column.format != format)
+    if (column.type_size != 4 || column.modifier != -1 || column.format != format) {
       std::fprintf(
         stderr,
         "Observed portal column: size=%d modifier=%d format=%u expected=%u\n",
@@ -37,6 +37,7 @@ static void columns(const pg::ResultSet &description, pg::Format format)
         column.modifier,
         static_cast<unsigned>(column.format),
         static_cast<unsigned>(format));
+    }
   }
   check(description.columns.size() == 2 && description.rows.empty());
   check(description.parameter_types.empty() && description.command.empty() && !description.suspended);
@@ -149,8 +150,9 @@ int main()
   check(ctx.has_value());
   for (const auto &profile : profiles) {
     auto result = ctx->run(weave::timeout(30s, session(profile)));
-    if (!result)
+    if (!result) {
       return weave::report_error(result.error());
+    }
     blocking(profile);
   }
 #if defined(WEAVE_POSTGRES_TEST_RUNTIME)
@@ -166,8 +168,9 @@ int main()
     }
     for (auto &job : jobs) {
       auto result = std::move(job).get();
-      if (!result)
+      if (!result) {
         return weave::report_error(result.error());
+      }
     }
   }
 #endif

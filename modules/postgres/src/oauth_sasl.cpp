@@ -4,8 +4,9 @@ namespace weave::pg::detail {
 
 Result<SecretWriter> OAuthExchange::start(std::span<const std::byte> mechanisms, const OAuthToken &token)
 {
-  if (token.value().empty())
+  if (token.value().empty()) {
     return std::unexpected(make_error_code(Error::authentication));
+  }
   return initial(mechanisms, &token);
 }
 
@@ -21,8 +22,9 @@ Result<bool> oauth_offered(std::span<const std::byte> mechanisms)
   unsigned count = 0;
   while (!mechanisms.empty()) {
     auto terminator = std::ranges::find(mechanisms, std::byte{});
-    if (terminator == mechanisms.end())
+    if (terminator == mechanisms.end()) {
       return std::unexpected(make_error_code(Error::protocol));
+    }
 
     auto size = static_cast<std::size_t>(terminator - mechanisms.begin());
     if (!size) {
@@ -30,31 +32,37 @@ Result<bool> oauth_offered(std::span<const std::byte> mechanisms)
       ended = true;
       break;
     }
-    if (++count > 64 || size > 256)
+    if (++count > 64 || size > 256) {
       return std::unexpected(make_error_code(Error::resource_limit));
+    }
 
     std::string_view mechanism{reinterpret_cast<const char *>(mechanisms.data()), size};
     mechanisms = mechanisms.subspan(size + 1);
     if (mechanism == "OAUTHBEARER") {
-      if (advertised)
+      if (advertised) {
         return std::unexpected(make_error_code(Error::protocol));
+      }
       advertised = true;
     }
   }
-  if (!ended || !mechanisms.empty())
+  if (!ended || !mechanisms.empty()) {
     return std::unexpected(make_error_code(Error::protocol));
+  }
   return advertised;
 }
 
 Result<SecretWriter> OAuthExchange::initial(std::span<const std::byte> mechanisms, const OAuthToken *token)
 {
-  if (state_ != State::initial)
+  if (state_ != State::initial) {
     return std::unexpected(make_error_code(Error::authentication));
+  }
   auto advertised = oauth_offered(mechanisms);
-  if (!advertised)
+  if (!advertised) {
     return std::unexpected(advertised.error());
-  if (!*advertised)
+  }
+  if (!*advertised) {
     return std::unexpected(make_error_code(Error::unsupported_authentication));
+  }
 
   SecretWriter body;
   body.raw("n,,");
@@ -76,8 +84,9 @@ Result<SecretWriter> OAuthExchange::initial(std::span<const std::byte> mechanism
 
 Result<SecretWriter> OAuthExchange::reject()
 {
-  if (state_ != State::awaiting)
+  if (state_ != State::awaiting) {
     return std::unexpected(make_error_code(Error::protocol));
+  }
   state_ = State::rejected;
   SecretWriter response;
   response.integer(1, 1);
@@ -86,8 +95,9 @@ Result<SecretWriter> OAuthExchange::reject()
 
 Result<void> OAuthExchange::accept()
 {
-  if (state_ != State::awaiting)
+  if (state_ != State::awaiting) {
     return std::unexpected(make_error_code(Error::authentication));
+  }
   state_ = State::accepted;
   return {};
 }

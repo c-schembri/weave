@@ -82,15 +82,20 @@ struct SpawnTask : Base, JoinState<SpawnResult<F>> {
   {
     this->group_link.emplace(options.cancel.native_token(), ForwardCancel{this->cancellation});
     // Detached results must be reclaimed by execution, never by a submitting thread's temporary handle.
-    if (mode == SpawnMode::detached)
+    if (mode == SpawnMode::detached) {
       this->references.store(1, std::memory_order_relaxed);
-    this->destroy = [](JoinStateBase *state) noexcept { delete static_cast<SpawnTask *>(state); };
+    }
+    this->destroy = [](JoinStateBase *state) noexcept {
+      delete static_cast<SpawnTask *>(state);
+    };
     this->event.state = this;
     this->event.invoke = start;
     this->retain = [](SpawnBase *state) noexcept {
       static_cast<SpawnTask *>(state)->references.fetch_add(1, std::memory_order_relaxed);
     };
-    this->release_scheduled = [](SpawnBase *state) noexcept { static_cast<SpawnTask *>(state)->release(); };
+    this->release_scheduled = [](SpawnBase *state) noexcept {
+      static_cast<SpawnTask *>(state)->release();
+    };
   }
 
   JoinHandle<T> handle() noexcept
@@ -131,24 +136,28 @@ struct SpawnTask : Base, JoinState<SpawnResult<F>> {
   static void finish(void *state) noexcept
   {
     auto *self = static_cast<SpawnTask *>(state);
-    if (self->root)
+    if (self->root) {
       self->result.emplace(TaskAccess::take(*self->root));
-    else
+    } else {
       self->factory.reset();
+    }
     self->root.reset();
     self->context_link.reset();
     self->group_link.reset();
-    if (!*self->result)
+    if (!*self->result) {
       self->report_error(self->result->error());
+    }
     self->error_handler.reset();
     self->factory.reset();
     Result<void> outcome;
-    if (!*self->result)
+    if (!*self->result) {
       outcome = std::unexpected(self->result->error());
+    }
     const auto observer = self->child_observer;
     self->publish();
-    if (observer.finished)
+    if (observer.finished) {
       observer.finished(observer.state, std::move(outcome));
+    }
     self->on_finish(self);
   }
 };

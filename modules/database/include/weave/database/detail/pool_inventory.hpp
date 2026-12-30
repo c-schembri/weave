@@ -24,8 +24,9 @@ public:
   bool begin_acquire() noexcept
   {
     std::lock_guard lock{mutex_};
-    if (counters_.closed)
+    if (counters_.closed) {
       return false;
+    }
     ++counters_.pending;
     return true;
   }
@@ -34,15 +35,17 @@ public:
   {
     std::lock_guard lock{mutex_};
     --counters_.pending;
-    if (discarded)
+    if (discarded) {
       ++counters_.discarded;
+    }
   }
 
   bool take_idle(std::unique_ptr<Entry> &entry) noexcept
   {
     std::lock_guard lock{mutex_};
-    if (counters_.closed)
+    if (counters_.closed) {
       return false;
+    }
     if (!idle_.empty()) {
       entry = std::move(idle_.back());
       idle_.pop_back();
@@ -53,8 +56,9 @@ public:
   bool publish_borrow() noexcept
   {
     std::lock_guard lock{mutex_};
-    if (counters_.closed)
+    if (counters_.closed) {
       return false;
+    }
     ++counters_.borrowed;
     return true;
   }

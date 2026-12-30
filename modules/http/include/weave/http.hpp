@@ -75,14 +75,16 @@ void add_query_fields(Query &out, std::string_view name, T &&value, Rest &&...re
     text.assign(buffer, result.ptr);
   } else {
     static_assert(std::convertible_to<T, std::string_view>, "Expected text, a number or a boolean query value");
-    if constexpr (std::is_pointer_v<U>)
+    if constexpr (std::is_pointer_v<U>) {
       weave::detail::require(value != nullptr);
+    }
     text = std::forward<T>(value);
   }
 
   out.fields.push_back({std::string(name), std::move(text)});
-  if constexpr (sizeof...(Rest))
+  if constexpr (sizeof...(Rest)) {
     add_query_fields(out, std::forward<Rest>(rest)...);
+  }
 }
 
 } // namespace detail

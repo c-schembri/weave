@@ -503,8 +503,9 @@ TEST_CASE("PostgreSQL libpq configuration profile is explicit and discovers conv
 
 int main(int argc, char **argv)
 {
-  if (argc < 2)
+  if (argc < 2) {
     return 2;
+  }
   directory = std::filesystem::path{argv[1]};
   doctest::Context tests;
   tests.applyCommandLine(argc - 1, argv + 1);

@@ -27,10 +27,11 @@ int main(int argc, char **argv)
   check(static_cast<bool>(std::getline(std::cin, port)));
   const std::string mode = argv[1];
   auto policy = mode.substr(0, mode.find('-'));
-  if (mode.starts_with("verify-full"))
+  if (mode.starts_with("verify-full")) {
     policy = "verify-full";
-  else if (mode.starts_with("verify-ca"))
+  } else if (mode.starts_with("verify-ca")) {
     policy = "verify-ca";
+  }
   const bool ca = policy.starts_with("verify") || mode == "require-ca";
   const auto &root = mode == "verify-ca-untrusted" ? files.untrusted : files.ca;
   const bool wrong = mode == "verify-full-wrong" || mode == "verify-ca" || mode == "require-ca";

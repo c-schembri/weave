@@ -23,13 +23,16 @@ class TaskScope {
     {
       std::lock_guard lock(scope.mutex_);
       detail::require(scope.active_ != 0);
-      if (!scope.error_ && !result)
+      if (!scope.error_ && !result) {
         scope.error_.emplace(result.error());
-      if (--scope.active_ == 0)
+      }
+      if (--scope.active_ == 0) {
         waiting = std::exchange(scope.waiting_, nullptr);
+      }
     }
-    if (waiting)
+    if (waiting) {
       detail::post(*waiting->target, *waiting);
+    }
   }
 
   struct Drain {
@@ -53,8 +56,9 @@ class TaskScope {
       std::lock_guard lock(scope.mutex_);
       scope.closing_ = true;
       detail::require(scope.waiting_ == nullptr);
-      if (scope.active_ == 0)
+      if (scope.active_ == 0) {
         return false;
+      }
       scope.waiting_ = &event;
       return true;
     }
@@ -63,8 +67,9 @@ class TaskScope {
     {
       std::lock_guard lock(scope.mutex_);
       detail::require(scope.active_ == 0);
-      if (scope.error_)
+      if (scope.error_) {
         return std::unexpected(*scope.error_);
+      }
       return {};
     }
   };
@@ -72,8 +77,9 @@ class TaskScope {
   static Task<void> drain(TaskScope &scope)
   {
     auto result = co_await Drain{scope};
-    if (!result)
+    if (!result) {
       co_await fail(result.error());
+    }
   }
 
 public:
@@ -221,14 +227,17 @@ Task<void> scope(F body)
   co_await detail::RetainedTask<void>{operation};
   // Retain the body frame until children drain, including its failed await chain.
   auto body_failed = detail::TaskAccess::failed(operation);
-  if (body_failed)
+  if (body_failed) {
     children.cancel();
+  }
   auto drained = co_await as_result(children.join());
   auto result = detail::TaskAccess::take(operation);
-  if (!result)
+  if (!result) {
     co_await fail(result.error());
-  if (!drained)
+  }
+  if (!drained) {
     co_await fail(drained.error());
+  }
 }
 
 } // namespace weave

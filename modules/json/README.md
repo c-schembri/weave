@@ -10,10 +10,10 @@ struct Shipment {
   bool delivered;
 };
 
-auto shipment = weave::json::read<Shipment>(
-  R"({"id":42,"weight":3.5,"delivered":false})");
-if (!shipment)
+auto shipment = weave::json::read<Shipment>(R"({"id":42,"weight":3.5,"delivered":false})");
+if (!shipment) {
   return weave::report_error(shipment.error());
+}
 
 std::string output;
 auto status = weave::json::write(*shipment, output);

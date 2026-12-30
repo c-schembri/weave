@@ -53,18 +53,21 @@ struct Shipment {
 
 static void put(Bytes &bytes, weave::u64 value, std::size_t size)
 {
-  for (std::size_t index = 0; index < size; ++index)
+  for (std::size_t index = 0; index < size; ++index) {
     bytes.push_back(std::byte{static_cast<weave::u8>(value >> (8 * index))});
+  }
 }
 
 static void text(Bytes &bytes, std::string_view value, bool nul = false)
 {
-  if (!nul)
+  if (!nul) {
     put(bytes, value.size(), 1);
+  }
   auto data = std::as_bytes(std::span{value});
   bytes.insert(bytes.end(), data.begin(), data.end());
-  if (nul)
+  if (nul) {
     bytes.push_back(std::byte{0});
+  }
 }
 
 static Bytes greeting(bool tls = true, bool modern = false)
@@ -155,8 +158,9 @@ struct Peer {
       co_return;
     }
     // Fragment headers deliberately; TCP/TLS record boundaries must not affect framing.
-    for (const auto &byte : header)
+    for (const auto &byte : header) {
       co_await stream.write_all(std::span{&byte, 1});
+    }
     co_await stream.write_all(bytes);
   }
 
@@ -168,8 +172,9 @@ struct Peer {
     const auto size = std::to_integer<unsigned>(header[0]) | (std::to_integer<unsigned>(header[1]) << 8) |
       (std::to_integer<unsigned>(header[2]) << 16);
     CHECK(header[3] == std::byte{sequence++});
-    if (size > 65536)
+    if (size > 65536) {
       co_await weave::fail(std::errc::message_size);
+    }
     Bytes bytes(size);
     co_await stream.read_exactly(bytes);
     co_return bytes;
@@ -192,20 +197,24 @@ static weave::Task<void> protocol(
 {
   auto response = co_await peer.receive();
   REQUIRE(response.size() > 33);
-  if (response.size() <= 33)
+  if (response.size() <= 33) {
     co_return;
+  }
   weave::u32 capabilities = 0;
-  for (std::size_t index = 0; index < sizeof(capabilities); ++index)
+  for (std::size_t index = 0; index < sizeof(capabilities); ++index) {
     capabilities |= static_cast<weave::u32>(std::to_integer<weave::u8>(response[index])) << (8 * index);
+  }
   CHECK(((capabilities & (1 << 24)) != 0) == modern);
   auto name_end = std::find(response.begin() + 32, response.end(), std::byte{0});
   REQUIRE(name_end != response.end());
-  if (name_end == response.end())
+  if (name_end == response.end()) {
     co_return;
+  }
   const auto proof_offset = static_cast<std::size_t>(name_end - response.begin()) + 1;
   REQUIRE(proof_offset + 33 <= response.size());
-  if (proof_offset + 33 > response.size())
+  if (proof_offset + 33 > response.size()) {
     co_return;
+  }
   CHECK(response[proof_offset] == std::byte{32});
   auto expected = hex("c37f6723974ee52bf4291f82f794af9cd1cd28aa56c12ac045ba44585db42dac");
   CHECK(std::ranges::equal(std::span{response}.subspan(proof_offset + 1, 32), expected));
@@ -220,15 +229,17 @@ static weave::Task<void> protocol(
     put(switched, 0, 1);
     co_await peer.send(std::move(switched));
     response = co_await peer.receive();
-    if (native)
+    if (native) {
       expected = hex("255aaa63ad48cc7cc1831a5cb59328936b8bd068");
+    }
     CHECK(response == expected);
   }
 
   if (mode == Mode::full) {
     co_await peer.send({std::byte{1}, std::byte{4}});
-    if (!secure)
+    if (!secure) {
       co_return;
+    }
     response = co_await peer.receive();
     const std::string_view password = "fixture-password";
     auto data = std::as_bytes(std::span{password});
@@ -276,8 +287,9 @@ static weave::Task<void> protocol(
     peer.sequence = 0;
     response = co_await peer.receive();
     REQUIRE(!response.empty());
-    if (response.empty())
+    if (response.empty()) {
       co_return;
+    }
     CHECK(response[0] == std::byte{22});
     Bytes prepared_ok{std::byte{0}};
     put(prepared_ok, 7, 4);
@@ -291,16 +303,19 @@ static weave::Task<void> protocol(
       co_return;
     }
     co_await peer.send(column("parameter", 8));
-    if (!modern)
+    if (!modern) {
       co_await peer.send(eof);
+    }
     co_await peer.send(column("id", 8));
     co_await peer.send(column("absent"));
-    if (!modern)
+    if (!modern) {
       co_await peer.send(eof);
+    }
     if (mode == Mode::pending_write_cancel) {
       REQUIRE(write_control != nullptr);
-      if (!write_control)
+      if (!write_control) {
         co_return;
+      }
       co_await write_control->ready.send(1);
       co_await write_control->release.receive();
       co_return;
@@ -330,17 +345,21 @@ static weave::Task<void> protocol(
       co_await peer.send({std::byte{2}});
       co_await peer.send(column("id", 8));
       co_await peer.send(column("absent"));
-      if (!modern)
+      if (!modern) {
         co_await peer.send(eof);
+      }
       Bytes row{std::byte{0}, std::byte{8}};
       put(row, static_cast<weave::u64>(-42), 8);
-      if (mode == Mode::binary_truncated)
+      if (mode == Mode::binary_truncated) {
         row.pop_back();
-      if (mode == Mode::binary_bitmap)
+      }
+      if (mode == Mode::binary_bitmap) {
         row[1] |= std::byte{1};
+      }
       co_await peer.send(std::move(row));
-      if (mode == Mode::binary_truncated || mode == Mode::binary_bitmap || mode == Mode::stream_abandon)
+      if (mode == Mode::binary_truncated || mode == Mode::binary_bitmap || mode == Mode::stream_abandon) {
         co_return;
+      }
       co_await peer.send(mode == Mode::stream_sql_error ? sql_error() : eof);
     }
     if (mode == Mode::schema_flags) {
@@ -350,8 +369,9 @@ static weave::Task<void> protocol(
       co_await peer.send({std::byte{2}});
       co_await peer.send(column("id", 8, 32));
       co_await peer.send(column("absent"));
-      if (!modern)
+      if (!modern) {
         co_await peer.send(eof);
+      }
       Bytes row{std::byte{0}, std::byte{8}};
       put(row, (std::numeric_limits<weave::u64>::max)(), 8);
       co_await peer.send(std::move(row));
@@ -373,8 +393,9 @@ static weave::Task<void> protocol(
   peer.sequence = 0;
   response = co_await peer.receive();
   REQUIRE(!response.empty());
-  if (response.empty())
+  if (response.empty()) {
     co_return;
+  }
   CHECK(response[0] == std::byte{3});
   if (mode == Mode::cancelled) {
     co_await pending.send(1);
@@ -409,14 +430,17 @@ static weave::Task<void> protocol(
     co_await peer.send({std::byte{static_cast<weave::u8>(names.size())}});
     for (const auto *name : names) {
       auto definition = column(name, std::string_view{name} == "bits" ? 16 : 253);
-      if (mode == Mode::malformed_column)
+      if (mode == Mode::malformed_column) {
         definition.pop_back();
+      }
       co_await peer.send(std::move(definition));
-      if (mode == Mode::malformed_column)
+      if (mode == Mode::malformed_column) {
         co_return;
+      }
     }
-    if (!modern)
+    if (!modern) {
       co_await peer.send(eof);
+    }
 
     Bytes row;
     text(row, "42");
@@ -431,25 +455,29 @@ static weave::Task<void> protocol(
     text(row, "a");
     text(row, "b");
     text(row, "1");
-    if (mode == Mode::malformed_row)
+    if (mode == Mode::malformed_row) {
       row.pop_back();
+    }
     co_await peer.send(row);
     if (mode == Mode::wrapped_sequence) {
-      for (int index = 1; index < 300; ++index)
+      for (int index = 1; index < 300; ++index) {
         co_await peer.send(row);
+      }
     }
-    if (mode == Mode::malformed_row || mode == Mode::byte_limit)
+    if (mode == Mode::malformed_row || mode == Mode::byte_limit) {
       co_return;
+    }
     if (mode == Mode::row_limit) {
       co_await peer.send(row);
       co_return;
     }
     if (mode == Mode::malformed_end || mode == Mode::eof_counts) {
       auto invalid = eof;
-      if (mode == Mode::malformed_end)
+      if (mode == Mode::malformed_end) {
         invalid.resize(3);
-      else
+      } else {
         invalid[1] = std::byte{1};
+      }
       co_await peer.send(std::move(invalid));
       co_return;
     }
@@ -459,8 +487,9 @@ static weave::Task<void> protocol(
   peer.sequence = 0;
   response = co_await peer.receive();
   CHECK(!response.empty());
-  if (response.empty())
+  if (response.empty()) {
     co_return;
+  }
   CHECK(response[0] == std::byte{3});
   co_await peer.send(ok);
   peer.sequence = 0;
@@ -487,8 +516,9 @@ static weave::Task<void> server(
     Peer encrypted{secure, peer.sequence, coalesced};
     co_await protocol(encrypted, mode, pending, true, modern, write_control);
     co_await encrypted.flush();
-    if (mode == Mode::fast || mode == Mode::full)
+    if (mode == Mode::fast || mode == Mode::full) {
       co_await secure.shutdown_send();
+    }
   } else {
     co_await protocol(peer, mode, pending, false, modern, write_control);
     co_await peer.flush();
@@ -500,8 +530,9 @@ static weave::Task<void> busy(weave::mysql::Connection &db, weave::Channel<int> 
   co_await pending.receive();
   auto result = co_await weave::as_result(db.execute("SELECT busy"));
   CHECK(!result);
-  if (!result)
+  if (!result) {
     CHECK(result.error() == weave::mysql::ClientError::busy);
+  }
   CHECK(!db.close());
   CHECK(!db.last_failure());
   CHECK(!db.tls_info());
@@ -518,8 +549,9 @@ static weave::Task<std::optional<weave::mysql::Row>> retain_streamed_row(
     CHECK(!connection.close());
     retained = co_await stream.next();
     REQUIRE(retained);
-    if (!retained)
+    if (!retained) {
       co_return std::nullopt;
+    }
   }
 
   co_await owner.close();
@@ -536,14 +568,18 @@ static weave::Task<void> client(
 {
   weave::mysql::Options options{.port = port, .user = "weave", .password = "fixture-password"};
   options.plaintext = !tls;
-  if (tls)
+  if (tls) {
     options.tls = *tls;
-  if (mode == Mode::oversized)
+  }
+  if (mode == Mode::oversized) {
     options.max_packet_bytes = 1024;
-  if (mode == Mode::row_limit)
+  }
+  if (mode == Mode::row_limit) {
     options.max_rows = 1;
-  if (mode == Mode::byte_limit)
+  }
+  if (mode == Mode::byte_limit) {
     options.max_result_bytes = 128;
+  }
 
   auto connected = co_await weave::as_result(weave::mysql::connect(std::move(options)));
   if (mode == Mode::repeated_auth || mode == Mode::no_tls || (mode == Mode::full && !tls)) {
@@ -556,8 +592,9 @@ static weave::Task<void> client(
     co_return;
   }
   REQUIRE(connected);
-  if (!connected)
+  if (!connected) {
     co_return;
+  }
   auto &db = *connected;
   auto info = db.tls_info();
   CHECK((info && info->has_value() == bool(tls)));
@@ -579,8 +616,9 @@ static weave::Task<void> client(
     if (mode == Mode::stream_abandon) {
       auto retained = co_await retain_streamed_row(std::move(statement), db, parameters);
       REQUIRE(retained);
-      if (!retained)
+      if (!retained) {
         co_return;
+      }
       CHECK(!db.open());
       connected = std::unexpected(weave::mysql::make_error_code(weave::mysql::ClientError::closed));
       CHECK(!connected);
@@ -594,8 +632,9 @@ static weave::Task<void> client(
         CHECK(!db.close());
         auto row = co_await stream.next();
         REQUIRE(row);
-        if (row)
+        if (row) {
           CHECK((*row)["id"].as<int>() == -42);
+        }
         auto failed = co_await weave::as_result(stream.next());
         CHECK(!failed);
         CHECK(db.open());
@@ -609,8 +648,9 @@ static weave::Task<void> client(
       if (mode == Mode::prepared_cancel) {
         auto failed = co_await weave::as_result(weave::timeout(50ms, std::move(task)));
         CHECK(!failed);
-        if (!failed)
+        if (!failed) {
           CHECK(failed.error() == std::errc::timed_out);
+        }
         CHECK(!db.open());
         co_return;
       }
@@ -618,8 +658,9 @@ static weave::Task<void> client(
       if (mode == Mode::binary || mode == Mode::schema_flags) {
         REQUIRE((result && result->rows.size() == 1));
         if (result && result->rows.size() == 1) {
-          if (modern)
+          if (modern) {
             CHECK(result->info == "fixture row completion");
+          }
           CHECK(result->rows[0]["id"].as<int>() == -42);
           CHECK(!result->rows[0]["id"].as<unsigned>());
           CHECK(!result->rows[0]["id"].as<std::string_view>());
@@ -639,8 +680,9 @@ static weave::Task<void> client(
       } else {
         CHECK(!result);
         CHECK(db.open() == (mode == Mode::prepared_error));
-        if (mode != Mode::prepared_error)
+        if (mode != Mode::prepared_error) {
           co_return;
+        }
       }
     }
     co_await statement.close();
@@ -653,8 +695,9 @@ static weave::Task<void> client(
     auto query = [&]() -> weave::Task<void> {
       auto result = co_await weave::as_result(weave::timeout(50ms, db.execute("SELECT pending")));
       CHECK(!result);
-      if (!result)
+      if (!result) {
         CHECK(result.error() == std::errc::timed_out);
+      }
     };
     co_await weave::when_all(query(), busy(db, pending));
     CHECK(!db.open());
@@ -666,27 +709,31 @@ static weave::Task<void> client(
   if (borrowed_query) {
     auto failed = co_await weave::as_result(db.query_borrowed("SELECT fixture"));
     REQUIRE(!failed);
-    if (failed)
+    if (failed) {
       co_return;
+    }
     const auto expected = weave::mysql::server_error(1054);
     CHECK(failed.error() == expected);
     CHECK(&failed.error().category() == &expected.category());
     auto diagnostic = db.last_failure();
     REQUIRE((diagnostic && *diagnostic));
-    if (!diagnostic || !*diagnostic)
+    if (!diagnostic || !*diagnostic) {
       co_return;
+    }
     CHECK((**diagnostic).sqlstate == "42S22");
     CHECK(db.open());
 
     auto recovered = co_await weave::as_result(db.query_borrowed("SELECT recovered"));
     REQUIRE((recovered && recovered->size() == 1));
-    if (!recovered || recovered->size() != 1)
+    if (!recovered || recovered->size() != 1) {
       co_return;
+    }
     CHECK((*recovered)[0].rows.empty());
     auto cleared = db.last_failure();
     REQUIRE(cleared);
-    if (!cleared)
+    if (!cleared) {
       co_return;
+    }
     CHECK(!*cleared);
     co_await db.disconnect();
     CHECK(!db.open());
@@ -702,28 +749,33 @@ static weave::Task<void> client(
     CHECK(!db.open());
     if (!result) {
       const bool limited = mode == Mode::oversized || mode == Mode::row_limit || mode == Mode::byte_limit;
-      if (limited)
+      if (limited) {
         CHECK(result.error() == weave::mysql::ClientError::resource_limit);
-      else if (mode != Mode::truncated)
+      } else if (mode != Mode::truncated) {
         CHECK(result.error() == weave::mysql::ClientError::protocol);
+      }
     }
     co_return;
   }
-  if (normal && modern && result)
+  if (normal && modern && result) {
     CHECK(result->info == "fixture row completion");
+  }
   if (sql_failure) {
     CHECK(!result);
-    if (!result)
+    if (!result) {
       CHECK(result.error() == weave::mysql::server_error(1054));
+    }
     auto failure = db.last_failure();
     REQUIRE((failure && *failure));
-    if (failure && *failure)
+    if (failure && *failure) {
       CHECK((**failure).sqlstate == "42S22");
+    }
   } else {
     const std::size_t expected_rows = mode == Mode::wrapped_sequence ? 300 : 1;
     REQUIRE((result && result->rows.size() == expected_rows));
-    if (!result || result->rows.size() != expected_rows)
+    if (!result || result->rows.size() != expected_rows) {
       co_return;
+    }
     const auto &row = result->rows[0];
     auto shipment = row.as<Shipment>();
     REQUIRE(shipment);
@@ -783,8 +835,9 @@ static weave::Task<void> client(
   auto deferred = db.execute("SELECT closed");
   auto closed = co_await weave::as_result(std::move(deferred));
   CHECK(!closed);
-  if (!closed)
+  if (!closed) {
     CHECK(closed.error() == weave::mysql::ClientError::closed);
+  }
 }
 
 static weave::Task<void> exercise(
@@ -817,8 +870,9 @@ static weave::Task<void> deferred_cancellation(weave::Context &ctx)
       weave::mysql::connect(
         {.port = listener.local_port(), .user = "weave", .password = "fixture-password", .plaintext = true}));
     REQUIRE(connected);
-    if (!connected)
+    if (!connected) {
       co_return;
+    }
     auto &db = *connected;
     co_await pending.receive();
 
@@ -831,14 +885,16 @@ static weave::Task<void> deferred_cancellation(weave::Context &ctx)
         children.cancel();
         auto job = children.spawn(std::move(deferred));
         REQUIRE(job);
-        if (!job)
+        if (!job) {
           co_return;
+        }
         static_cast<void>(co_await weave::as_result(children.join()));
       };
       auto cancelled = co_await weave::as_result(weave::scope(attempt));
       CHECK(!cancelled);
-      if (!cancelled)
+      if (!cancelled) {
         CHECK(cancelled.error() == std::errc::operation_canceled);
+      }
       const auto after = ctx.metrics();
       CHECK(after.submitted == before.submitted);
       CHECK(after.write_calls == before.write_calls);
@@ -847,8 +903,9 @@ static weave::Task<void> deferred_cancellation(weave::Context &ctx)
 
     auto recovered = co_await db.query_borrowed("SELECT recovered");
     REQUIRE(recovered.size() == 1);
-    if (recovered.size() != 1)
+    if (recovered.size() != 1) {
       co_return;
+    }
     CHECK(recovered[0].rows.empty());
     co_await db.disconnect();
   };
@@ -859,8 +916,9 @@ TEST_CASE("MySQL pre-cancelled deferred queries send no command and leave the se
 {
   auto ctx = weave::Context::create();
   REQUIRE(ctx);
-  if (!ctx)
+  if (!ctx) {
     return;
+  }
   CHECK(ctx->run(weave::timeout(5s, deferred_cancellation(*ctx))));
   CHECK(ctx->metrics().submitted == ctx->metrics().completed);
 }
@@ -878,13 +936,15 @@ static weave::Task<void> pending_write_cancellation(weave::Context &ctx)
       weave::mysql::connect(
         {.port = listener.local_port(), .user = "weave", .password = "fixture-password", .plaintext = true}));
     REQUIRE(connected);
-    if (!connected)
+    if (!connected) {
       co_return;
+    }
     auto &db = *connected;
     auto prepared = co_await weave::as_result(db.prepare("SELECT ? AS id, NULL AS absent"));
     REQUIRE(prepared);
-    if (!prepared)
+    if (!prepared) {
       co_return;
+    }
     auto &statement = *prepared;
     co_await control.ready.receive();
 
@@ -921,8 +981,9 @@ static weave::Task<void> pending_write_cancellation(weave::Context &ctx)
       };
       auto job = children.spawn(write());
       REQUIRE(job);
-      if (!job)
+      if (!job) {
         co_return;
+      }
 
       // The channel-paused peer has no native operation; exclude inline fairness completions.
       auto write_pending = [&] {
@@ -939,8 +1000,9 @@ static weave::Task<void> pending_write_cancellation(weave::Context &ctx)
         const auto deadline = std::chrono::steady_clock::now() + settle;
         while (std::chrono::steady_clock::now() < deadline) {
           co_await weave::sleep_for(1ms);
-          if (state.attempt != attempt || !write_pending())
+          if (state.attempt != attempt || !write_pending()) {
             co_return false;
+          }
         }
         co_return true;
       };
@@ -962,24 +1024,27 @@ static weave::Task<void> pending_write_cancellation(weave::Context &ctx)
       children.cancel();
       auto drained = co_await weave::as_result(children.join());
       CHECK(!drained);
-      if (!drained)
+      if (!drained) {
         CHECK(drained.error() == std::errc::operation_canceled);
+      }
       CHECK(state.destroyed);
       CHECK(ctx.metrics().submitted == ctx.metrics().completed);
       CHECK(!db.open());
     };
     auto cancelled = co_await weave::as_result(weave::scope(operation));
     CHECK(!cancelled);
-    if (!cancelled)
+    if (!cancelled) {
       CHECK(cancelled.error() == std::errc::operation_canceled);
+    }
     if (!selected) {
       co_await control.release.send(1);
       co_return;
     }
     auto retry = co_await weave::as_result(statement.send_long_data(0, {}));
     CHECK(!retry);
-    if (!retry)
+    if (!retry) {
       CHECK(retry.error() == weave::mysql::ClientError::closed);
+    }
     co_await control.release.send(1);
   };
   co_await weave::when_all(peer(), client());
@@ -989,8 +1054,9 @@ TEST_CASE("MySQL cancelling a staged prepared packet drains its pending native w
 {
   auto ctx = weave::Context::create({.skip_successful_completions = true});
   REQUIRE(ctx);
-  if (!ctx)
+  if (!ctx) {
     return;
+  }
   CHECK(ctx->run(weave::timeout(5s, pending_write_cancellation(*ctx))));
   CHECK(ctx->metrics().submitted == ctx->metrics().completed);
 }
@@ -1020,8 +1086,9 @@ TEST_CASE("MySQL text protocol validates framing, rows, SQL recovery and cancell
     CAPTURE(static_cast<int>(mode));
     auto ctx = weave::Context::create();
     REQUIRE(ctx);
-    if (!ctx)
+    if (!ctx) {
       continue;
+    }
     CHECK(ctx->run(weave::timeout(5s, exercise(mode))));
   }
 }
@@ -1030,8 +1097,9 @@ TEST_CASE("MySQL borrowed queries recover from a coalesced mid-row SQL error")
 {
   auto ctx = weave::Context::create();
   REQUIRE(ctx);
-  if (!ctx)
+  if (!ctx) {
     return;
+  }
   CHECK(ctx->run(weave::timeout(5s, exercise(Mode::mid_error, nullptr, nullptr, true, false, true))));
 }
 
@@ -1051,8 +1119,9 @@ TEST_CASE("MySQL prepared execution validates binary rows, encoded parameters an
     CAPTURE(static_cast<int>(mode));
     auto ctx = weave::Context::create();
     REQUIRE(ctx);
-    if (ctx)
+    if (ctx) {
       CHECK(ctx->run(weave::timeout(5s, exercise(mode))));
+    }
   }
 }
 
@@ -1077,8 +1146,9 @@ TEST_CASE("MySQL read-ahead preserves owning rows, sequence wrap, bounds and SQL
     CAPTURE(static_cast<int>(mode));
     auto ctx = weave::Context::create();
     REQUIRE(ctx);
-    if (ctx)
+    if (ctx) {
       CHECK(ctx->run(weave::timeout(5s, exercise(mode, nullptr, nullptr, true))));
+    }
   }
 }
 
@@ -1089,20 +1159,23 @@ TEST_CASE("MySQL upgrades inside protocol to verified TLS; full and fast authent
     {.certificate_file = certificates.leaf, .private_key_file = certificates.private_key});
   auto client = weave::TlsContext::client({.ca_file = certificates.ca});
   REQUIRE((server && client));
-  if (!server || !client)
+  if (!server || !client) {
     return;
+  }
 
   const std::array modes{Mode::fast, Mode::full, Mode::cancelled, Mode::no_tls};
   for (auto mode : modes) {
     auto ctx = weave::Context::create();
     REQUIRE(ctx);
-    if (ctx)
+    if (ctx) {
       CHECK(ctx->run(weave::timeout(5s, exercise(mode, &*server, &*client))));
+    }
   }
   auto ctx = weave::Context::create();
   REQUIRE(ctx);
-  if (ctx)
+  if (ctx) {
     CHECK(ctx->run(weave::timeout(5s, exercise(Mode::wrapped_sequence, &*server, &*client, true))));
+  }
 }
 
 TEST_CASE("MySQL negotiated EOF replacement validates long terminal OK packets and omitted metadata EOFs")
@@ -1112,8 +1185,9 @@ TEST_CASE("MySQL negotiated EOF replacement validates long terminal OK packets a
     {.certificate_file = certificates.leaf, .private_key_file = certificates.private_key});
   auto client = weave::TlsContext::client({.ca_file = certificates.ca});
   REQUIRE((server && client));
-  if (!server || !client)
+  if (!server || !client) {
     return;
+  }
 
   const std::array modes{
     Mode::fast,
@@ -1136,8 +1210,9 @@ TEST_CASE("MySQL negotiated EOF replacement validates long terminal OK packets a
     for (bool coalesced : batching) {
       for (auto mode : modes) {
         // Packet parsing never sees the transport; TLS repeats only negotiation and record boundaries.
-        if (tls && mode != Mode::fast && mode != Mode::wrapped_sequence)
+        if (tls && mode != Mode::fast && mode != Mode::wrapped_sequence) {
           continue;
+        }
         CAPTURE(tls);
         CAPTURE(coalesced);
         CAPTURE(static_cast<int>(mode));
@@ -1164,8 +1239,9 @@ static weave::Task<void> reject_certificate(const weave::TlsContext &server_tls,
       weave::mysql::connect(
         {.port = listener.local_port(), .user = "weave", .password = "fixture-password", .tls = client_tls}));
     CHECK(!connected);
-    if (!connected)
+    if (!connected) {
       CHECK(connected.error() == weave::TlsError::certificate_verification);
+    }
   };
   co_await weave::when_all(peer(), rejected());
 }
@@ -1178,29 +1254,34 @@ TEST_CASE("MySQL never falls back to plaintext after certificate verification fa
   auto client = weave::TlsContext::client({.ca_file = certificates.untrusted});
   auto ctx = weave::Context::create();
   REQUIRE((server && client && ctx));
-  if (server && client && ctx)
+  if (server && client && ctx) {
     CHECK(ctx->run(weave::timeout(5s, reject_certificate(*server, *client))));
+  }
 }
 
 TEST_CASE("MySQL rejects invalid configuration and unverified credential policies without connecting")
 {
   auto ctx = weave::Context::create();
   REQUIRE(ctx);
-  if (!ctx)
+  if (!ctx) {
     return;
+  }
   auto invalid = ctx->run(weave::mysql::connect({.user = ""}));
   CHECK(!invalid);
-  if (!invalid)
+  if (!invalid) {
     CHECK(invalid.error() == weave::mysql::ClientError::invalid_options);
+  }
 
   auto credentials = weave::TlsContext::client({.verification = weave::TlsVerification::none});
   REQUIRE(credentials);
-  if (!credentials)
+  if (!credentials) {
     return;
+  }
   auto unverified = ctx->run(weave::mysql::connect({.user = "weave", .tls = *credentials}));
   CHECK(!unverified);
-  if (!unverified)
+  if (!unverified) {
     CHECK(unverified.error() == weave::mysql::ClientError::tls_required);
+  }
 }
 
 #if defined(WEAVE_MYSQL_TEST_RUNTIME)
@@ -1208,10 +1289,12 @@ TEST_CASE("MySQL sessions work on four stealing runtime workers without a driver
 {
   auto runtime = weave::Runtime::create({.workers = 4, .scheduler = weave::Scheduler::work_stealing});
   REQUIRE(runtime);
-  if (!runtime)
+  if (!runtime) {
     return;
+  }
   const std::array modes{Mode::fast, Mode::switch_native, Mode::sql_error, Mode::cancelled};
-  for (auto mode : modes)
+  for (auto mode : modes) {
     CHECK(runtime->run(weave::timeout(5s, exercise(mode))));
+  }
 }
 #endif

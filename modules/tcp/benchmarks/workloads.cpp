@@ -23,8 +23,9 @@ static asio::awaitable<void> asio_join(Operations... operations)
                    .async_wait(asio::experimental::wait_for_all(), asio::use_awaitable);
   std::apply(
     [](const auto &, auto... errors) {
-      if ((... || static_cast<bool>(errors)))
+      if ((... || static_cast<bool>(errors))) {
         std::abort();
+      }
     },
     results);
 }
@@ -35,8 +36,9 @@ struct Buffers {
 
   explicit Buffers(std::size_t size) : tx(size), rx(size)
   {
-    for (std::size_t i = 0; i < size; ++i)
+    for (std::size_t i = 0; i < size; ++i) {
       tx[i] = static_cast<std::byte>(i % 251);
+    }
   }
 };
 
@@ -51,8 +53,9 @@ static weave::Task<void> weave_send(weave::TcpStream &socket, Buffers &data)
 
 static weave::Task<void> weave_receive(weave::TcpStream &socket, Buffers &data)
 {
-  if (!(co_await weave::as_result(socket.read_exactly(data.rx))))
+  if (!(co_await weave::as_result(socket.read_exactly(data.rx)))) {
     data.ok = false;
+  }
 }
 
 static asio::awaitable<void> asio_send(tcp::socket &socket, Buffers &data)
@@ -68,8 +71,9 @@ static asio::awaitable<void> asio_send(tcp::socket &socket, Buffers &data)
 static asio::awaitable<void> asio_receive(tcp::socket &socket, Buffers &data)
 {
   auto [ec, n] = co_await asio::async_read(socket, asio::buffer(data.rx), use_result);
-  if (ec || n != data.rx.size())
+  if (ec || n != data.rx.size()) {
     data.ok = false;
+  }
 }
 
 static weave::Task<void> weave_bulk(benchmark::State &state, weave::TcpStream &socket, Buffers &data)
@@ -118,16 +122,20 @@ static void WeaveBulk(benchmark::State &state)
   }
   Buffers data(static_cast<std::size_t>(state.range(0)));
   bench::Profile profile(*ctx);
-  if (!ctx->run(weave_bulk(state, *socket, data)))
+  if (!ctx->run(weave_bulk(state, *socket, data))) {
     state.SkipWithError("Bulk task failed");
+  }
   profile.report(state);
-  if (data.tx != data.rx)
+  if (data.tx != data.rx) {
     state.SkipWithError("Payload mismatch");
-  if (!socket->close())
+  }
+  if (!socket->close()) {
     state.SkipWithError("Close failed");
+  }
   peer.join();
-  if (!peer.ok())
+  if (!peer.ok()) {
     state.SkipWithError("Peer failed");
+  }
   account(state, state.range(0), 1);
 }
 
@@ -150,29 +158,34 @@ static void AsioBulk(benchmark::State &state)
   Buffers data(static_cast<std::size_t>(state.range(0)));
   asio::co_spawn(ctx, asio_bulk(state, socket, data), bench::completed);
   ctx.run();
-  if (data.tx != data.rx)
+  if (data.tx != data.rx) {
     state.SkipWithError("Payload mismatch");
+  }
   socket.close(ec);
-  if (ec)
+  if (ec) {
     state.SkipWithError("Close failed");
+  }
   peer.join();
-  if (!peer.ok())
+  if (!peer.ok()) {
     state.SkipWithError("Peer failed");
+  }
   account(state, state.range(0), 1);
 }
 
 static weave::Task<void> weave_exchange(weave::TcpStream &socket, Buffers &data)
 {
   co_await weave_send(socket, data);
-  if (data.ok)
+  if (data.ok) {
     co_await weave_receive(socket, data);
+  }
 }
 
 static asio::awaitable<void> asio_exchange(tcp::socket &socket, Buffers &data)
 {
   co_await asio_send(socket, data);
-  if (data.ok)
+  if (data.ok) {
     co_await asio_receive(socket, data);
+  }
 }
 
 template <std::size_t... I>
@@ -232,17 +245,21 @@ static void WeaveConcurrent(benchmark::State &state)
     data.emplace_back(static_cast<std::size_t>(state.range(0)));
   }
   bench::Profile profile(*ctx);
-  if (!ctx->run(weave_batches(state, sockets, data, std::make_index_sequence<N>{})))
+  if (!ctx->run(weave_batches(state, sockets, data, std::make_index_sequence<N>{}))) {
     state.SkipWithError("Batch task failed");
+  }
   profile.report(state);
   for (std::size_t i = 0; i < N; ++i) {
-    if (data[i].tx != data[i].rx)
+    if (data[i].tx != data[i].rx) {
       state.SkipWithError("Payload mismatch");
-    if (!sockets[i].close())
+    }
+    if (!sockets[i].close()) {
       state.SkipWithError("Close failed");
+    }
     peers[i]->join();
-    if (!peers[i]->ok())
+    if (!peers[i]->ok()) {
       state.SkipWithError("Peer failed");
+    }
   }
   state.counters["connections"] = static_cast<weave::f64>(N);
   account(state, state.range(0), N);
@@ -274,15 +291,18 @@ static void AsioConcurrent(benchmark::State &state)
   asio::co_spawn(ctx, asio_batches(state, sockets, data, std::make_index_sequence<N>{}), bench::completed);
   ctx.run();
   for (std::size_t i = 0; i < N; ++i) {
-    if (data[i].tx != data[i].rx)
+    if (data[i].tx != data[i].rx) {
       state.SkipWithError("Payload mismatch");
+    }
     asio::error_code ec;
     sockets[i].close(ec);
-    if (ec)
+    if (ec) {
       state.SkipWithError("Close failed");
+    }
     peers[i]->join();
-    if (!peers[i]->ok())
+    if (!peers[i]->ok()) {
       state.SkipWithError("Peer failed");
+    }
   }
   state.counters["connections"] = static_cast<weave::f64>(N);
   account(state, state.range(0), N);

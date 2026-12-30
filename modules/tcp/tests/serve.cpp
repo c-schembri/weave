@@ -54,10 +54,12 @@ struct EchoHandler {
     std::array<std::byte, 4096> buffer;
     for (;;) {
       auto received = co_await client.read(buffer);
-      if (received == 0)
+      if (received == 0) {
         co_return;
-      if (buffer[0] == std::byte{255})
+      }
+      if (buffer[0] == std::byte{255}) {
         co_await weave::fail(std::errc::io_error);
+      }
       co_await client.write_all(std::span{buffer}.first(received));
     }
   }
@@ -72,11 +74,13 @@ static weave::Task<void> roundtrip(weave::u16 port)
 {
   auto client = co_await weave::tcp::connect("127.0.0.1", port);
   std::array<std::byte, 8193> sent{}, received{};
-  for (std::size_t i = 0; i < sent.size(); ++i)
+  for (std::size_t i = 0; i < sent.size(); ++i) {
     sent[i] = static_cast<std::byte>(i % 251);
+  }
   co_await client.write_all(sent);
-  if (auto status = client.shutdown_send(); !status)
+  if (auto status = client.shutdown_send(); !status) {
     co_await weave::fail(status.error());
+  }
   co_await client.read_exactly(received);
   CHECK(sent == received);
   CHECK(co_await client.read(std::span{received}.first(1)) == 0);
@@ -129,9 +133,9 @@ TEST_CASE("TCP serve isolates client failures, configures sockets and drains can
         {.no_delay = true},
         EchoHandler{state, std::make_unique<HandlerLifetime>(state)},
         [&](weave::Error error) noexcept {
-          if (error == std::errc::operation_canceled)
+          if (error == std::errc::operation_canceled) {
             ++state.cancelled;
-          else {
+          } else {
             CHECK(error == std::errc::io_error);
             ++state.failed;
           }
@@ -139,16 +143,18 @@ TEST_CASE("TCP serve isolates client failures, configures sockets and drains can
     REQUIRE(server);
 
     auto exercise = [&]() -> weave::Task<void> {
-      while (state.entered == 0)
+      while (state.entered == 0) {
         co_await ctx->yield();
+      }
       auto &handles = weave::detail::IoAccess::state(*ctx).registered_handles_;
       int connected = 0;
       // The registry also holds the listener and the next AcceptEx's temporary socket.
       for (auto handle : handles) {
         sockaddr_in peer{};
         support::SocketLength peer_size = sizeof(peer);
-        if (getpeername(handle, reinterpret_cast<sockaddr *>(&peer), &peer_size) != 0)
+        if (getpeername(handle, reinterpret_cast<sockaddr *>(&peer), &peer_size) != 0) {
           continue;
+        }
         int enabled = 0;
         support::SocketLength size = sizeof(enabled);
         REQUIRE(getsockopt(handle, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<char *>(&enabled), &size) == 0);
@@ -164,8 +170,9 @@ TEST_CASE("TCP serve isolates client failures, configures sockets and drains can
       auto failing = co_await weave::tcp::connect("127.0.0.1", listener->local_port());
       std::array message{std::byte{255}};
       co_await failing.write_all(message);
-      while (state.failed == 0)
+      while (state.failed == 0) {
         co_await ctx->yield();
+      }
       REQUIRE(failing.close());
       co_await roundtrip(listener->local_port());
 
@@ -211,11 +218,13 @@ TEST_CASE("TCP serve retains a temporary coroutine lambda and owns its endpoint 
       }));
   REQUIRE(server);
   auto exercise = [&]() -> weave::Task<void> {
-    while (weave::detail::IoAccess::state(*ctx).registered_handles_.empty())
+    while (weave::detail::IoAccess::state(*ctx).registered_handles_.empty()) {
       co_await ctx->yield();
+    }
     auto client = co_await weave::tcp::connect("127.0.0.1", port);
-    while (state.entered == 0)
+    while (state.entered == 0) {
       co_await ctx->yield();
+    }
     server->cancel();
     auto result = co_await weave::as_result(std::move(*server));
     REQUIRE_FALSE(result);
@@ -243,8 +252,9 @@ TEST_CASE("TCP serve drains clients before reporting a native accept failure")
     weave::tcp::serve(*listener, {}, EchoHandler{state, std::make_unique<HandlerLifetime>(state)}));
   REQUIRE(server);
   auto exercise = [&]() -> weave::Task<void> {
-    while (state.entered == 0)
+    while (state.entered == 0) {
       co_await ctx->yield();
+    }
     REQUIRE(listener->cancel());
     auto result = co_await weave::as_result(std::move(*server));
     REQUIRE_FALSE(result);
@@ -274,8 +284,9 @@ TEST_CASE("Context shutdown drains TCP serve and its pending clients")
       weave::tcp::serve(*listener, {}, EchoHandler{state, std::make_unique<HandlerLifetime>(state)}));
     REQUIRE(server);
     auto wait = [&]() -> weave::Task<void> {
-      while (state.entered == 0)
+      while (state.entered == 0) {
         co_await ctx->yield();
+      }
     };
     REQUIRE(ctx->run(weave::timeout(5s, wait())));
     ctx->request_stop();

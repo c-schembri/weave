@@ -83,22 +83,26 @@ static weave::Task<void> exercise(pg::Options options, std::string mode)
 static weave::Result<void> blocking(pg::Options options)
 {
   auto connection = pg::BlockingConnection::connect(options);
-  if (!connection)
+  if (!connection) {
     return std::unexpected(connection.error());
+  }
   if (connection->client_encoding() != pg::Encoding::utf8 || !connection->set_client_encoding(pg::Encoding::latin1) ||
     connection->client_encoding() != pg::Encoding::latin1 || connection->escape_literal("\xe9") != "E'\xe9'" ||
-    !connection->reset(options) || connection->client_encoding() != pg::Encoding::utf8)
+    !connection->reset(options) || connection->client_encoding() != pg::Encoding::utf8) {
     return std::unexpected(std::make_error_code(std::errc::bad_message));
+  }
   return {};
 }
 
 int main(int argc, char **argv)
 {
-  if (argc != 3)
+  if (argc != 3) {
     return 1;
+  }
   auto port = weave::parse_port(argv[1]);
-  if (!port)
+  if (!port) {
     return 1;
+  }
   std::string mode = argv[2];
   pg::Options options{.host = "127.0.0.1", .port = *port, .user = "test", .plaintext = true};
   if (mode == "blocking") {
@@ -111,26 +115,30 @@ int main(int argc, char **argv)
       {.workers = 4,
         .scheduler = mode.ends_with("affine") ? weave::Scheduler::worker_affine : weave::Scheduler::work_stealing,
         .io_layout = mode.starts_with("shared") ? weave::IoLayout::shared : weave::IoLayout::sharded});
-    if (!runtime)
+    if (!runtime) {
       return weave::report_error(runtime.error());
+    }
     std::vector<weave::JoinHandle<void>> jobs;
     for (weave::u32 index = 0; index < 32; ++index) {
       auto job = runtime->spawn(exercise(options, "normal"));
-      if (!job)
+      if (!job) {
         return weave::report_error(job.error());
+      }
       jobs.push_back(std::move(*job));
     }
     for (auto &job : jobs) {
       auto result = std::move(job).get();
-      if (!result)
+      if (!result) {
         return weave::report_error(result.error());
+      }
     }
     return 0;
   }
 #endif
   auto ctx = weave::Context::create();
-  if (!ctx)
+  if (!ctx) {
     return weave::report_error(ctx.error());
+  }
   auto result = ctx->run(exercise(options, mode));
   return result ? 0 : weave::report_error(result.error());
 }

@@ -199,8 +199,9 @@ TEST_CASE("Cancellation references observe the live promise while owning snapsho
       return;
     }
     REQUIRE(continuation);
-    if (!continuation)
+    if (!continuation) {
       return;
+    }
 
     auto handle = std::coroutine_handle<Promise>::from_address(continuation.address());
     const auto identity = reinterpret_cast<std::uintptr_t>(std::addressof(handle.promise().cancellation));
@@ -211,23 +212,26 @@ TEST_CASE("Cancellation references observe the live promise while owning snapsho
     weave::detail::TaskAccess::inherit(task, replacement.token());
     continuation.resume();
     REQUIRE(weave::detail::TaskAccess::done(task));
-    if (!weave::detail::TaskAccess::done(task))
+    if (!weave::detail::TaskAccess::done(task)) {
       return;
+    }
 
     CHECK(observations.second == identity);
     CHECK(observations.second_stopped);
     auto result = weave::detail::TaskAccess::take(task);
     REQUIRE(result);
-    if (!result)
+    if (!result) {
       return;
+    }
 
     snapshot.emplace(std::move(*result));
     CHECK_FALSE(snapshot->stop_requested());
     CHECK(original.cancel());
   }
   REQUIRE(snapshot);
-  if (!snapshot)
+  if (!snapshot) {
     return;
+  }
 
   CHECK(snapshot->stop_possible());
   CHECK(snapshot->stop_requested());

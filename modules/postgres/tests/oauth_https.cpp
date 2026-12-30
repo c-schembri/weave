@@ -91,8 +91,9 @@ static void urls()
     "https://-host/",
     "https://host-/",
     "https://.host/"};
-  for (auto url : hostile)
+  for (auto url : hostile) {
     check(!wire::oauth_https_url(url), url);
+  }
   std::string large(8193, 'a');
   check(!wire::oauth_https_url(large), "URI size bound");
   std::string nul{"https://host/a\0b", 16};
@@ -123,14 +124,16 @@ static weave::Task<void> peer(
   std::size_t expected = 0;
   for (;;) {
     auto size = co_await stream.read(buffer);
-    if (!size)
+    if (!size) {
       co_await weave::fail(std::errc::bad_message);
+    }
     observed.append(reinterpret_cast<const char *>(buffer.data()), size);
     auto header_end = observed.find("\r\n\r\n");
     if (header_end != std::string::npos) {
       expected = header_end + 4 + (test.post ? std::string_view{"client_id=probe&scope=a%20b"}.size() : 0);
-      if (observed.size() >= expected)
+      if (observed.size() >= expected) {
         break;
+      }
     }
   }
   if (test.stall) {
@@ -144,8 +147,9 @@ static weave::Task<void> peer(
     co_await stream.write_all(bytes(std::string_view{test.response}.substr(offset, amount)));
     offset += amount;
   }
-  if (test.close_notify)
+  if (test.close_notify) {
     co_await stream.shutdown_send();
+  }
 }
 
 static weave::Task<void> scenario(weave::TlsContext client, weave::TlsContext server, Case &test)
@@ -181,8 +185,9 @@ static weave::Task<void> scenario(weave::TlsContext client, weave::TlsContext se
       check(std::string_view{result->body.data(), result->body.size()} == test.body, "HTTP body");
     } else {
       check(!result, test.response.c_str());
-      if (test.error)
+      if (test.error) {
         check(result.error() == test.error, "Expected HTTP error category");
+      }
     }
   };
   auto serve = [&]() -> weave::Task<void> {
@@ -197,12 +202,14 @@ static weave::Task<void> scenario(weave::TlsContext client, weave::TlsContext se
   std::string expected = std::string{verb} +
     " /tenant/token?mode=device HTTP/1.1\r\nHost: 127.0.0.1:" + std::to_string(port) +
     "\r\nAccept: application/json\r\nAccept-Encoding: identity\r\nConnection: close\r\n";
-  if (test.post)
+  if (test.post) {
     expected += "Authorization: Basic cHJvYmU6c2VjcmV0\r\nContent-Type: application/x-www-form-urlencoded\r\n"
                 "Content-Length: 27\r\n";
+  }
   expected += "\r\n";
-  if (test.post)
+  if (test.post) {
     expected += "client_id=probe&scope=a%20b";
+  }
   check(observed == expected, "Exact request bytes");
 }
 
@@ -243,8 +250,9 @@ static weave::Task<void> rejected_transport(
     if (handshake) {
       std::array<std::byte, 2048> buffer;
       auto read = co_await weave::as_result(handshake->read(buffer));
-      if (read)
+      if (read) {
         application_bytes = *read;
+      }
     }
   };
   auto acquire = [&]() -> weave::Task<void> {
@@ -325,21 +333,24 @@ static std::vector<Case> protocol_cases()
   std::string body(65536, 'a');
   cases.push_back({headers + "Content-Length: 65536\r\n\r\n" + body, true, {}, 2048, false, false, false, 200, body});
   std::string many_headers;
-  for (unsigned index = 0; index < 64; ++index)
+  for (unsigned index = 0; index < 64; ++index) {
     many_headers += "X-Test: a\r\n";
+  }
   cases.push_back({headers + many_headers + "Content-Length: 2\r\n\r\n{}", false, pg::Error::resource_limit});
   std::string huge_headers;
-  for (unsigned index = 0; index < 5; ++index)
+  for (unsigned index = 0; index < 5; ++index) {
     huge_headers += "X-Test: " + std::string(8000, 'a') + "\r\n";
+  }
   cases.push_back({headers + huge_headers + "Content-Length: 2\r\n\r\n{}", false, pg::Error::resource_limit});
   const std::array bad_statuses{"099", "600", "999"};
-  for (auto status : bad_statuses)
+  for (auto status : bad_statuses) {
     cases.push_back(
       {std::string{"HTTP/1.1 "} + status +
           " Bad\r\nContent-Type: application/json\r\n"
           "Content-Length: 2\r\n\r\n{}",
         false,
         pg::Error::protocol});
+  }
   cases.push_back(
     {headers + "Transfer-Encoding: gzip, chunked\r\n\r\n2\r\n{}\r\n0\r\n\r\n", false, pg::Error::protocol});
   cases.push_back(
@@ -349,8 +360,9 @@ static std::vector<Case> protocol_cases()
       false,
       pg::Error::protocol});
   std::string expensive_chunks;
-  for (unsigned index = 0; index < 600; ++index)
+  for (unsigned index = 0; index < 600; ++index) {
     expensive_chunks += "1;extension=" + std::string(512, 'a') + "\r\n{\r\n";
+  }
   cases.push_back(
     {headers + "Transfer-Encoding: chunked\r\n\r\n" + expensive_chunks + "0\r\n\r\n",
       false,
@@ -378,8 +390,9 @@ static void runtime_tests(weave::TlsContext client, weave::TlsContext server, co
       check(bool(job), "Concurrent spawn");
       jobs.push_back(std::move(*job));
     }
-    for (auto &job : jobs)
+    for (auto &job : jobs) {
       check(bool(std::move(job).get()), "Concurrent HTTPS completed");
+    }
     runtime->join();
   }
 }
@@ -427,8 +440,9 @@ static void lifetime_tests(weave::TlsContext client, weave::TlsContext server)
     auto job = ctx->spawn(pending(client, server, acquired));
     check(bool(job), "Pending job");
     auto wait = [&]() -> weave::Task<void> {
-      while (!*acquired)
+      while (!*acquired) {
         co_await weave::sleep_for(1ms);
+      }
     };
     auto started = ctx->run(weave::timeout(5s, wait()));
     check(bool(started), "Pending HTTPS started");
@@ -461,8 +475,9 @@ int main()
   auto cases = protocol_cases();
   for (auto &test : cases) {
     auto result = ctx->run(weave::timeout(10s, scenario(*client, *server, test)));
-    if (!result)
+    if (!result) {
       std::fprintf(stderr, "OAuth HTTPS scenario: %s\n", result.error().message().c_str());
+    }
     check(bool(result), "Scenario completion");
   }
 #if defined(WEAVE_POSTGRES_TEST_RUNTIME)

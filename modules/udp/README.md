@@ -46,10 +46,12 @@ Batches are faster when many packets are waiting:
 std::array<std::byte, 1500> first, second;
 weave::udp::ReceiveSlot slots[]{{first}, {second}};
 auto batch = co_await socket.receive_batch(slots);
-for (auto &slot : std::span(slots).first(batch.count))
+for (auto &slot : std::span(slots).first(batch.count)) {
   co_await socket.send_to(slot.packet.sender, slot.buffer.first(slot.packet.size));
-if (batch.error)
+}
+if (batch.error) {
   co_await weave::fail(batch.error);
+}
 ```
 
 - A batch waits for one packet, then takes whatever else is ready, up to 64. It never waits to fill up.

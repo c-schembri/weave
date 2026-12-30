@@ -110,10 +110,12 @@ static weave::Task<std::unique_ptr<ContextCapture>> context_owned_task(
   bool fail)
 {
   ++calls;
-  if (delayed)
+  if (delayed) {
     co_await ctx.yield();
-  if (fail)
+  }
+  if (fail) {
     co_await weave::fail(std::errc::io_error);
+  }
   co_return std::move(capture);
 }
 
@@ -155,10 +157,11 @@ TEST_CASE("Context consumes lazy tasks and owns their parameters through success
             result->reset();
           }
         }
-        if (detached)
+        if (detached) {
           REQUIRE(ctx->run(support::wait_context(*ctx, [&] {
             return destroyed == 1;
           })));
+        }
         ctx->shutdown();
         CHECK(calls == 1);
         CHECK(destroyed == 1);
@@ -212,8 +215,9 @@ TEST_CASE("Context run serves submissions until cooperative stop and drains queu
   for (int i = 0; i < 128; ++i) {
     auto job = ctx->spawn([&, i](weave::Context &current) -> weave::Task<int> {
       co_await current.yield();
-      if (++completed == 128)
+      if (++completed == 128) {
         current.request_stop();
+      }
       co_return i;
     });
     REQUIRE(job);
@@ -275,8 +279,9 @@ TEST_CASE("Empty contexts may be created and destroyed inside another context ta
 
 static weave::Task<void> observed_context_failure(weave::Context &ctx, bool delayed)
 {
-  if (delayed)
+  if (delayed) {
     co_await ctx.yield();
+  }
   co_await weave::fail(std::errc::io_error);
 }
 
@@ -359,8 +364,9 @@ TEST_CASE("Context detach owns move-only error handlers and drains immediate and
         ctx->detach(
           [&, capture = std::move(factory_capture)](weave::Context &current) -> weave::Task<void> {
             ContextCapture frame{frames, cleanup};
-            if (delayed)
+            if (delayed) {
               co_await current.yield();
+            }
             co_await weave::fail(error);
             FAIL("Detached failure resumed its body");
           },

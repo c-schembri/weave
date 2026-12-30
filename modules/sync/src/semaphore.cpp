@@ -47,8 +47,9 @@ struct Semaphore::Acquire : detail::SyncWait {
     std::lock_guard lock(domain.mutex);
 
     detail::require(phase == Phase::done);
-    if (error)
+    if (error) {
       return std::unexpected(error);
+    }
 
     return Permit{semaphore};
   }
@@ -62,8 +63,9 @@ Semaphore::~Semaphore()
 Task<Semaphore::Permit> Semaphore::acquire()
 {
   auto result = co_await Acquire{*this};
-  if (!result)
+  if (!result) {
     co_await fail(result.error());
+  }
 
   co_return std::move(*result);
 }
@@ -72,10 +74,12 @@ Result<Semaphore::Permit> Semaphore::try_acquire() noexcept
 {
   std::lock_guard lock(domain_.mutex);
 
-  if (domain_.closed)
+  if (domain_.closed) {
     return std::unexpected(make_error_code(SyncError::closed));
-  if (!available_)
+  }
+  if (!available_) {
     return std::unexpected(std::make_error_code(std::errc::resource_unavailable_try_again));
+  }
 
   --available_;
   ++held_;
@@ -88,9 +92,9 @@ void Semaphore::release() noexcept
   std::lock_guard lock(domain_.mutex);
   detail::require(held_ > 0);
 
-  if (!waiters_.empty())
+  if (!waiters_.empty()) {
     waiters_.first->finish();
-  else {
+  } else {
     --held_;
     ++available_;
   }
@@ -101,8 +105,9 @@ void Semaphore::close() noexcept
   std::lock_guard lock(domain_.mutex);
   domain_.closed = true;
 
-  while (!waiters_.empty())
+  while (!waiters_.empty()) {
     waiters_.first->finish(make_error_code(SyncError::closed));
+  }
 }
 
 Semaphore::Permit::~Permit()
@@ -112,8 +117,9 @@ Semaphore::Permit::~Permit()
 
 void Semaphore::Permit::release() noexcept
 {
-  if (auto *owner = std::exchange(owner_, nullptr))
+  if (auto *owner = std::exchange(owner_, nullptr)) {
     owner->release();
+  }
 }
 
 Semaphore::Permit &Semaphore::Permit::operator=(Permit &&other) noexcept

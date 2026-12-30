@@ -39,8 +39,9 @@ struct TimerAwaiter {
       timer.error = std::make_error_code(std::errc::operation_canceled);
       return false;
     }
-    if (timer.deadline <= std::chrono::steady_clock::now())
+    if (timer.deadline <= std::chrono::steady_clock::now()) {
       return false;
+    }
 
     timer.event.executor = detail::current_executor;
     timer.event.state = continuation.address();
@@ -57,8 +58,9 @@ struct TimerAwaiter {
   {
     cancellation.reset();
     shutdown.reset();
-    if (timer.error)
+    if (timer.error) {
       return std::unexpected(timer.error);
+    }
     return {};
   }
 };
@@ -69,8 +71,9 @@ Task<void> sleep_until(std::chrono::steady_clock::time_point deadline)
 {
   TimerAwaiter timer(deadline);
   auto result = co_await timer;
-  if (!result)
+  if (!result) {
     co_await fail(result.error());
+  }
 }
 
 } // namespace weave

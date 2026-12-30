@@ -23,12 +23,14 @@ inline void run_scenarios(std::vector<weave::Task<void>> (*scenarios)(), std::si
     for (auto layout : layouts) {
       auto runtime = weave::Runtime::create({.workers = workers, .scheduler = scheduler, .io_layout = layout});
       REQUIRE(runtime);
-      if (!runtime)
+      if (!runtime) {
         continue;
+      }
 
       auto tasks = scenarios();
-      for (auto &task : tasks)
+      for (auto &task : tasks) {
         CHECK(runtime->run(weave::timeout(10s, std::move(task))));
+      }
     }
   }
 }

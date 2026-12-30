@@ -43,8 +43,9 @@ Error busy()
 
 Result<void> socket_option(SOCKET socket, int level, int option, DWORD value)
 {
-  if (setsockopt(socket, level, option, reinterpret_cast<const char *>(&value), sizeof(value)) != 0)
+  if (setsockopt(socket, level, option, reinterpret_cast<const char *>(&value), sizeof(value)) != 0) {
     return std::unexpected(last_error());
+  }
   return {};
 }
 
@@ -52,8 +53,9 @@ Result<DWORD> socket_option(SOCKET socket, int level, int option)
 {
   DWORD value = 0;
   int size = sizeof(value);
-  if (getsockopt(socket, level, option, reinterpret_cast<char *>(&value), &size) != 0)
+  if (getsockopt(socket, level, option, reinterpret_cast<char *>(&value), &size) != 0) {
     return std::unexpected(last_error());
+  }
   return value;
 }
 
@@ -74,8 +76,9 @@ Result<T> extension(SOCKET socket, GUID id)
     nullptr,
     nullptr);
 
-  if (result != 0)
+  if (result != 0) {
     return std::unexpected(last_error());
+  }
 
   return function;
 }
@@ -109,13 +112,15 @@ struct TcpReadState {
 Result<SOCKET> make_socket(Context &context, bool &skip_success, int family)
 {
   detail::IoAccess::check_thread(context);
-  if (context.stop_requested())
+  if (context.stop_requested()) {
     return std::unexpected(win_error(ERROR_OPERATION_ABORTED));
+  }
 
   // Each socket owns one Winsock reference, including across moves and worker migration.
   WSADATA data{};
-  if (auto code = WSAStartup(MAKEWORD(2, 2), &data); code != 0)
+  if (auto code = WSAStartup(MAKEWORD(2, 2), &data); code != 0) {
     return std::unexpected(win_error(code));
+  }
 
   SOCKET socket = WSASocketW(family, SOCK_STREAM, IPPROTO_TCP, nullptr, 0, WSA_FLAG_OVERLAPPED);
   if (socket == INVALID_SOCKET) {
@@ -139,8 +144,9 @@ Result<SOCKET> make_socket(Context &context, bool &skip_success, int family)
 Result<void> close_socket(Context &context, SOCKET socket)
 {
   return detail::IoAccess::close(context, socket, [](std::uintptr_t handle) noexcept -> Error {
-    if (closesocket(handle) != 0)
+    if (closesocket(handle) != 0) {
       return last_error();
+    }
     WSACleanup();
     return {};
   });
@@ -153,8 +159,9 @@ Task<TcpListener> tcp::listen(const char *ipv4, u16 port, int backlog)
   auto *ctx = detail::current_context;
   detail::require(ctx != nullptr);
   auto listener = tcp::listen(*ctx, ipv4, port, backlog);
-  if (!listener)
+  if (!listener) {
     co_await fail(listener.error());
+  }
   co_return std::move(*listener);
 }
 
@@ -170,19 +177,22 @@ Task<TcpListener> tcp::listen(Endpoint endpoint, ListenOptions options)
   auto *ctx = detail::current_context;
   detail::require(ctx != nullptr);
   auto listener = tcp::listen(*ctx, endpoint, options);
-  if (!listener)
+  if (!listener) {
     co_await fail(listener.error());
+  }
   co_return std::move(*listener);
 }
 
 Result<TcpListener> tcp::listen(Context &context, const char *address, u16 port, int backlog)
 {
   detail::IoAccess::check_thread(context);
-  if (!address)
+  if (!address) {
     return std::unexpected(invalid());
+  }
   auto endpoint = Endpoint::parse(address, port);
-  if (!endpoint)
+  if (!endpoint) {
     return std::unexpected(endpoint.error());
+  }
   return tcp::listen(context, *endpoint, {.backlog = backlog});
 }
 
@@ -193,8 +203,9 @@ Result<TcpListener> tcp::listen(Context &context, Endpoint endpoint, ListenOptio
 
   bool skip_success = false;
   auto socket = make_socket(context, skip_success, native.data()->sa_family);
-  if (!socket)
+  if (!socket) {
     return std::unexpected(socket.error());
+  }
 
   TcpListener listener(context, *socket, skip_success);
   BOOL exclusive = TRUE;
@@ -204,34 +215,41 @@ Result<TcpListener> tcp::listen(Context &context, Endpoint endpoint, ListenOptio
     SO_EXCLUSIVEADDRUSE,
     reinterpret_cast<const char *>(&exclusive),
     sizeof(exclusive));
-  if (configured != 0)
+  if (configured != 0) {
     return std::unexpected(last_error());
+  }
 
   if (endpoint.address.is_v6()) {
     DWORD only = options.ipv6_only;
-    if (setsockopt(*socket, IPPROTO_IPV6, IPV6_V6ONLY, reinterpret_cast<const char *>(&only), sizeof(only)) != 0)
+    if (setsockopt(*socket, IPPROTO_IPV6, IPV6_V6ONLY, reinterpret_cast<const char *>(&only), sizeof(only)) != 0) {
       return std::unexpected(last_error());
+    }
   }
 
   auto bound = bind(*socket, native.data(), native.size);
-  if (bound != 0)
+  if (bound != 0) {
     return std::unexpected(last_error());
+  }
 
   // Ordinary positive backlogs can be silently capped at 200 by Winsock.
   auto native_backlog = options.backlog;
-  if (options.backlog > 200 && options.backlog != SOMAXCONN)
+  if (options.backlog > 200 && options.backlog != SOMAXCONN) {
     native_backlog = SOMAXCONN_HINT((std::min)(options.backlog, 65535));
+  }
   auto listening = ::listen(*socket, native_backlog);
-  if (listening != 0)
+  if (listening != 0) {
     return std::unexpected(last_error());
+  }
 
   sockaddr_storage local{};
   int size = sizeof(local);
-  if (getsockname(*socket, reinterpret_cast<sockaddr *>(&local), &size) != 0)
+  if (getsockname(*socket, reinterpret_cast<sockaddr *>(&local), &size) != 0) {
     return std::unexpected(last_error());
+  }
   auto bound_endpoint = detail::socket_endpoint(reinterpret_cast<sockaddr *>(&local), size);
-  if (!bound_endpoint)
+  if (!bound_endpoint) {
     return std::unexpected(bound_endpoint.error());
+  }
   listener.local_ = *bound_endpoint;
 
   return listener;
@@ -240,11 +258,13 @@ Result<TcpListener> tcp::listen(Context &context, Endpoint endpoint, ListenOptio
 Task<TcpStream> tcp::connect(Context &context, const char *host, u16 port)
 {
   detail::IoAccess::check_execution(context);
-  if (!host)
+  if (!host) {
     co_await fail(invalid());
+  }
   auto numeric = Endpoint::parse(host, port);
-  if (numeric)
+  if (numeric) {
     co_return co_await tcp::connect(context, *numeric);
+  }
   auto endpoints = co_await resolve(context, std::string(host), port);
   co_return co_await tcp::connect(context, std::move(endpoints));
 }
@@ -252,8 +272,9 @@ Task<TcpStream> tcp::connect(Context &context, const char *host, u16 port)
 Task<TcpStream> tcp::connect(Context &context, std::string host, u16 port)
 {
   detail::IoAccess::check_execution(context);
-  if (host.find('\0') != std::string::npos)
+  if (host.find('\0') != std::string::npos) {
     co_await fail(invalid());
+  }
   co_return co_await tcp::connect(context, host.c_str(), port);
 }
 
@@ -281,19 +302,23 @@ Task<TcpStream> tcp::connect(std::vector<Endpoint> endpoints)
 Task<TcpStream> tcp::connect(Context &context, std::vector<Endpoint> endpoints)
 {
   detail::IoAccess::check_execution(context);
-  if (endpoints.empty())
+  if (endpoints.empty()) {
     co_await fail(invalid());
+  }
   Error error;
   for (auto endpoint : endpoints) {
     co_await cancellation_point();
-    if (context.stop_requested())
+    if (context.stop_requested()) {
       co_await fail(std::errc::operation_canceled);
+    }
     auto connected = co_await as_result(tcp::connect(context, endpoint));
-    if (connected)
+    if (connected) {
       co_return std::move(*connected);
+    }
     error = connected.error();
-    if (error == std::errc::operation_canceled)
+    if (error == std::errc::operation_canceled) {
       co_await fail(error);
+    }
   }
   co_await fail(error);
 }
@@ -302,36 +327,42 @@ Task<TcpStream> tcp::connect(Context &context, Endpoint endpoint)
 {
   detail::IoAccess::check_execution(context);
   co_await cancellation_point();
-  if (context.stop_requested())
+  if (context.stop_requested()) {
     co_await fail(std::errc::operation_canceled);
+  }
   auto native = detail::socket_address(endpoint);
 
   bool skip_success = false;
   auto socket = make_socket(context, skip_success, native.data()->sa_family);
-  if (!socket)
+  if (!socket) {
     co_return std::unexpected(socket.error());
+  }
 
   TcpStream stream(context, *socket, skip_success);
   auto local = detail::socket_address({endpoint.address.is_v4() ? IpAddress::any_v4() : IpAddress::any_v6(), 0});
   auto bound = bind(*socket, local.data(), local.size);
-  if (bound != 0)
+  if (bound != 0) {
     co_return std::unexpected(last_error());
+  }
 
   auto function = extension<LPFN_CONNECTEX>(*socket, WSAID_CONNECTEX);
-  if (!function)
+  if (!function) {
     co_return std::unexpected(function.error());
+  }
 
   TcpIoAwaiter operation(TcpIoAwaiter::connect, context, *socket, skip_success);
   operation.endpoint = &native;
   operation.connect_fn = *function;
 
   auto connected = co_await operation;
-  if (!connected)
+  if (!connected) {
     co_return std::unexpected(connected.error());
+  }
 
   auto updated = setsockopt(*socket, SOL_SOCKET, SO_UPDATE_CONNECT_CONTEXT, nullptr, 0);
-  if (updated != 0)
+  if (updated != 0) {
     co_return std::unexpected(last_error());
+  }
 
   co_return std::move(stream);
 }
@@ -351,13 +382,15 @@ TcpStream::~TcpStream()
 Result<void> TcpStream::close()
 {
   detail::IoAccess::check_thread(*ctx_);
-  if (reading_ || writing_)
+  if (reading_ || writing_) {
     return std::unexpected(busy());
+  }
 
   if (socket_ != INVALID_SOCKET) {
     auto closed = close_socket(*ctx_, socket_);
-    if (!closed)
+    if (!closed) {
       return closed;
+    }
 
     socket_ = INVALID_SOCKET;
   }
@@ -370,8 +403,9 @@ Result<void> TcpStream::no_delay(bool enabled)
   detail::IoAccess::check_thread(*ctx_);
   BOOL value = enabled;
   auto configured = setsockopt(socket_, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<char *>(&value), sizeof(value));
-  if (configured != 0)
+  if (configured != 0) {
     return std::unexpected(last_error());
+  }
 
   return {};
 }
@@ -379,28 +413,34 @@ Result<void> TcpStream::no_delay(bool enabled)
 Result<void> TcpStream::keep_alive(TcpKeepAliveOptions options)
 {
   detail::IoAccess::check_thread(*ctx_);
-  if (!detail::valid_keep_alive(options))
+  if (!detail::valid_keep_alive(options)) {
     return std::unexpected(invalid());
+  }
 
-  if (auto result = socket_option(socket_, SOL_SOCKET, SO_KEEPALIVE, options.enabled); !result)
+  if (auto result = socket_option(socket_, SOL_SOCKET, SO_KEEPALIVE, options.enabled); !result) {
     return result;
-  if (!options.enabled)
+  }
+  if (!options.enabled) {
     return {};
+  }
 
   if (options.idle.count() != 0) {
     auto result = socket_option(socket_, IPPROTO_TCP, TCP_KEEPIDLE, static_cast<DWORD>(options.idle.count()));
-    if (!result)
+    if (!result) {
       return result;
+    }
   }
   if (options.interval.count() != 0) {
     auto result = socket_option(socket_, IPPROTO_TCP, TCP_KEEPINTVL, static_cast<DWORD>(options.interval.count()));
-    if (!result)
+    if (!result) {
       return result;
+    }
   }
   if (options.probes != 0) {
     auto result = socket_option(socket_, IPPROTO_TCP, TCP_KEEPCNT, static_cast<DWORD>(options.probes));
-    if (!result)
+    if (!result) {
       return result;
+    }
   }
   return {};
 }
@@ -409,17 +449,21 @@ Result<TcpKeepAliveOptions> TcpStream::keep_alive_options() const
 {
   detail::IoAccess::check_thread(*ctx_);
   auto enabled = socket_option(socket_, SOL_SOCKET, SO_KEEPALIVE);
-  if (!enabled)
+  if (!enabled) {
     return std::unexpected(enabled.error());
+  }
   auto idle = socket_option(socket_, IPPROTO_TCP, TCP_KEEPIDLE);
-  if (!idle)
+  if (!idle) {
     return std::unexpected(idle.error());
+  }
   auto interval = socket_option(socket_, IPPROTO_TCP, TCP_KEEPINTVL);
-  if (!interval)
+  if (!interval) {
     return std::unexpected(interval.error());
+  }
   auto probes = socket_option(socket_, IPPROTO_TCP, TCP_KEEPCNT);
-  if (!probes)
+  if (!probes) {
     return std::unexpected(probes.error());
+  }
 
   return TcpKeepAliveOptions{
     .enabled = *enabled != 0,
@@ -431,8 +475,9 @@ Result<TcpKeepAliveOptions> TcpStream::keep_alive_options() const
 Result<void> TcpStream::user_timeout(std::chrono::milliseconds timeout)
 {
   detail::IoAccess::check_thread(*ctx_);
-  if (!detail::valid_socket_timeout(timeout))
+  if (!detail::valid_socket_timeout(timeout)) {
     return std::unexpected(invalid());
+  }
   return std::unexpected(std::make_error_code(std::errc::operation_not_supported));
 }
 
@@ -445,11 +490,13 @@ Result<std::chrono::milliseconds> TcpStream::user_timeout() const
 Result<void> TcpStream::shutdown_send()
 {
   detail::IoAccess::check_thread(*ctx_);
-  if (writing_)
+  if (writing_) {
     return std::unexpected(busy());
+  }
 
-  if (shutdown(socket_, SD_SEND) != 0)
+  if (shutdown(socket_, SD_SEND) != 0) {
     return std::unexpected(last_error());
+  }
 
   return {};
 }
@@ -459,8 +506,9 @@ Result<Endpoint> TcpStream::local_endpoint() const
   detail::IoAccess::check_thread(*ctx_);
   sockaddr_storage address{};
   int size = sizeof(address);
-  if (getsockname(socket_, reinterpret_cast<sockaddr *>(&address), &size) != 0)
+  if (getsockname(socket_, reinterpret_cast<sockaddr *>(&address), &size) != 0) {
     return std::unexpected(last_error());
+  }
   return detail::socket_endpoint(reinterpret_cast<sockaddr *>(&address), size);
 }
 
@@ -469,21 +517,24 @@ Result<Endpoint> TcpStream::peer_endpoint() const
   detail::IoAccess::check_thread(*ctx_);
   sockaddr_storage address{};
   int size = sizeof(address);
-  if (getpeername(socket_, reinterpret_cast<sockaddr *>(&address), &size) != 0)
+  if (getpeername(socket_, reinterpret_cast<sockaddr *>(&address), &size) != 0) {
     return std::unexpected(last_error());
+  }
   return detail::socket_endpoint(reinterpret_cast<sockaddr *>(&address), size);
 }
 
 Result<void> TcpStream::cancel()
 {
   detail::IoAccess::check_thread(*ctx_);
-  if (socket_ == INVALID_SOCKET)
+  if (socket_ == INVALID_SOCKET) {
     return std::unexpected(win_error(WSAENOTSOCK));
+  }
 
   if (!CancelIoEx(reinterpret_cast<HANDLE>(socket_), nullptr)) {
     auto error = GetLastError();
-    if (error != ERROR_NOT_FOUND)
+    if (error != ERROR_NOT_FOUND) {
       return std::unexpected(win_error(static_cast<int>(error)));
+    }
   }
   return {};
 }
@@ -496,8 +547,9 @@ detail::TcpReadOperation::TcpReadOperation(TcpStream &stream, std::span<std::byt
 detail::TcpReadOperation::~TcpReadOperation()
 {
   detail::require(!initialized_ || resumed_);
-  if (initialized_)
+  if (initialized_) {
     std::launder(reinterpret_cast<TcpReadState *>(storage_.data()))->~TcpReadState();
+  }
 }
 
 bool detail::TcpReadOperation::start(std::coroutine_handle<> continuation, const CancelToken &token) noexcept
@@ -520,8 +572,9 @@ bool detail::TcpReadOperation::start(std::coroutine_handle<> continuation, const
     result_ = std::unexpected(win_error(WSAENOTSOCK));
     return false;
   }
-  if (buffer_.empty())
+  if (buffer_.empty()) {
     return false;
+  }
 
   auto *state = new (storage_.data())
     TcpReadState(stream_.reading_, *stream_.ctx_, stream_.socket_, stream_.skip_success_);
@@ -534,8 +587,9 @@ bool detail::TcpReadOperation::start(std::coroutine_handle<> continuation, const
 Result<std::size_t> detail::TcpReadOperation::await_resume() noexcept
 {
   detail::require(started_ && !resumed_);
-  if (initialized_)
+  if (initialized_) {
     result_ = std::launder(reinterpret_cast<TcpReadState *>(storage_.data()))->operation.await_resume();
+  }
   resumed_ = true;
   return result_;
 }
@@ -544,19 +598,22 @@ Task<std::size_t> TcpStream::read(std::span<std::byte> buffer)
 {
   detail::TcpReadOperation operation(*this, buffer, detail::TcpReadOperation::Cancellation::borrow);
   auto result = co_await operation;
-  if (!result)
+  if (!result) {
     co_await fail(result.error());
+  }
   co_return *result;
 }
 
 Task<void> TcpStream::read_exactly(std::span<std::byte> buffer)
 {
   detail::IoAccess::check_execution(*ctx_);
-  if (reading_)
+  if (reading_) {
     co_await fail(busy());
+  }
 
-  if (socket_ == INVALID_SOCKET)
+  if (socket_ == INVALID_SOCKET) {
     co_await fail(win_error(WSAENOTSOCK));
+  }
 
   TcpOperationFlag guard(reading_);
   while (!buffer.empty()) {
@@ -565,10 +622,12 @@ Task<void> TcpStream::read_exactly(std::span<std::byte> buffer)
     operation.buffer.len = static_cast<ULONG>((std::min)(buffer.size(), std::size_t{65536}));
 
     auto n = co_await operation;
-    if (!n)
+    if (!n) {
       co_await fail(n.error());
-    if (*n == 0)
+    }
+    if (*n == 0) {
       co_await fail(std::errc::connection_reset);
+    }
 
     buffer = buffer.subspan(*n);
   }
@@ -578,11 +637,13 @@ Task<void> TcpStream::read_exactly(std::span<std::byte> buffer)
 Task<void> TcpStream::write_all(std::span<const std::byte> buffer)
 {
   detail::IoAccess::check_execution(*ctx_);
-  if (writing_)
+  if (writing_) {
     co_await fail(busy());
+  }
 
-  if (socket_ == INVALID_SOCKET)
+  if (socket_ == INVALID_SOCKET) {
     co_await fail(win_error(WSAENOTSOCK));
+  }
 
   TcpOperationFlag guard(writing_);
   while (!buffer.empty()) {
@@ -591,10 +652,12 @@ Task<void> TcpStream::write_all(std::span<const std::byte> buffer)
     operation.buffer.len = static_cast<ULONG>((std::min)(buffer.size(), std::size_t{65536}));
 
     auto n = co_await operation;
-    if (!n)
+    if (!n) {
       co_await fail(n.error());
-    if (*n == 0)
+    }
+    if (*n == 0) {
       co_await fail(std::errc::broken_pipe);
+    }
 
     buffer = buffer.subspan(*n);
   }
@@ -617,13 +680,15 @@ TcpListener::~TcpListener()
 Result<void> TcpListener::close()
 {
   detail::IoAccess::check_thread(*ctx_);
-  if (accepting_)
+  if (accepting_) {
     return std::unexpected(busy());
+  }
 
   if (socket_ != INVALID_SOCKET) {
     auto closed = close_socket(*ctx_, socket_);
-    if (!closed)
+    if (!closed) {
       return closed;
+    }
     socket_ = INVALID_SOCKET;
   }
   return {};
@@ -632,12 +697,14 @@ Result<void> TcpListener::close()
 Result<void> TcpListener::cancel()
 {
   detail::IoAccess::check_thread(*ctx_);
-  if (socket_ == INVALID_SOCKET)
+  if (socket_ == INVALID_SOCKET) {
     return std::unexpected(win_error(WSAENOTSOCK));
+  }
   if (!CancelIoEx(reinterpret_cast<HANDLE>(socket_), nullptr)) {
     auto error = GetLastError();
-    if (error != ERROR_NOT_FOUND)
+    if (error != ERROR_NOT_FOUND) {
       return std::unexpected(win_error(static_cast<int>(error)));
+    }
   }
   return {};
 }
@@ -645,18 +712,21 @@ Result<void> TcpListener::cancel()
 Task<TcpStream> TcpListener::accept(AcceptOptions options)
 {
   detail::IoAccess::check_execution(*ctx_);
-  if (accepting_)
+  if (accepting_) {
     co_return std::unexpected(busy());
+  }
 
   TcpOperationFlag guard(accepting_);
   auto function = extension<LPFN_ACCEPTEX>(socket_, WSAID_ACCEPTEX);
-  if (!function)
+  if (!function) {
     co_return std::unexpected(function.error());
+  }
 
   bool skip_success = false;
   auto socket = make_socket(*ctx_, skip_success, local_.address.is_v4() ? AF_INET : AF_INET6);
-  if (!socket)
+  if (!socket) {
     co_return std::unexpected(socket.error());
+  }
 
   TcpStream stream(*ctx_, *socket, skip_success);
   TcpIoAwaiter operation(TcpIoAwaiter::accept, *ctx_, socket_, skip_success_);
@@ -665,8 +735,9 @@ Task<TcpStream> TcpListener::accept(AcceptOptions options)
   operation.address_bytes = local_.address.is_v4() ? sizeof(sockaddr_in) + 16 : sizeof(sockaddr_in6) + 16;
 
   auto accepted = co_await operation;
-  if (!accepted)
+  if (!accepted) {
     co_return std::unexpected(accepted.error());
+  }
 
   auto updated = setsockopt(
     *socket,
@@ -674,13 +745,15 @@ Task<TcpStream> TcpListener::accept(AcceptOptions options)
     SO_UPDATE_ACCEPT_CONTEXT,
     reinterpret_cast<const char *>(&socket_),
     sizeof(socket_));
-  if (updated != 0)
+  if (updated != 0) {
     co_return std::unexpected(last_error());
+  }
 
   if (options.no_delay) {
     auto configured = stream.no_delay();
-    if (!configured)
+    if (!configured) {
       co_return std::unexpected(configured.error());
+    }
   }
 
   co_return std::move(stream);

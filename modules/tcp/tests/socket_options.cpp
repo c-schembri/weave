@@ -13,27 +13,32 @@ TEST_CASE("TCP keepalive tuning preserves unspecified values and rejects invalid
     CAPTURE(host);
     auto ctx = weave::Context::create();
     REQUIRE(ctx);
-    if (!ctx)
+    if (!ctx) {
       return;
+    }
     auto listener = weave::tcp::listen(*ctx, host, 0);
     REQUIRE(listener);
-    if (!listener)
+    if (!listener) {
       return;
+    }
     auto client = ctx->run(weave::tcp::connect(*ctx, host, listener->local_port()));
     REQUIRE(client);
-    if (!client)
+    if (!client) {
       return;
+    }
     auto peer = ctx->run(listener->accept());
     REQUIRE(peer);
-    if (!peer)
+    if (!peer) {
       return;
+    }
 
     const auto submitted = ctx->metrics().submitted;
     REQUIRE(client->keep_alive({.idle = 60s, .interval = 5s, .probes = 3}));
     auto state = client->keep_alive_options();
     REQUIRE(state);
-    if (!state)
+    if (!state) {
       return;
+    }
     CHECK(state->enabled);
     CHECK(state->idle == 60s);
     CHECK(state->interval == 5s);
@@ -42,8 +47,9 @@ TEST_CASE("TCP keepalive tuning preserves unspecified values and rejects invalid
     REQUIRE(client->keep_alive({.enabled = false, .idle = 90s, .interval = 7s, .probes = 4}));
     state = client->keep_alive_options();
     REQUIRE(state);
-    if (!state)
+    if (!state) {
       return;
+    }
     CHECK_FALSE(state->enabled);
     CHECK(state->idle == 60s);
     CHECK(state->interval == 5s);
@@ -62,8 +68,9 @@ TEST_CASE("TCP keepalive tuning preserves unspecified values and rejects invalid
     }
     state = client->keep_alive_options();
     REQUIRE(state);
-    if (!state)
+    if (!state) {
       return;
+    }
     CHECK_FALSE(state->enabled);
     CHECK(state->idle == 60s);
     CHECK(state->interval == 5s);
@@ -72,8 +79,9 @@ TEST_CASE("TCP keepalive tuning preserves unspecified values and rejects invalid
     REQUIRE(client->keep_alive());
     state = client->keep_alive_options();
     REQUIRE(state);
-    if (!state)
+    if (!state) {
       return;
+    }
     CHECK(state->enabled);
     CHECK(state->idle == 60s);
     CHECK(state->interval == 5s);
@@ -84,8 +92,9 @@ TEST_CASE("TCP keepalive tuning preserves unspecified values and rejects invalid
     REQUIRE_FALSE(native_error);
     state = client->keep_alive_options();
     REQUIRE(state);
-    if (!state)
+    if (!state) {
       return;
+    }
     CHECK(state->enabled);
     CHECK(state->idle == 90s);
     CHECK(state->interval == 5s);
@@ -108,16 +117,19 @@ TEST_CASE("TCP user-timeout uses milliseconds and reports unsupported Windows se
 {
   auto ctx = weave::Context::create();
   REQUIRE(ctx);
-  if (!ctx)
+  if (!ctx) {
     return;
+  }
   auto listener = weave::tcp::listen(*ctx, "127.0.0.1", 0);
   REQUIRE(listener);
-  if (!listener)
+  if (!listener) {
     return;
+  }
   auto client = ctx->run(weave::tcp::connect(*ctx, "127.0.0.1", listener->local_port()));
   REQUIRE(client);
-  if (!client)
+  if (!client) {
     return;
+  }
   auto peer = ctx->run(listener->accept());
   REQUIRE(peer);
 

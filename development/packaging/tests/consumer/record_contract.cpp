@@ -44,12 +44,14 @@ void check_record(const weave::pg::ResultSet &result, const weave::pg::Row &row)
 #else
   auto decoder = result.decoder<Record>();
 #if WEAVE_RECORD_CONTRACT_CASE == 8
-  if (decoder)
+  if (decoder) {
     auto record = decoder->decode(weave::pg::Row{});
+  }
 #elif WEAVE_RECORD_CONTRACT_CASE == 0
   auto record = row.as<Record>();
-  if (decoder)
+  if (decoder) {
     auto cached = decoder->decode(row);
+  }
 #endif
 #endif
 }

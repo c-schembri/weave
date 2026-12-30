@@ -41,8 +41,9 @@ static weave::Task<char> pipeline_request(weave::TcpStream &socket)
   wire::Reader reader{header};
   auto kind = static_cast<char>(reader.integer(1));
   auto size = reader.integer();
-  if (size < 4 || size > 128 * 1024)
+  if (size < 4 || size > 128 * 1024) {
     co_await weave::fail(std::errc::bad_message);
+  }
 
   wire::Bytes body(size - 4);
   co_await socket.read_exactly(body);
@@ -93,13 +94,13 @@ static weave::Task<void> pipeline_backend(weave::TcpListener &listener, Pipeline
     auto kind = co_await pipeline_request(socket);
     if (mode == PipelinePeer::duplex) {
       wire::Writer output;
-      if (kind == 'P')
+      if (kind == 'P') {
         output.message('1');
-      else if (kind == 'B')
+      } else if (kind == 'B') {
         output.message('2');
-      else if (kind == 'D')
+      } else if (kind == 'D') {
         output.message('T', pipeline_columns());
-      else if (kind == 'E') {
+      } else if (kind == 'E') {
         wire::Writer row;
         row.integer(1, 2);
         row.integer(65536);
@@ -114,8 +115,9 @@ static weave::Task<void> pipeline_backend(weave::TcpListener &listener, Pipeline
       co_await socket.write_all(output.bytes);
     }
 
-    if (kind == 'H')
+    if (kind == 'H') {
       break;
+    }
   }
 
   if (mode != PipelinePeer::duplex) {
@@ -198,8 +200,9 @@ static weave::Task<void> pipeline_client(weave::u16 port, PipelinePeer mode)
 
   if (mode == PipelinePeer::duplex) {
     const std::string payload(65536, 'x');
-    for (int index = 0; index < 64; ++index)
+    for (int index = 0; index < 64; ++index) {
       REQUIRE(pipeline->execute({"SELECT $1::text", {{payload}}}));
+    }
     REQUIRE(pipeline->sync());
     co_await weave::timeout(2s, pipeline->flush());
     for (weave::u64 id = 1; id <= 64; ++id) {
@@ -224,8 +227,9 @@ static weave::Task<void> pipeline_client(weave::u16 port, PipelinePeer mode)
   auto result = co_await weave::as_result(pipeline->flush());
   REQUIRE_FALSE(result);
   auto expected = mode == PipelinePeer::copy ? pg::Error::unexpected_copy : pg::Error::protocol;
-  if (mode == PipelinePeer::oversized)
+  if (mode == PipelinePeer::oversized) {
     expected = pg::Error::resource_limit;
+  }
   CHECK(result.error() == expected);
   CHECK_FALSE(connection.open());
 }
@@ -263,8 +267,9 @@ static wire::Writer split_result(bool synchronized)
   wire::Writer tag;
   tag.string("SELECT 0");
   result.message('C', tag);
-  if (synchronized)
+  if (synchronized) {
     result.raw(pipeline_ready().bytes);
+  }
   return result;
 }
 
@@ -396,8 +401,9 @@ static weave::Task<void> split_large_client(weave::u16 port)
   auto pipe = connection.pipeline();
   REQUIRE(pipe);
   const std::string sql(65536, 'x');
-  for (unsigned index = 0; index < 64; ++index)
+  for (unsigned index = 0; index < 64; ++index) {
     REQUIRE(pipe->execute({sql}, {.chunk_rows = 1}));
+  }
   REQUIRE(pipe->sync());
 
   co_await weave::scope([&](weave::TaskScope &tasks) -> weave::Task<void> {
@@ -563,8 +569,9 @@ static weave::Task<void> early_pipeline_client(weave::u16 port, PipelinePump pum
     auto operation = pump == PipelinePump::split ? weave::when_all(pipeline->send(), pipeline->receive())
                                                  : pipeline->flush();
     auto result = co_await weave::as_result(std::move(operation));
-    if (!result)
+    if (!result) {
       failure = result.error();
+    }
 
     auto original = co_await weave::as_result(pipeline->next());
     REQUIRE_FALSE(original);
@@ -572,8 +579,9 @@ static weave::Task<void> early_pipeline_client(weave::u16 port, PipelinePump pum
   } else {
     std::vector<pg::Command> commands{{"SELECT $1::text", {{payload}}}};
     auto result = co_await weave::as_result(connection.batch(std::move(commands)));
-    if (!result)
+    if (!result) {
       failure = result.error();
+    }
   }
 
   weave::u8 completed = 1;

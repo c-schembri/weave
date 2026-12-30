@@ -23,8 +23,9 @@ static bool transfer(weave::detail::TlsEngine &from, weave::detail::TlsEngine &t
   for (;;) {
     auto count = from.output(buffer);
     check(count.has_value());
-    if (!*count)
+    if (!*count) {
       return true;
+    }
     check(to.input(std::span{buffer}.first(*count)).has_value());
   }
 }
@@ -36,20 +37,23 @@ static bool handshake(weave::detail::TlsEngine &client, weave::detail::TlsEngine
   for (int i = 0; i < 100; ++i) {
     if (!connected) {
       auto step = client.handshake();
-      if (step.action == weave::detail::TlsAction::failed)
+      if (step.action == weave::detail::TlsAction::failed) {
         return false;
+      }
       connected = step.action == weave::detail::TlsAction::ready;
     }
     transfer(client, server);
     if (!accepted) {
       auto step = server.handshake();
-      if (step.action == weave::detail::TlsAction::failed)
+      if (step.action == weave::detail::TlsAction::failed) {
         return false;
+      }
       accepted = step.action == weave::detail::TlsAction::ready;
     }
     transfer(server, client);
-    if (connected && accepted)
+    if (connected && accepted) {
       return true;
+    }
   }
   return false;
 }

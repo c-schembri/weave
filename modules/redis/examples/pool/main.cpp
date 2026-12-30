@@ -11,8 +11,9 @@ static weave::Task<void> borrower(weave::redis::Pool &pool, std::string key, std
   auto db = co_await pool.acquire();
   co_await db->set(key, std::move(value));
   auto recipient = co_await db->get(std::move(key));
-  if (recipient)
+  if (recipient) {
     WEAVE_LOG_INFO("Recipient: %s", recipient->c_str());
+  }
 }
 
 static weave::Task<void> example(weave::redis::Options options)
@@ -36,12 +37,15 @@ int main(int argc, char **argv)
   }
   weave::redis::Options options{.port = *port, .plaintext = plaintext};
   options.password = std::getenv("REDIS_PASSWORD");
-  if (const auto *user = std::getenv("REDIS_USER"))
+  if (const auto *user = std::getenv("REDIS_USER")) {
     options.user = user;
+  }
   auto ctx = weave::Context::create();
-  if (!ctx)
+  if (!ctx) {
     return weave::report_error(ctx.error());
+  }
   auto completed = ctx->run(weave::timeout(std::chrono::seconds{10}, example(std::move(options))));
-  if (!completed)
+  if (!completed) {
     return weave::report_error(completed.error());
+  }
 }

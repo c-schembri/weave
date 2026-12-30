@@ -103,8 +103,9 @@ template <class T>
 static void rejects(const weave::Result<T> &result, pg::DecodeError error)
 {
   CHECK_FALSE(result);
-  if (!result)
+  if (!result) {
     CHECK(result.error() == pg::make_error_code(error));
+  }
 }
 
 TEST_CASE("PostgreSQL structs decode by name without registration")
@@ -112,8 +113,9 @@ TEST_CASE("PostgreSQL structs decode by name without registration")
   auto result = sample();
   auto shipment = result.rows.front().as<record_test::Shipment>();
   REQUIRE(shipment);
-  if (!shipment)
+  if (!shipment) {
     return;
+  }
 
   CHECK(shipment->id == 42);
   CHECK(shipment->weight == 1.25);
@@ -123,8 +125,9 @@ TEST_CASE("PostgreSQL structs decode by name without registration")
 
   auto borrowed = result.rows.front().as<record_test::Borrowed>();
   REQUIRE(borrowed);
-  if (!borrowed)
+  if (!borrowed) {
     return;
+  }
   CHECK(borrowed->recipient.data() == result.rows.front().values()[0].data->data());
   CHECK_FALSE(borrowed->notes);
 
@@ -139,8 +142,9 @@ TEST_CASE("PostgreSQL cached struct decoders retain and validate their schema")
   auto result = sample();
   auto decoder = result.decoder<record_test::Shipment>();
   REQUIRE(decoder);
-  if (!decoder)
+  if (!decoder) {
     return;
+  }
 
   auto shipment = decoder->decode(result.rows.front());
   CHECK((shipment && shipment->id == 42 && shipment->recipient == "Ada"));
@@ -206,8 +210,9 @@ TEST_CASE("PostgreSQL explicit struct mappings support aliases and non-aggregate
   CHECK((alias && alias->unselected == 17));
   auto decoder = result.decoder<record_test::Alias>();
   REQUIRE(decoder);
-  if (!decoder)
+  if (!decoder) {
     return;
+  }
   auto decoded = decoder->decode(result.rows.front());
   CHECK((decoded && decoded->key == 42 && decoded->name == "Ada"));
 
@@ -215,8 +220,9 @@ TEST_CASE("PostgreSQL explicit struct mappings support aliases and non-aggregate
   CHECK((inherited && inherited->id == 42 && inherited->recipient == "Ada"));
   auto base_decoder = result.decoder<record_test::Inherited>();
   REQUIRE(base_decoder);
-  if (!base_decoder)
+  if (!base_decoder) {
     return;
+  }
   CHECK(base_decoder->decode(result.rows.front()));
 }
 
@@ -230,8 +236,9 @@ TEST_CASE("PostgreSQL inherits portable mappings while preserving vendor overrid
 
   auto decoder = result.decoder<record_test::SharedMapping>();
   REQUIRE(decoder);
-  if (!decoder)
+  if (!decoder) {
     return;
+  }
   auto decoded = decoder->decode(result.rows.front());
   CHECK((decoded && decoded->key == 42));
 }

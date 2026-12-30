@@ -46,8 +46,9 @@ static void metadata(const pg::ConnectionInfo &info, const pg::Options &options,
     check(info.peer_user.has_value() && info.local_address->ends_with(".s.PGSQL." + std::to_string(options.port)));
   } else {
     check(info.endpoint->port == options.port && !info.peer_user);
-    if (options.hosts.front().address)
+    if (options.hosts.front().address) {
       check(info.endpoint->address == *options.hosts.front().address);
+    }
   }
   check(info.tls.has_value() == !options.plaintext);
   if (info.tls) {
@@ -179,8 +180,9 @@ static weave::Task<void> pipeline_status(pg::Connection &connection)
     check(connection.pipeline_status() == pg::PipelineStatus::on);
     check(connection.transaction() == pg::Transaction::failed && !pipeline->aborted());
     unsigned results = 0;
-    while (co_await pipeline->next())
+    while (co_await pipeline->next()) {
       ++results;
+    }
     check(results == 3 && pipeline->finish());
   }
   check(connection.pipeline_status() == pg::PipelineStatus::off);
@@ -228,8 +230,9 @@ static void pipeline_status(pg::BlockingConnection &connection)
     for (;;) {
       auto next = pipeline->next();
       check(next.has_value());
-      if (!*next)
+      if (!*next) {
         break;
+      }
       ++results;
     }
     check(results == 3 && pipeline->finish());
@@ -285,8 +288,9 @@ static weave::Task<void> session(pg::Options options, bool local = false)
             [&](const pg::TraceMessage &message) noexcept {
               const bool request = message.direction == pg::TraceDirection::frontend && message.kind != 'X';
               const bool ready = message.direction == pg::TraceDirection::backend && message.kind == 'Z';
-              if (request || ready)
+              if (request || ready) {
                 check(connection.transaction() == pg::Transaction::in_progress);
+              }
             }})
       .has_value());
 
@@ -443,17 +447,21 @@ int main()
   std::printf("Configuration profiles: plaintext, opaque-mtls, file-mtls, encrypted-key-mtls\n");
   for (const auto &profile : profiles) {
     auto result = ctx->run(weave::timeout(30s, session(profile)));
-    if (!result)
+    if (!result) {
       return weave::report_error(result.error());
+    }
     result = ctx->run(weave::timeout(30s, reset(profile)));
-    if (!result)
+    if (!result) {
       return weave::report_error(result.error());
+    }
     result = ctx->run(weave::timeout(30s, failure_reset(profile)));
-    if (!result)
+    if (!result) {
       return weave::report_error(result.error());
+    }
     result = ctx->run(weave::timeout(30s, failure_transport(profile)));
-    if (!result)
+    if (!result) {
       return weave::report_error(result.error());
+    }
     auto blocking = pg::BlockingConnection::connect(profile);
     check(static_cast<bool>(blocking));
     auto info = blocking->info();
@@ -476,8 +484,9 @@ int main()
     socket.host = local;
     socket.hosts.clear();
     auto result = ctx->run(weave::timeout(30s, session(socket, true)));
-    if (!result)
+    if (!result) {
       return weave::report_error(result.error());
+    }
   }
 #if defined(WEAVE_POSTGRES_TEST_RUNTIME)
   const std::array schedulers{weave::Scheduler::worker_affine, weave::Scheduler::work_stealing};
@@ -495,8 +504,9 @@ int main()
     }
     for (auto &job : jobs) {
       auto result = std::move(job).get();
-      if (!result)
+      if (!result) {
         return weave::report_error(result.error());
+      }
     }
   }
 #endif

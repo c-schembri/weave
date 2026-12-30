@@ -63,8 +63,9 @@ To map names that differ, use `weave::db::RowTraits`.
 auto stream = co_await db.stream("SELECT id FROM shipments");
 while (auto row = co_await stream.next()) {
   auto id = (*row)["id"].as<weave::i64>();
-  if (!id)
+  if (!id) {
     co_await weave::fail(id.error());
+  }
 }
 co_await stream.finish();
 ```
@@ -92,12 +93,14 @@ auto result = co_await db->execute("SELECT 42 AS id");
 
 ```cpp
 auto db = weave::mysql::BlockingConnection::connect(options);
-if (!db)
+if (!db) {
   return weave::report_error(db.error());
+}
 
 auto result = db->execute("SELECT 42 AS id");
-if (!result)
+if (!result) {
   return weave::report_error(result.error());
+}
 ```
 
 It has the same methods and blocks your thread. Use it from one thread, and never inside a Task.

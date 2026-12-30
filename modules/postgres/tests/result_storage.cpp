@@ -140,8 +140,9 @@ static void same_rows(const pg::ResultSet &left, const pg::ResultSet &right)
     const auto &a = left.rows[index];
     const auto &b = right.rows[index];
     check(a.size() == b.size());
-    for (std::size_t field = 0; field != a.size(); ++field)
+    for (std::size_t field = 0; field != a.size(); ++field) {
       check(a.values()[field].data == b.values()[field].data && a[field].format == b[field].format);
+    }
   }
 }
 
@@ -273,8 +274,9 @@ static void concurrent()
         }
       });
     }
-    for (auto &worker : workers)
+    for (auto &worker : workers) {
       worker.join();
+    }
     check(result.memory_size() == footprint && heap.live() == footprint);
   }
   check(heap.live() == 0);

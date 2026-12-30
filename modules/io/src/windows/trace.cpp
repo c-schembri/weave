@@ -47,8 +47,9 @@ struct TraceWriter {
       L"WEAVE_TRACE_DIRECTORY",
       directory.data(),
       static_cast<DWORD>(directory.size()));
-    if (!length || length >= directory.size())
+    if (!length || length >= directory.size()) {
       return;
+    }
 
     std::array<wchar_t, 4200> path{};
     swprintf_s(
@@ -67,10 +68,12 @@ struct TraceWriter {
       FILE_ATTRIBUTE_NORMAL,
       nullptr);
     constexpr DWORD size = sizeof(TraceHeader) + trace_capacity * sizeof(TraceEntry);
-    if (file != INVALID_HANDLE_VALUE)
+    if (file != INVALID_HANDLE_VALUE) {
       mapping = CreateFileMappingW(file, nullptr, PAGE_READWRITE, 0, size, nullptr);
-    if (mapping)
+    }
+    if (mapping) {
       header = static_cast<TraceHeader *>(MapViewOfFile(mapping, FILE_MAP_WRITE, 0, 0, size));
+    }
     if (!header) {
       std::fprintf(stderr, "Weave trace setup failed: %lu\n", GetLastError());
       return;
@@ -86,18 +89,22 @@ struct TraceWriter {
 
   ~TraceWriter()
   {
-    if (header)
+    if (header) {
       UnmapViewOfFile(header);
-    if (mapping)
+    }
+    if (mapping) {
       CloseHandle(mapping);
-    if (file != INVALID_HANDLE_VALUE)
+    }
+    if (file != INVALID_HANDLE_VALUE) {
       CloseHandle(file);
+    }
   }
 
   void write(detail::TraceEvent event, const void *object, u64 value) noexcept
   {
-    if (!header)
+    if (!header) {
       return;
+    }
     LARGE_INTEGER ticks;
     QueryPerformanceCounter(&ticks);
     auto *entries = reinterpret_cast<TraceEntry *>(header + 1);

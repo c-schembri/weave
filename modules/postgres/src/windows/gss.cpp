@@ -19,8 +19,9 @@ Result<std::wstring> wide(std::string_view text)
 {
   auto
     size = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text.data(), static_cast<int>(text.size()), nullptr, 0);
-  if (!size)
+  if (!size) {
     return std::unexpected(std::make_error_code(std::errc::invalid_argument));
+  }
   std::wstring output(static_cast<std::size_t>(size), L'\0');
   if (!MultiByteToWideChar(
         CP_UTF8,
@@ -28,8 +29,9 @@ Result<std::wstring> wide(std::string_view text)
         text.data(),
         static_cast<int>(text.size()),
         output.data(),
-        size))
+        size)) {
     return std::unexpected(std::make_error_code(std::errc::invalid_argument));
+  }
   return output;
 }
 
@@ -81,16 +83,19 @@ struct Gss::State {
 
   ~State()
   {
-    if (initialized)
+    if (initialized) {
       DeleteSecurityContext(&context);
-    if (acquired)
+    }
+    if (acquired) {
       FreeCredentialsHandle(&credentials);
+    }
   }
 
   Result<GssToken> advance(std::span<const std::byte> input)
   {
-    if (failed || finished || steps >= 64 || input.size() > 65536)
+    if (failed || finished || steps >= 64 || input.size() > 65536) {
       return std::unexpected(make_error_code(Error::authentication));
+    }
     failed = true;
     ++steps;
 
@@ -119,34 +124,41 @@ struct Gss::State {
       initialized = true;
     }
     if (status != SEC_E_OK && status != SEC_I_CONTINUE_NEEDED && status != SEC_I_COMPLETE_NEEDED &&
-      status != SEC_I_COMPLETE_AND_CONTINUE)
+      status != SEC_I_COMPLETE_AND_CONTINUE) {
       return std::unexpected(error(status));
+    }
 
-    if (!initialized)
+    if (!initialized) {
       return std::unexpected(make_error_code(Error::authentication));
+    }
     if (status == SEC_I_COMPLETE_NEEDED || status == SEC_I_COMPLETE_AND_CONTINUE) {
       auto completed = CompleteAuthToken(&context, &output.descriptor);
-      if (completed != SEC_E_OK)
+      if (completed != SEC_E_OK) {
         return std::unexpected(error(completed));
+      }
     }
-    if (output.token.cbBuffer > 65536 || (output.token.cbBuffer != 0 && !output.token.pvBuffer))
+    if (output.token.cbBuffer > 65536 || (output.token.cbBuffer != 0 && !output.token.pvBuffer)) {
       return std::unexpected(make_error_code(Error::resource_limit));
+    }
 
     GssToken result;
     result.complete = status == SEC_E_OK || status == SEC_I_COMPLETE_NEEDED;
-    if (result.complete && !negotiate)
+    if (result.complete && !negotiate) {
       result.mechanism = GssToken::Mechanism::kerberos;
+    }
     if (result.complete && negotiate) {
       SecPkgContext_NegotiationInfoW negotiated{};
       auto queried = QueryContextAttributesW(&context, SECPKG_ATTR_NEGOTIATION_INFO, &negotiated);
-      if (queried != SEC_E_OK)
+      if (queried != SEC_E_OK) {
         return std::unexpected(error(queried));
+      }
       if (negotiated.PackageInfo) {
         auto *name = negotiated.PackageInfo->Name;
-        if (name && CompareStringOrdinal(name, -1, L"Kerberos", -1, TRUE) == CSTR_EQUAL)
+        if (name && CompareStringOrdinal(name, -1, L"Kerberos", -1, TRUE) == CSTR_EQUAL) {
           result.mechanism = GssToken::Mechanism::kerberos;
-        else if (name && CompareStringOrdinal(name, -1, L"NTLM", -1, TRUE) == CSTR_EQUAL)
+        } else if (name && CompareStringOrdinal(name, -1, L"NTLM", -1, TRUE) == CSTR_EQUAL) {
           result.mechanism = GssToken::Mechanism::ntlm;
+        }
         FreeContextBuffer(negotiated.PackageInfo);
       }
     }
@@ -170,11 +182,13 @@ struct Gss::State {
       }
 
       auto queried = QueryContextAttributesW(&context, SECPKG_ATTR_SIZES, &sizes);
-      if (queried != SEC_E_OK)
+      if (queried != SEC_E_OK) {
         return std::unexpected(error(queried));
+      }
       if (sizes.cbSecurityTrailer >= gss_record_limit || sizes.cbBlockSize >= gss_record_limit ||
-        sizes.cbSecurityTrailer + sizes.cbBlockSize >= gss_record_limit)
+        sizes.cbSecurityTrailer + sizes.cbBlockSize >= gss_record_limit) {
         return std::unexpected(make_error_code(Error::resource_limit));
+      }
       plaintext_limit = gss_record_limit - sizes.cbSecurityTrailer - sizes.cbBlockSize;
     }
     if (output.token.cbBuffer != 0) {
@@ -198,24 +212,29 @@ bool Gss::available() noexcept
 Result<GssToken> Gss::start(std::string_view host, Authentication method, const GssOptions &options)
 {
   if (state_ || !valid_gss_target(host, options.service) ||
-    (method != Authentication::gss && method != Authentication::sspi))
+    (method != Authentication::gss && method != Authentication::sspi)) {
     return std::unexpected(std::make_error_code(std::errc::invalid_argument));
-  if (!options.credential_cache.empty())
+  }
+  if (!options.credential_cache.empty()) {
     return std::unexpected(std::make_error_code(std::errc::operation_not_supported));
+  }
 
   auto principal = wide(options.service + "/" + std::string(host));
-  if (!principal)
+  if (!principal) {
     return std::unexpected(principal.error());
+  }
 
   state_ = std::make_unique<State>();
   state_->target = std::move(*principal);
   state_->require_mutual = options.require_mutual;
   state_->negotiate = method == Authentication::sspi;
   state_->protect = options.protect;
-  if (!options.require_mutual)
+  if (!options.require_mutual) {
     state_->requested &= ~ISC_REQ_MUTUAL_AUTH;
-  if (options.delegate)
+  }
+  if (options.delegate) {
     state_->requested |= ISC_REQ_DELEGATE;
+  }
   if (options.protect) {
     state_->requested |= ISC_REQ_MUTUAL_AUTH | ISC_REQ_REPLAY_DETECT | ISC_REQ_SEQUENCE_DETECT |
       ISC_REQ_CONFIDENTIALITY | ISC_REQ_INTEGRITY;
@@ -234,8 +253,9 @@ Result<GssToken> Gss::start(std::string_view host, Authentication method, const 
     nullptr,
     &state_->credentials,
     &expiry);
-  if (status != SEC_E_OK)
+  if (status != SEC_E_OK) {
     return std::unexpected(state_->error(status));
+  }
   state_->acquired = true;
   state_->failed = false;
   return state_->advance({});
@@ -243,8 +263,9 @@ Result<GssToken> Gss::start(std::string_view host, Authentication method, const 
 
 Result<GssToken> Gss::next(std::span<const std::byte> input)
 {
-  if (!state_)
+  if (!state_) {
     return std::unexpected(make_error_code(Error::authentication));
+  }
   if (input.empty() || input.size() > 65536) {
     state_->failed = true;
     return std::unexpected(make_error_code(Error::authentication));
@@ -264,10 +285,12 @@ std::size_t Gss::plaintext_limit() const noexcept
 
 Result<SecretStorage<std::byte>> Gss::wrap(std::span<const std::byte> input)
 {
-  if (!complete() || !state_->protect)
+  if (!complete() || !state_->protect) {
     return std::unexpected(make_error_code(Error::authentication));
-  if (input.size() > state_->plaintext_limit)
+  }
+  if (input.size() > state_->plaintext_limit) {
     return std::unexpected(make_error_code(Error::resource_limit));
+  }
 
   state_->failed = true;
   const auto trailer = state_->sizes.cbSecurityTrailer;
@@ -280,8 +303,9 @@ Result<SecretStorage<std::byte>> Gss::wrap(std::span<const std::byte> input)
     SecBuffer{padding, SECBUFFER_PADDING, storage.data() + trailer + input.size()}};
   SecBufferDesc descriptor{SECBUFFER_VERSION, static_cast<ULONG>(buffers.size()), buffers.data()};
   auto status = EncryptMessage(&state_->context, 0, &descriptor, 0);
-  if (status != SEC_E_OK)
+  if (status != SEC_E_OK) {
     return std::unexpected(state_->error(status));
+  }
 
   const std::array<ULONG, 3> types{SECBUFFER_TOKEN, SECBUFFER_DATA, SECBUFFER_PADDING};
   SecretStorage<std::byte> record;
@@ -289,24 +313,28 @@ Result<SecretStorage<std::byte>> Gss::wrap(std::span<const std::byte> input)
   for (std::size_t index = 0; index < buffers.size(); ++index) {
     const auto &buffer = buffers[index];
     if (buffer.BufferType != types[index] || !contained(storage, buffer) ||
-      buffer.cbBuffer > gss_record_limit - record.size())
+      buffer.cbBuffer > gss_record_limit - record.size()) {
       return std::unexpected(make_error_code(Error::resource_limit));
+    }
     auto *bytes = static_cast<const std::byte *>(buffer.pvBuffer);
     record.insert(record.end(), bytes, bytes + buffer.cbBuffer);
   }
-  if (record.empty())
+  if (record.empty()) {
     return std::unexpected(make_error_code(Error::resource_limit));
+  }
   state_->failed = false;
   return record;
 }
 
 Result<SecretStorage<std::byte>> Gss::unwrap(std::span<const std::byte> input)
 {
-  if (!complete() || !state_->protect)
+  if (!complete() || !state_->protect) {
     return std::unexpected(make_error_code(Error::authentication));
+  }
   state_->failed = true;
-  if (input.empty() || input.size() > gss_record_limit)
+  if (input.empty() || input.size() > gss_record_limit) {
     return std::unexpected(make_error_code(Error::resource_limit));
+  }
 
   SecretStorage<std::byte> storage(input.begin(), input.end());
   std::array buffers{
@@ -315,16 +343,18 @@ Result<SecretStorage<std::byte>> Gss::unwrap(std::span<const std::byte> input)
   SecBufferDesc descriptor{SECBUFFER_VERSION, static_cast<ULONG>(buffers.size()), buffers.data()};
   ULONG quality = 0;
   auto status = DecryptMessage(&state_->context, &descriptor, 0, &quality);
-  if (status != SEC_E_OK)
+  if (status != SEC_E_OK) {
     return std::unexpected(state_->error(status));
+  }
   if (quality != 0) {
     state_->diagnostic = "The SSPI transport record lacks required confidentiality or quality of protection";
     return std::unexpected(make_error_code(Error::authentication));
   }
   const auto &data = buffers[1];
   if (data.BufferType != SECBUFFER_DATA || data.cbBuffer > gss_record_limit ||
-    (data.cbBuffer != 0 && !contained(storage, data)))
+    (data.cbBuffer != 0 && !contained(storage, data))) {
     return std::unexpected(make_error_code(Error::resource_limit));
+  }
 
   SecretStorage<std::byte> plaintext;
   if (data.cbBuffer != 0) {

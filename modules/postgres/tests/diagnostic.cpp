@@ -75,8 +75,9 @@ TEST_CASE("PostgreSQL diagnostic bounds fail without returning a partial message
   CHECK(bounded.error() == pg::make_error_code(pg::Error::resource_limit));
 
   std::size_t input = options.query->size();
-  for (const auto &[code, text] : error.fields)
+  for (const auto &[code, text] : error.fields) {
     input += text.size();
+  }
   options.output_bytes = 16384;
   options.input_bytes = input;
   CHECK(error.format(options).has_value());
@@ -137,12 +138,13 @@ TEST_CASE("PostgreSQL diagnostic fields and positions are checked even when not 
 
   pg::Diagnostic maximum;
   for (unsigned code = 1; code <= 255; ++code) {
-    if (code == 'C')
+    if (code == 'C') {
       maximum.fields.emplace_back(static_cast<char>(code), "00000");
-    else if (code == 'P' || code == 'p')
+    } else if (code == 'P' || code == 'p') {
       maximum.fields.emplace_back(static_cast<char>(code), "1");
-    else
+    } else {
       maximum.fields.emplace_back(static_cast<char>(code), "");
+    }
   }
   CHECK(maximum.format().has_value());
   maximum.fields.emplace_back('X', "overflow");

@@ -24,16 +24,18 @@ TEST_CASE("JSON reads ordinary aggregates and honors native Glaze metadata")
 {
   auto shipment = weave::json::read<Shipment>(R"({"id":42,"weight":3.5,"delivered":true,"recipient":"O'Reilly"})");
   REQUIRE(shipment);
-  if (!shipment)
+  if (!shipment) {
     return;
+  }
   CHECK(shipment->id == 42);
   CHECK(shipment->weight == 3.5);
   CHECK(shipment->delivered);
   CHECK(shipment->recipient == "O'Reilly");
   auto named = weave::json::read<Renamed>(R"({"shipment_id":7})");
   CHECK(named.has_value());
-  if (named)
+  if (named) {
     CHECK(named->id == 7);
+  }
 }
 
 TEST_CASE("JSON reusable and fixed buffers produce matching documents")
@@ -41,8 +43,9 @@ TEST_CASE("JSON reusable and fixed buffers produce matching documents")
   Shipment shipment{42, 3.5, true, "recipient"};
   auto owned = weave::json::write(shipment);
   REQUIRE(owned);
-  if (!owned)
+  if (!owned) {
     return;
+  }
 
   std::string reused;
   reused.reserve(512);
@@ -53,8 +56,9 @@ TEST_CASE("JSON reusable and fixed buffers produce matching documents")
   std::array<char, 512> fixed;
   auto count = weave::json::write(shipment, fixed);
   REQUIRE(count);
-  if (!count)
+  if (!count) {
     return;
+  }
   CHECK(std::string_view(fixed.data(), *count) == *owned);
 
   std::array<char, 16> guarded;
@@ -72,8 +76,9 @@ TEST_CASE("JSON diagnostics preserve offsets without capturing input and reset o
   weave::json::Failure failure;
   auto invalid = weave::json::read<Shipment>(input, &failure);
   REQUIRE_FALSE(invalid);
-  if (invalid)
+  if (invalid) {
     return;
+  }
   CHECK(failure.error == invalid.error());
   CHECK(failure.offset > 0);
   CHECK(failure.offset <= input.size());
@@ -97,8 +102,9 @@ TEST_CASE("JSON validates complete documents and rejects unknown typed fields")
     "{\"recipient\":\"\xff\"}",
     "{\"recipient\":\"\\ud800\"}",
     "{\"unknown\":42}"};
-  for (auto input : malformed)
+  for (auto input : malformed) {
     CHECK_FALSE(weave::json::read<Shipment>(input));
+  }
   CHECK(weave::json::read<Shipment>(" \n {} \t\r\n"));
   constexpr std::string_view bounded{"{}\0", 3};
   CHECK_FALSE(weave::json::read<Shipment>(bounded));
@@ -112,6 +118,7 @@ TEST_CASE("JSON in-place decoding retains missing fields and owning decoding ini
   CHECK(shipment.weight == 7.5);
   auto empty = weave::json::read<Shipment>("{}");
   CHECK(empty.has_value());
-  if (empty)
+  if (empty) {
     CHECK(empty->id == 0);
+  }
 }

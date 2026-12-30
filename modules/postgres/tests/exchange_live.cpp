@@ -15,8 +15,9 @@ using namespace std::chrono_literals;
 
 static weave::Task<void> check(bool condition)
 {
-  if (!condition)
+  if (!condition) {
     co_await weave::fail(std::errc::bad_message);
+  }
 }
 
 static weave::Task<void> mixed(pg::Options options)
@@ -54,8 +55,9 @@ static weave::Task<void> mixed(pg::Options options)
   co_await check(!held && held.error() == pg::Error::busy);
   co_await check(!(co_await std::move(idle)));
   auto complete = moved.finish();
-  if (!complete)
+  if (!complete) {
     co_await weave::fail(complete.error());
+  }
   co_await connection.query("SELECT 42");
 
   auto input = co_await connection.exchange(
@@ -89,15 +91,17 @@ static weave::Task<void> mixed(pg::Options options)
     }
   }
   co_await check(commands == 5 && copies == 2);
-  if (auto status = input.finish(); !status)
+  if (auto status = input.finish(); !status) {
     co_await weave::fail(status.error());
+  }
 
   auto errors = co_await connection.exchange("SELECT 1; SELECT no_such_column");
   co_await check((co_await errors.next()).has_value());
   auto failed = co_await weave::as_result(errors.next());
   co_await check(!failed && pg::sqlstate(failed.error()) == "42703" && connection.open());
-  if (auto status = errors.finish(); !status)
+  if (auto status = errors.finish(); !status) {
     co_await weave::fail(status.error());
+  }
   co_await connection.query("SELECT 42");
   co_await connection.disconnect();
 }
@@ -130,8 +134,9 @@ static weave::Task<void> backup(pg::Options options)
     }
   }
   co_await check(results >= 3 && copies == 1 && ends == 1 && bytes > 1024 && archive && manifest);
-  if (auto status = flow.finish(); !status)
+  if (auto status = flow.finish(); !status) {
     co_await weave::fail(status.error());
+  }
   co_await connection.query("IDENTIFY_SYSTEM");
   co_await connection.disconnect();
 }
@@ -165,8 +170,9 @@ static weave::Task<void> copy_lifetime(pg::Options options)
   auto rejected_read = co_await weave::as_result(std::move(delayed_read));
   co_await check(!rejected_read && rejected_read.error() == std::errc::invalid_argument);
   std::string received;
-  while (auto data = co_await connection.read_copy())
+  while (auto data = co_await connection.read_copy()) {
     received.append(reinterpret_cast<const char *>(data->data()), data->size());
+  }
   co_await check(received == "2\n");
   co_await connection.disconnect();
 }
@@ -174,13 +180,15 @@ static weave::Task<void> copy_lifetime(pg::Options options)
 static weave::Result<void> blocking(pg::Options options)
 {
   auto connection = pg::BlockingConnection::connect(options);
-  if (!connection)
+  if (!connection) {
     return std::unexpected(connection.error());
+  }
   auto flow = connection->exchange(
     "CREATE TEMP TABLE blocking_probe(value INT); COPY blocking_probe FROM STDIN; "
     "SELECT value FROM blocking_probe; COPY blocking_probe TO STDOUT");
-  if (!flow)
+  if (!flow) {
     return std::unexpected(flow.error());
+  }
 
   const std::string input = "42\n84\n";
   std::string output;
@@ -189,19 +197,23 @@ static weave::Result<void> blocking(pg::Options options)
   std::size_t ends = 0;
   for (;;) {
     auto event = flow->next();
-    if (!event)
+    if (!event) {
       return std::unexpected(event.error());
-    if (!*event)
+    }
+    if (!*event) {
       break;
+    }
     if (std::holds_alternative<pg::ResultSet>(**event)) {
       ++commands;
     } else if (auto format = std::get_if<pg::CopyFormat>(&**event)) {
       ++copies;
       if (format->direction == pg::CopyDirection::input) {
-        if (auto status = flow->write(std::as_bytes(std::span{input})); !status)
+        if (auto status = flow->write(std::as_bytes(std::span{input})); !status) {
           return status;
-        if (auto status = flow->finish_send(); !status)
+        }
+        if (auto status = flow->finish_send(); !status) {
           return status;
+        }
       }
     } else if (auto data = std::get_if<std::vector<std::byte>>(&**event)) {
       output.append(reinterpret_cast<const char *>(data->data()), data->size());
@@ -209,20 +221,26 @@ static weave::Result<void> blocking(pg::Options options)
       ++ends;
     }
   }
-  if (commands != 4 || copies != 2 || ends != 1 || output != input)
+  if (commands != 4 || copies != 2 || ends != 1 || output != input) {
     return std::unexpected(std::make_error_code(std::errc::bad_message));
-  if (auto status = flow->finish(); !status)
+  }
+  if (auto status = flow->finish(); !status) {
     return status;
-  if (auto result = connection->query("SELECT 42"); !result)
+  }
+  if (auto result = connection->query("SELECT 42"); !result) {
     return std::unexpected(result.error());
+  }
   auto errors = connection->exchange("SELECT no_such_column");
-  if (!errors)
+  if (!errors) {
     return std::unexpected(errors.error());
+  }
   auto failed = errors->next();
-  if (failed || pg::sqlstate(failed.error()) != "42703" || !connection->open())
+  if (failed || pg::sqlstate(failed.error()) != "42703" || !connection->open()) {
     return std::unexpected(std::make_error_code(std::errc::bad_message));
-  if (auto status = errors->finish(); !status)
+  }
+  if (auto status = errors->finish(); !status) {
     return status;
+  }
   return connection->disconnect();
 }
 
@@ -231,11 +249,13 @@ static weave::Result<void> blocking_backup(pg::Options options)
   options.user = "weave_replication";
   options.replication = pg::Replication::physical;
   auto connection = pg::BlockingConnection::connect(options);
-  if (!connection)
+  if (!connection) {
     return std::unexpected(connection.error());
+  }
   auto flow = connection->exchange("BASE_BACKUP (CHECKPOINT 'fast', MANIFEST 'yes')");
-  if (!flow)
+  if (!flow) {
     return std::unexpected(flow.error());
+  }
 
   std::size_t results = 0;
   std::size_t copies = 0;
@@ -243,25 +263,31 @@ static weave::Result<void> blocking_backup(pg::Options options)
   std::size_t bytes = 0;
   for (;;) {
     auto event = flow->next();
-    if (!event)
+    if (!event) {
       return std::unexpected(event.error());
-    if (!*event)
+    }
+    if (!*event) {
       break;
-    if (std::holds_alternative<pg::ResultSet>(**event))
+    }
+    if (std::holds_alternative<pg::ResultSet>(**event)) {
       ++results;
-    else if (std::holds_alternative<pg::CopyFormat>(**event))
+    } else if (std::holds_alternative<pg::CopyFormat>(**event)) {
       ++copies;
-    else if (std::holds_alternative<pg::CopyDone>(**event))
+    } else if (std::holds_alternative<pg::CopyDone>(**event)) {
       ++ends;
-    else
+    } else {
       bytes += std::get<std::vector<std::byte>>(**event).size();
+    }
   }
-  if (results < 3 || copies != 1 || ends != 1 || bytes < 1024)
+  if (results < 3 || copies != 1 || ends != 1 || bytes < 1024) {
     return std::unexpected(std::make_error_code(std::errc::bad_message));
-  if (auto status = flow->finish(); !status)
+  }
+  if (auto status = flow->finish(); !status) {
     return status;
-  if (auto result = connection->query("IDENTIFY_SYSTEM"); !result)
+  }
+  if (auto result = connection->query("IDENTIFY_SYSTEM"); !result) {
     return std::unexpected(result.error());
+  }
   return connection->disconnect();
 }
 
@@ -274,8 +300,9 @@ static weave::Task<void> logical(pg::Options options, bool pgoutput, unsigned in
   auto slot = "probe_slot_" + std::to_string(index);
   auto publication = "probe_pub_" + std::to_string(index);
   auto marker = "payload_" + std::to_string(index);
-  if (pgoutput)
+  if (pgoutput) {
     co_await connection.query("CREATE PUBLICATION " + publication + " FOR TABLE public.logical_probe");
+  }
   auto plugin = pgoutput ? "pgoutput" : "test_decoding";
   auto created = co_await connection.query(
     "CREATE_REPLICATION_SLOT " + slot + " TEMPORARY LOGICAL " + plugin + " (SNAPSHOT 'nothing')");
@@ -308,13 +335,15 @@ static weave::Task<void> logical(pg::Options options, bool pgoutput, unsigned in
     std::optional<pg::ExchangeEvent> event;
     if (legacy) {
       auto data = co_await connection.read_copy();
-      if (!data)
+      if (!data) {
         break;
+      }
       event.emplace(std::move(*data));
     } else {
       event = co_await stream->next();
-      if (!event)
+      if (!event) {
         break;
+      }
     }
     if (auto format = std::get_if<pg::CopyFormat>(&*event)) {
       co_await check(format->direction == pg::CopyDirection::both);
@@ -323,10 +352,11 @@ static weave::Task<void> logical(pg::Options options, bool pgoutput, unsigned in
       if (data->front() == std::byte{'k'}) {
         co_await check(data->size() == 18);
         if (data->back() == std::byte{1}) {
-          if (legacy)
+          if (legacy) {
             co_await connection.write_copy(feedback);
-          else
+          } else {
             co_await stream->write(feedback);
+          }
         }
       } else {
         co_await check(data->front() == std::byte{'w'} && data->size() > 25);
@@ -346,10 +376,11 @@ static weave::Task<void> logical(pg::Options options, bool pgoutput, unsigned in
         }
         if (committed && !ended) {
           ended = true;
-          if (legacy)
+          if (legacy) {
             co_await connection.finish_copy_send();
-          else
+          } else {
             co_await stream->finish_send();
+          }
         }
       }
     } else if (std::holds_alternative<pg::ResultSet>(*event)) {
@@ -359,18 +390,21 @@ static weave::Task<void> logical(pg::Options options, bool pgoutput, unsigned in
   if (legacy) {
     co_await connection.end_copy();
     auto results = connection.copy_results();
-    if (!results)
+    if (!results) {
       co_await weave::fail(results.error());
+    }
     commands = results->size();
   }
   co_await check(begun && relation && inserted && committed && commands == 2);
   if (stream) {
-    if (auto status = stream->finish(); !status)
+    if (auto status = stream->finish(); !status) {
       co_await weave::fail(status.error());
+    }
   }
   co_await connection.query("DROP_REPLICATION_SLOT " + slot);
-  if (pgoutput)
+  if (pgoutput) {
     co_await connection.query("DROP PUBLICATION " + publication);
+  }
   co_await connection.query("SELECT 42");
   co_await connection.disconnect();
   co_await writer.disconnect();
@@ -382,50 +416,64 @@ int main()
   std::printf("%s\n%s\n%s\n", certificates.ca.c_str(), certificates.leaf.c_str(), certificates.private_key.c_str());
   std::fflush(stdout);
   std::array<std::string, 6> arguments;
-  for (auto &argument : arguments)
+  for (auto &argument : arguments) {
     std::getline(std::cin, argument);
+  }
   auto port = weave::parse_port(arguments[0]);
-  if (!port)
+  if (!port) {
     return 2;
+  }
   auto credentials = weave::TlsContext::client(
     {.ca_file = certificates.ca, .certificate_file = certificates.client, .private_key_file = certificates.client_key});
-  if (!credentials)
+  if (!credentials) {
     return weave::report_error(credentials.error());
+  }
   auto address = weave::IpAddress::parse(arguments[3]);
-  if (!address)
+  if (!address) {
     return weave::report_error(address.error());
+  }
   pg::Options options{.host = "localhost", .port = *port, .user = "weave", .password = arguments[1]};
   options.hosts.push_back({.name = "localhost", .port = *port, .address = *address});
   options.database = "postgres";
   options.tls = *credentials;
   auto ctx = weave::Context::create();
-  if (!ctx)
+  if (!ctx) {
     return weave::report_error(ctx.error());
-  if (auto result = ctx->run(weave::timeout(15s, copy_lifetime(options))); !result)
+  }
+  if (auto result = ctx->run(weave::timeout(15s, copy_lifetime(options))); !result) {
     return weave::report_error(result.error());
-  if (auto result = ctx->run(weave::timeout(15s, mixed(options))); !result)
+  }
+  if (auto result = ctx->run(weave::timeout(15s, mixed(options))); !result) {
     return weave::report_error(result.error());
-  if (auto result = ctx->run(weave::timeout(30s, backup(options))); !result)
+  }
+  if (auto result = ctx->run(weave::timeout(30s, backup(options))); !result) {
     return weave::report_error(result.error());
+  }
   bool text_plugin = arguments[5] == "1";
   if (text_plugin) {
-    if (auto result = ctx->run(weave::timeout(15s, logical(options, false, 0))); !result)
+    if (auto result = ctx->run(weave::timeout(15s, logical(options, false, 0))); !result) {
       return weave::report_error(result.error());
+    }
   } else {
     std::fputs("Optional test_decoding plugin unavailable; built-in pgoutput remains mandatory\n", stderr);
   }
-  if (auto result = ctx->run(weave::timeout(15s, logical(options, true, 1))); !result)
+  if (auto result = ctx->run(weave::timeout(15s, logical(options, true, 1))); !result) {
     return weave::report_error(result.error());
-  if (text_plugin) {
-    if (auto result = ctx->run(weave::timeout(15s, logical(options, false, 2, true))); !result)
-      return weave::report_error(result.error());
   }
-  if (auto result = ctx->run(weave::timeout(15s, logical(options, true, 3, true))); !result)
+  if (text_plugin) {
+    if (auto result = ctx->run(weave::timeout(15s, logical(options, false, 2, true))); !result) {
+      return weave::report_error(result.error());
+    }
+  }
+  if (auto result = ctx->run(weave::timeout(15s, logical(options, true, 3, true))); !result) {
     return weave::report_error(result.error());
-  if (auto result = blocking(options); !result)
+  }
+  if (auto result = blocking(options); !result) {
     return weave::report_error(result.error());
-  if (auto result = blocking_backup(options); !result)
+  }
+  if (auto result = blocking_backup(options); !result) {
     return weave::report_error(result.error());
+  }
 
 #ifdef WEAVE_TEST_RUNTIME
   const std::array schedulers{weave::Scheduler::worker_affine, weave::Scheduler::work_stealing};
@@ -439,31 +487,37 @@ int main()
   for (auto scheduler : schedulers) {
     for (auto layout : layouts) {
       auto runtime = weave::Runtime::create({.workers = 4, .scheduler = scheduler, .io_layout = layout});
-      if (!runtime)
+      if (!runtime) {
         return weave::report_error(runtime.error());
+      }
       std::vector<weave::JoinHandle<void>> jobs;
       for (std::size_t client = 0; client < 16; ++client) {
         auto job = runtime->spawn(weave::timeout(20s, mixed(options)));
-        if (!job)
+        if (!job) {
           return weave::report_error(job.error());
+        }
         jobs.push_back(std::move(*job));
       }
       for (auto &job : jobs) {
-        if (auto result = std::move(job).get(); !result)
+        if (auto result = std::move(job).get(); !result) {
           return weave::report_error(result.error());
+        }
       }
       jobs.clear();
       for (bool pgoutput : plugins) {
-        if (!pgoutput && !text_plugin)
+        if (!pgoutput && !text_plugin) {
           continue;
+        }
         auto job = runtime->spawn(weave::timeout(20s, logical(options, pgoutput, index++)));
-        if (!job)
+        if (!job) {
           return weave::report_error(job.error());
+        }
         jobs.push_back(std::move(*job));
       }
       for (auto &job : jobs) {
-        if (auto result = std::move(job).get(); !result)
+        if (auto result = std::move(job).get(); !result) {
           return weave::report_error(result.error());
+        }
       }
     }
   }

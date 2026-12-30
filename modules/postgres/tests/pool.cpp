@@ -32,8 +32,9 @@ static weave::Task<void> borrower(pg::Pool &pool)
 
 static weave::Task<void> wait_pending(pg::Pool &pool)
 {
-  while (pool.stats().pending == 0)
+  while (pool.stats().pending == 0) {
     co_await weave::sleep_for(1ms);
+  }
 }
 
 static weave::Task<void> exercise(
@@ -69,8 +70,9 @@ static weave::Task<void> exercise(
     check(job.has_value());
     jobs.push_back(std::move(*job));
   }
-  for (auto &job : jobs)
+  for (auto &job : jobs) {
     co_await std::move(job);
+  }
 
   check(pool.stats().created == 2 && pool.stats().idle == 2);
   check(pool.stats().borrowed == 0 && pool.stats().pending == 0);
@@ -191,8 +193,9 @@ int main(int argc, char **argv)
     auto ctx = weave::Context::create();
     check(ctx.has_value());
     auto result = ctx->run(weave::timeout(10s, exercise(options, *ctx)));
-    if (!result)
+    if (!result) {
       return weave::report_error(result.error());
+    }
   }
 #ifdef WEAVE_POSTGRES_TEST_RUNTIME
   else {
@@ -206,8 +209,9 @@ int main(int argc, char **argv)
       auto result = runtime->run([&](weave::Context &ctx) {
         return weave::timeout(10s, exercise(options, ctx, &*runtime));
       });
-      if (!result)
+      if (!result) {
         return weave::report_error(result.error());
+      }
     } else {
       std::vector<weave::JoinHandle<void>> jobs;
       for (std::size_t worker = 0; worker < 4; ++worker) {
@@ -219,8 +223,9 @@ int main(int argc, char **argv)
       }
       for (auto &job : jobs) {
         auto result = std::move(job).get();
-        if (!result)
+        if (!result) {
           return weave::report_error(result.error());
+        }
       }
     }
   }

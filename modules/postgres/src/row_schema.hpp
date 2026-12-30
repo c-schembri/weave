@@ -25,8 +25,9 @@ struct RowSchema {
 
 inline std::shared_ptr<const RowSchema> make_row_schema(std::span<const Column> columns, ResultArena arena = {})
 {
-  if (!arena.identity())
+  if (!arena.identity()) {
     arena = ResultArena::create();
+  }
   return std::allocate_shared<RowSchema>(ResultAllocator<RowSchema>{arena}, columns, arena);
 }
 

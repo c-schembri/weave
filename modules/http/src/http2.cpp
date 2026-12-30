@@ -98,16 +98,18 @@ struct Session {
 
   void advance()
   {
-    if (idle_timeout.count())
+    if (idle_timeout.count()) {
       progress = std::chrono::steady_clock::now();
+    }
   }
 
   void begin_drain()
   {
     draining = true;
     auto last = nghttp2_session_get_last_proc_stream_id(native);
-    if (nghttp2_submit_goaway(native, NGHTTP2_FLAG_NONE, last, NGHTTP2_NO_ERROR, nullptr, 0))
+    if (nghttp2_submit_goaway(native, NGHTTP2_FLAG_NONE, last, NGHTTP2_NO_ERROR, nullptr, 0)) {
       reject();
+    }
   }
 
   void reset(i32 id, Exchange &item, std::error_code reason)
@@ -115,8 +117,9 @@ struct Session {
     item.error = reason;
     if (!item.closed) {
       auto result = nghttp2_submit_rst_stream(native, NGHTTP2_FLAG_NONE, id, NGHTTP2_CANCEL);
-      if (result < 0)
+      if (result < 0) {
         reject();
+      }
     }
     signal(item.changed);
     signal(wake);
@@ -124,10 +127,12 @@ struct Session {
 
   void consumed(i32 id, std::size_t count)
   {
-    if (count && nghttp2_session_consume_stream(native, id, count) < 0)
+    if (count && nghttp2_session_consume_stream(native, id, count) < 0) {
       reject();
-    if (error || nghttp2_session_want_write(native))
+    }
+    if (error || nghttp2_session_want_write(native)) {
       signal(wake);
+    }
   }
 
   void consumed_by_sink(i32 id, std::size_t count, std::size_t &delivered)
@@ -138,8 +143,9 @@ struct Session {
       delivered += count;
       if (delivered >= initial_window / 2) {
         auto window = static_cast<i32>(std::min<std::size_t>(limits.body_bytes, bulk_window));
-        if (nghttp2_session_set_local_window_size(native, NGHTTP2_FLAG_NONE, id, window))
+        if (nghttp2_session_set_local_window_size(native, NGHTTP2_FLAG_NONE, id, window)) {
           reject();
+        }
         bulk_sink = id;
       }
     }
@@ -164,13 +170,15 @@ int begin_headers(nghttp2_session *, const nghttp2_frame *frame, void *data)
       std::erase_if(session.streams, [](const auto &entry) {
         return reclaimable(entry.second);
       });
-      if (session.streams.size() >= session.limits.streams)
+      if (session.streams.size() >= session.limits.streams) {
         return session.reject(std::errc::message_size);
+      }
     }
     auto &item = session.streams[frame->hd.stream_id];
     session.opening = std::chrono::steady_clock::time_point::max();
-    if (session.header_timeout.count())
+    if (session.header_timeout.count()) {
       item.deadline = read_deadline(session.header_timeout);
+    }
     item.streaming_in = session.stream_requests;
     auto &request = item.request;
     request.version = Version::http2;
@@ -192,8 +200,9 @@ int field(
 {
   auto &session = *static_cast<Session *>(data);
   auto it = session.streams.find(frame->hd.stream_id);
-  if (it == session.streams.end() || it->second.error)
+  if (it == session.streams.end() || it->second.error) {
     return 0;
+  }
   auto &item = it->second;
   auto remaining = session.limits.header_bytes - item.header_bytes;
   if (name_size > remaining || value_size > remaining - name_size || remaining - name_size - value_size < 32) {
@@ -201,8 +210,9 @@ int field(
     return 0;
   }
   item.header_bytes += name_size + value_size + 32;
-  if (item.headers)
+  if (item.headers) {
     return 0; // Do not merge trailers into the initial fields.
+  }
 
   std::string_view key(reinterpret_cast<const char *>(name), name_size);
   std::string_view content(reinterpret_cast<const char *>(value), value_size);
@@ -211,25 +221,29 @@ int field(
   } else if (key == ":path") {
     item.request.target = content;
   } else if (key == ":authority" || (session.server && key == "host")) {
-    if (!item.request.authority.empty() && item.request.authority != content)
+    if (!item.request.authority.empty() && item.request.authority != content) {
       return session.reject();
+    }
     item.request.authority = content;
   } else if (key == ":status") {
     auto end = content.data() + content.size();
     auto parsed = std::from_chars(content.data(), end, item.response.status);
-    if (parsed.ec != std::errc{} || parsed.ptr != end || item.response.status < 100 || item.response.status > 599)
+    if (parsed.ec != std::errc{} || parsed.ptr != end || item.response.status < 100 || item.response.status > 599) {
       return session.reject();
+    }
     item.response.version = Version::http2;
   } else if (!key.starts_with(':')) {
-    if (session.server && key == "expect")
+    if (session.server && key == "expect") {
       return session.reject();
+    }
     if (key == "content-length" && !item.streaming_in) {
       // nghttp2 owns framing and validates lengths. This is a capacity hint only.
       std::size_t length = 0;
       auto end = content.data() + content.size();
       auto parsed = std::from_chars(content.data(), end, length);
-      if (parsed.ec == std::errc{} && parsed.ptr == end && length <= session.limits.body_bytes)
+      if (parsed.ec == std::errc{} && parsed.ptr == end && length <= session.limits.body_bytes) {
         item.expected = length;
+      }
     }
     auto &fields = session.server ? item.request.headers : item.response.headers;
     fields.push_back({std::string(key), std::string(content)});
@@ -240,11 +254,13 @@ int field(
 int chunk(nghttp2_session *native, u8, i32 id, const u8 *bytes, std::size_t size, void *data)
 {
   auto &session = *static_cast<Session *>(data);
-  if (nghttp2_session_consume_connection(native, size) < 0)
+  if (nghttp2_session_consume_connection(native, size) < 0) {
     return session.reject();
+  }
   auto it = session.streams.find(id);
-  if (it == session.streams.end() || it->second.error)
+  if (it == session.streams.end() || it->second.error) {
     return 0;
+  }
   auto &item = it->second;
   if (item.streaming_in && !item.discard) {
     // Compact only when the consumed prefix pays for the copy. Small pulls
@@ -255,21 +271,25 @@ int chunk(nghttp2_session *native, u8, i32 id, const u8 *bytes, std::size_t size
     }
     auto &buffer = item.incoming;
     bool notify = buffer.empty();
-    if (notify && buffer.capacity() < session.spare.capacity())
+    if (notify && buffer.capacity() < session.spare.capacity()) {
       buffer.swap(session.spare);
+    }
     auto next = buffer.size() + size;
-    if (next > buffer.capacity() && next >= Stream::block && next < initial_window)
+    if (next > buffer.capacity() && next >= Stream::block && next < initial_window) {
       buffer.reserve(next <= 4 * Stream::block ? 4 * Stream::block : initial_window);
+    }
     buffer.append(reinterpret_cast<const char *>(bytes), size);
     // A pending reader only needs the empty-to-nonempty transition.
-    if (notify)
+    if (notify) {
       signal(item.changed);
+    }
     return 0;
   }
 
   session.consumed(id, size);
-  if (item.discard)
+  if (item.discard) {
     return 0;
+  }
   auto &body = session.server ? item.request.body : item.response.body;
   if (size > session.limits.body_bytes - body.size()) {
     session.reset(id, item, std::make_error_code(std::errc::message_size));
@@ -293,11 +313,13 @@ int received(nghttp2_session *, const nghttp2_frame *frame, void *data)
       }
     }
   }
-  if (frame->hd.type != NGHTTP2_HEADERS && frame->hd.type != NGHTTP2_DATA)
+  if (frame->hd.type != NGHTTP2_HEADERS && frame->hd.type != NGHTTP2_DATA) {
     return 0;
+  }
   auto it = session.streams.find(frame->hd.stream_id);
-  if (it == session.streams.end())
+  if (it == session.streams.end()) {
     return 0;
+  }
 
   auto &item = it->second;
   if (frame->hd.type == NGHTTP2_HEADERS && !item.headers) {
@@ -311,15 +333,18 @@ int received(nghttp2_session *, const nghttp2_frame *frame, void *data)
     if (!item.error && !item.streaming_in && item.expected > initial_window &&
       !(frame->hd.flags & NGHTTP2_FLAG_END_STREAM)) {
       auto window = static_cast<i32>(std::min<std::size_t>(item.expected, bulk_window));
-      if (nghttp2_session_set_local_window_size(session.native, NGHTTP2_FLAG_NONE, it->first, window))
+      if (nghttp2_session_set_local_window_size(session.native, NGHTTP2_FLAG_NONE, it->first, window)) {
         return session.reject();
+      }
     }
-    if (!session.server && item.streaming_in)
+    if (!session.server && item.streaming_in) {
       signal(item.changed);
+    }
     if (session.server) {
       item.deadline = std::chrono::steady_clock::time_point::max();
-      if (session.body_timeout.count())
+      if (session.body_timeout.count()) {
         item.deadline = read_deadline(session.body_timeout);
+      }
     }
   }
   if (frame->hd.flags & NGHTTP2_FLAG_END_STREAM) {
@@ -334,11 +359,13 @@ int closed(nghttp2_session *, i32 id, u32 code, void *data)
 {
   auto &session = *static_cast<Session *>(data);
   auto it = session.streams.find(id);
-  if (it == session.streams.end())
+  if (it == session.streams.end()) {
     return 0;
+  }
   auto &item = it->second;
-  if (!item.error && (code || !item.received || !item.headers))
+  if (!item.error && (code || !item.received || !item.headers)) {
     item.error = std::make_error_code(std::errc::connection_reset);
+  }
   item.closed = true;
   signal(item.changed);
   signal(session.wake);
@@ -356,8 +383,9 @@ nghttp2_ssize provide(
 {
   auto &session = *static_cast<Session *>(data);
   auto it = session.streams.find(id);
-  if (it == session.streams.end() || it->second.error)
+  if (it == session.streams.end() || it->second.error) {
     return NGHTTP2_ERR_TEMPORAL_CALLBACK_FAILURE;
+  }
 
   auto &item = it->second;
   if (item.streaming_out && item.offset == item.outgoing.size() && !item.eof) {
@@ -365,15 +393,17 @@ nghttp2_ssize provide(
     signal(item.changed);
     return NGHTTP2_ERR_DEFERRED;
   }
-  if (session.secure)
+  if (session.secure) {
     size = std::min(size, tls_data_capacity);
-  else if (item.streaming_out && !item.eof)
+  } else if (item.streaming_out && !item.eof) {
     session.batch_target = tcp_stream_target;
+  }
   auto count = std::min(size, item.outgoing.size() - item.offset);
   std::memcpy(buffer, item.outgoing.data() + item.offset, count);
   item.offset += count;
-  if (item.offset == item.outgoing.size() && (!item.streaming_out || item.eof))
+  if (item.offset == item.outgoing.size() && (!item.streaming_out || item.eof)) {
     *flags |= NGHTTP2_DATA_FLAG_EOF;
+  }
   return static_cast<nghttp2_ssize>(count);
 }
 
@@ -397,8 +427,9 @@ struct Submission {
 
   const nghttp2_data_provider2 *prepare(const Headers &headers, std::size_t size, bool streaming)
   {
-    for (const auto &field : headers)
+    for (const auto &field : headers) {
       add(field.name, field.value);
+    }
     // Let peers size large buffered transfers without changing the framing
     // of streaming messages or adding a header to every small exchange.
     if (!streaming && size >= Stream::block) {
@@ -420,8 +451,9 @@ Task<void> read_frames(Session &session, Stream &stream)
     bool need_input;
     {
       std::lock_guard lock(session.mutex);
-      if (session.closing || (session.goaway && session.streams.empty()))
+      if (session.closing || (session.goaway && session.streams.empty())) {
         co_return;
+      }
       need_input = session.server || std::ranges::any_of(session.streams, [](const auto &entry) {
         return !entry.second.closed && !entry.second.error;
       });
@@ -429,8 +461,9 @@ Task<void> read_frames(Session &session, Stream &stream)
     }
     if (!need_input) {
       auto notified = co_await as_result(session.input.receive());
-      if (!notified)
+      if (!notified) {
         co_return;
+      }
       continue;
     }
     auto result = co_await as_result(stream.read());
@@ -438,8 +471,9 @@ Task<void> read_frames(Session &session, Stream &stream)
     session.reading = false;
     if (!result || !*result) {
       session.eof = true;
-      if (!result && !session.closing)
+      if (!result && !session.closing) {
         session.error = result.error();
+      }
       signal(session.wake);
       co_return;
     }
@@ -447,22 +481,26 @@ Task<void> read_frames(Session &session, Stream &stream)
     session.advance();
     auto bytes = reinterpret_cast<const u8 *>(stream.received(*result).data());
     auto used = nghttp2_session_mem_recv2(session.native, bytes, *result);
-    if ((used < 0 || static_cast<std::size_t>(used) != *result) && !session.error)
+    if ((used < 0 || static_cast<std::size_t>(used) != *result) && !session.error) {
       session.reject();
+    }
     bool done = session.error || !nghttp2_session_want_read(session.native);
     // Server reads may admit a handler. Client DATA alone needs only its
     // exchange task; wake the writer for control traffic or shutdown.
-    if (done || session.server || session.goaway || nghttp2_session_want_write(session.native))
+    if (done || session.server || session.goaway || nghttp2_session_want_write(session.native)) {
       signal(session.wake);
-    if (done)
+    }
+    if (done) {
       co_return;
+    }
   }
 }
 
 Task<std::size_t> read_incoming(Session &session, i32 id, Exchange &item, std::span<std::byte> buffer)
 {
-  if (buffer.empty())
+  if (buffer.empty()) {
     co_return std::size_t{};
+  }
   for (;;) {
     std::error_code error;
     std::size_t count = 0;
@@ -479,14 +517,17 @@ Task<std::size_t> read_incoming(Session &session, i32 id, Exchange &item, std::s
           item.incoming.clear();
           item.read_offset = 0;
         }
-        if (!end)
+        if (!end) {
           session.consumed(id, count);
+        }
       }
     }
-    if (error)
+    if (error) {
       co_await fail(error);
-    if (count || end)
+    }
+    if (count || end) {
       co_return count;
+    }
     co_await item.changed.receive();
   }
 }
@@ -515,17 +556,20 @@ Task<void> transfer(Session &session, i32 id, Exchange &item, BodySource &source
         item.offset = 0;
       }
       finished = item.closed || (session.server && (!item.streaming_out || item.eof));
-      if (sink && *sink && !item.incoming.empty())
+      if (sink && *sink && !item.incoming.empty()) {
         chunk.swap(item.incoming);
+      }
     }
-    if (error)
+    if (error) {
       co_await fail(error);
+    }
     bool delivered = !chunk.empty();
     if (delivered) {
       co_await (*sink)(std::as_bytes(std::span(chunk)));
       std::lock_guard lock(session.mutex);
-      if (!item.closed && !item.received && !item.error)
+      if (!item.closed && !item.received && !item.error) {
         session.consumed_by_sink(id, chunk.size(), delivered_bytes);
+      }
       // The callback no longer borrows the bytes. Bound retained capacity
       // even when the string implementation grows beyond the requested size.
       if (chunk.capacity() > session.spare.capacity() && chunk.capacity() <= 2 * initial_window) {
@@ -533,17 +577,20 @@ Task<void> transfer(Session &session, i32 id, Exchange &item, BodySource &source
         session.spare.swap(chunk);
       }
     }
-    if (finished)
+    if (finished) {
       co_return;
+    }
     if (produce) {
       bytes.resize(capacity);
       auto count = co_await source(std::as_writable_bytes(std::span(bytes)));
-      if (count > bytes.size())
+      if (count > bytes.size()) {
         co_await fail(std::errc::message_size);
+      }
       // Leave space for DATA headers in a full three-record TLS batch
       // or a four-frame TCP batch.
-      if (count == capacity)
+      if (count == capacity) {
         capacity = session.secure ? 3 * tls_data_capacity : tcp_stream_target - 4 * frame_header;
+      }
       bytes.resize(count);
       std::lock_guard lock(session.mutex);
       if (!item.error && !item.closed) {
@@ -551,8 +598,9 @@ Task<void> transfer(Session &session, i32 id, Exchange &item, BodySource &source
         item.outgoing = std::move(bytes);
         item.need_data = false;
         item.eof = count == 0;
-        if (nghttp2_session_resume_data(session.native, id) < 0)
+        if (nghttp2_session_resume_data(session.native, id) < 0) {
           item.error = std::make_error_code(std::errc::protocol_error);
+        }
         signal(session.wake);
       }
     } else if (!delivered) {
@@ -566,13 +614,15 @@ Task<void> respond(Session &session, i32 id, Exchange &item, Handler &handler)
   Request request;
   {
     std::lock_guard lock(session.mutex);
-    if (item.closed || item.error)
+    if (item.closed || item.error) {
       co_return;
+    }
     item.running = true;
     request = std::move(item.request);
   }
-  if (!valid_target(request.target) || !valid_authority(request.authority) || request.method == "CONNECT")
+  if (!valid_target(request.target) || !valid_authority(request.authority) || request.method == "CONNECT") {
     co_await fail(std::errc::protocol_error);
+  }
   if (item.streaming_in) {
     request.source = [&session, id, &item](std::span<std::byte> buffer) {
       return read_incoming(session, id, item, buffer);
@@ -580,8 +630,9 @@ Task<void> respond(Session &session, i32 id, Exchange &item, Handler &handler)
   }
   bool head = request.method == "HEAD";
   auto response = co_await handler(request);
-  if (!valid_response(response, session.limits))
+  if (!valid_response(response, session.limits)) {
     co_await fail(std::errc::invalid_argument);
+  }
 
   Submission submission;
   auto status = std::to_string(response.status);
@@ -589,19 +640,22 @@ Task<void> respond(Session &session, i32 id, Exchange &item, Handler &handler)
   auto provider = submission.prepare(response.headers, head ? 0 : response.body.size(), !head && response.source);
   {
     std::lock_guard lock(session.mutex);
-    if (item.closed || item.error)
+    if (item.closed || item.error) {
       co_return;
+    }
     session.advance();
     item.discard = true;
-    if (!item.received)
+    if (!item.received) {
       session.consumed(id, item.incoming.size() - item.read_offset);
+    }
     item.incoming.clear();
     item.read_offset = 0;
     item.outgoing = std::move(response.body);
     item.streaming_out = !head && bool(response.source);
     auto &fields = submission.fields;
-    if (nghttp2_submit_response2(session.native, id, fields.data(), fields.size(), provider))
+    if (nghttp2_submit_response2(session.native, id, fields.data(), fields.size(), provider)) {
       item.error = std::make_error_code(std::errc::protocol_error);
+    }
     signal(session.wake);
   }
   co_await transfer(session, id, item, response.source, nullptr);
@@ -611,8 +665,9 @@ Task<void> handle_stream(Session &session, i32 id, Exchange &item, Handler &hand
 {
   auto result = co_await as_result(respond(session, id, item, handler));
   std::lock_guard lock(session.mutex);
-  if (!result && !item.closed)
+  if (!result && !item.closed) {
     session.reset(id, item, result.error());
+  }
   session.advance();
   item.finished = true;
   signal(session.wake);
@@ -637,23 +692,26 @@ Result<void> dispatch(Session &session, TaskScope &children, Handler &handler)
       } else if (!item.error && !item.started && (item.received || (item.streaming_in && item.headers))) {
         item.started = true;
         auto job = children.spawn(handle_stream(session, it->first, item, handler));
-        if (!job)
+        if (!job) {
           return std::unexpected(job.error());
+        }
         item.handler.emplace(std::move(*job));
       }
       ++it;
     }
   }
-  for (auto &job : cancel)
+  for (auto &job : cancel) {
     job.cancel();
+  }
   return {};
 }
 
 Task<void> pump(Session &session, Stream &stream, Handler *handler, TaskScope &children)
 {
   auto reader = children.spawn(read_frames(session, stream));
-  if (!reader)
+  if (!reader) {
     co_await fail(reader.error());
+  }
 
   std::stop_callback stop_requested(session.drain.native_token(), [&]() noexcept {
     signal(session.wake);
@@ -663,8 +721,9 @@ Task<void> pump(Session &session, Stream &stream, Handler *handler, TaskScope &c
   for (;;) {
     if (handler) {
       auto dispatched = dispatch(session, children, *handler);
-      if (!dispatched)
+      if (!dispatched) {
         co_await fail(dispatched.error());
+      }
     }
     bool stop = false;
     bool closing = false;
@@ -672,20 +731,24 @@ Task<void> pump(Session &session, Stream &stream, Handler *handler, TaskScope &c
     output.clear();
     {
       std::lock_guard lock(session.mutex);
-      if (written)
+      if (written) {
         session.advance();
-      if (session.drain.stop_requested() && !session.draining)
+      }
+      if (session.drain.stop_requested() && !session.draining) {
         session.begin_drain();
+      }
       // Drain only immediately available output. Copy before the next nghttp2
       // call invalidates bytes; bound lock time even for tiny control frames.
       session.batch_target = write_target;
       for (unsigned i = 0; !session.error && i < 32 && output.size() < session.batch_target; ++i) {
         const u8 *bytes = nullptr;
         auto count = nghttp2_session_mem_send2(session.native, &bytes);
-        if (count < 0)
+        if (count < 0) {
           session.reject();
-        if (count <= 0)
+        }
+        if (count <= 0) {
           break;
+        }
         auto first = reinterpret_cast<const std::byte *>(bytes);
         output.insert(output.end(), first, first + count);
       }
@@ -695,19 +758,22 @@ Task<void> pump(Session &session, Stream &stream, Handler *handler, TaskScope &c
         (!nghttp2_session_want_read(session.native) && !nghttp2_session_want_write(session.native));
       if (stop && output.empty() && !closing && !error && std::ranges::any_of(session.streams, [](const auto &entry) {
             return !entry.second.closed;
-          }))
+          })) {
         error = std::make_error_code(std::errc::connection_reset);
+      }
     }
-    if (error)
+    if (error) {
       co_await fail(error);
+    }
     written = !output.empty();
     if (written) {
       co_await stream.write(output);
       continue;
     }
     if (stop) {
-      if (closing && stream.tls)
+      if (closing && stream.tls) {
         co_await stream.tls->shutdown_send();
+      }
       reader->cancel();
       co_return;
     }
@@ -729,8 +795,9 @@ void complete(Session &session, std::error_code error)
     session.eof = true;
     session.error = error;
     for (auto &[id, item] : session.streams) {
-      if (!item.closed && !item.error)
+      if (!item.closed && !item.error) {
         item.error = error ? error : std::make_error_code(std::errc::connection_reset);
+      }
       signal(item.changed);
     }
     session.transport.reset();
@@ -750,8 +817,9 @@ Result<SessionPtr> start2(bool server, Limits limits)
   session->server = server;
   session->limits = limits;
   nghttp2_session_callbacks *callbacks = nullptr;
-  if (nghttp2_session_callbacks_new(&callbacks))
+  if (nghttp2_session_callbacks_new(&callbacks)) {
     return std::unexpected(std::make_error_code(std::errc::not_enough_memory));
+  }
 
   nghttp2_session_callbacks_set_on_begin_headers_callback(callbacks, begin_headers);
   nghttp2_session_callbacks_set_on_header_callback(callbacks, field);
@@ -768,8 +836,9 @@ Result<SessionPtr> start2(bool server, Limits limits)
   auto result = create(&session->native, callbacks, session.get(), options);
   nghttp2_option_del(options);
   nghttp2_session_callbacks_del(callbacks);
-  if (result)
+  if (result) {
     return std::unexpected(std::make_error_code(std::errc::not_enough_memory));
+  }
 
   // Give each stream room for several DATA frames, and multiplexed streams
   // separate connection credit. Only consumed bytes replenish stream credit.
@@ -780,8 +849,9 @@ Result<SessionPtr> start2(bool server, Limits limits)
     {NGHTTP2_SETTINGS_INITIAL_WINDOW_SIZE, window},
     {NGHTTP2_SETTINGS_ENABLE_PUSH, 0}};
   if (nghttp2_submit_settings(session->native, NGHTTP2_FLAG_NONE, settings, server ? 2 : 3) ||
-    nghttp2_session_set_local_window_size(session->native, NGHTTP2_FLAG_NONE, 0, 4 * 1024 * 1024))
+    nghttp2_session_set_local_window_size(session->native, NGHTTP2_FLAG_NONE, 0, 4 * 1024 * 1024)) {
     return std::unexpected(std::make_error_code(std::errc::protocol_error));
+  }
   return session;
 }
 
@@ -795,10 +865,12 @@ struct Registration {
   {
     std::lock_guard lock(session.mutex);
     auto it = session.streams.find(id);
-    if (!it->second.closed && !session.eof)
+    if (!it->second.closed && !session.eof) {
       session.reset(id, it->second, std::make_error_code(std::errc::operation_canceled));
-    if (session.bulk_sink == id)
+    }
+    if (session.bulk_sink == id) {
       session.bulk_sink = 0;
+    }
     session.streams.erase(it);
     signal(session.wake);
   }
@@ -809,8 +881,9 @@ struct Registration {
 Result<SessionPtr> connect2(std::unique_ptr<Stream> stream, Limits limits)
 {
   auto started = start2(false, limits);
-  if (!started)
+  if (!started) {
     return std::unexpected(started.error());
+  }
   auto &session = **started;
   session.secure = stream->tls.has_value();
   session.transport = std::move(stream);
@@ -831,14 +904,16 @@ Task<void> finish2(Session &session)
     std::lock_guard lock(session.mutex);
     if (!session.eof) {
       session.closing = true;
-      if (nghttp2_submit_goaway(session.native, NGHTTP2_FLAG_NONE, 0, NGHTTP2_NO_ERROR, nullptr, 0))
+      if (nghttp2_submit_goaway(session.native, NGHTTP2_FLAG_NONE, 0, NGHTTP2_NO_ERROR, nullptr, 0)) {
         session.reject();
+      }
       signal(session.wake);
     }
   }
   co_await session.done.receive();
-  if (session.error)
+  if (session.error) {
     co_await fail(session.error);
+  }
 }
 
 namespace {
@@ -891,8 +966,9 @@ std::pair<i32, Exchange *> submit(Session &session, const Origin &origin, Reques
 Task<std::unique_ptr<Reader>> open2(Session &session, const Origin &origin, Request &request, Response &head)
 {
   auto [id, item] = submit(session, origin, request, true);
-  if (!item)
+  if (!item) {
     co_await fail(std::errc::not_connected);
+  }
   auto reader = std::make_unique<Reader2>(session, id, *item);
   for (;;) {
     std::error_code error;
@@ -901,13 +977,16 @@ Task<std::unique_ptr<Reader>> open2(Session &session, const Origin &origin, Requ
       std::lock_guard lock(session.mutex);
       error = item->error;
       ready = item->headers;
-      if (ready)
+      if (ready) {
         head = std::move(item->response);
+      }
     }
-    if (error)
+    if (error) {
       co_await fail(error);
-    if (ready)
+    }
+    if (ready) {
       co_return std::unique_ptr<Reader>(std::move(reader));
+    }
     co_await item->changed.receive();
   }
 }
@@ -915,8 +994,9 @@ Task<std::unique_ptr<Reader>> open2(Session &session, const Origin &origin, Requ
 Task<Response> exchange2(Session &session, const Origin &origin, Request &request)
 {
   auto [id, item] = submit(session, origin, request, bool(request.sink));
-  if (!item)
+  if (!item) {
     co_await fail(std::errc::not_connected);
+  }
   Registration registration{session, id};
   co_await transfer(session, id, *item, request.source, &request.sink);
   co_return std::move(item->response);
@@ -927,8 +1007,9 @@ namespace {
 // The peer cannot advance a stream while its handler or body producer owns the next step.
 bool awaits_application(const Exchange &item)
 {
-  if (item.closed || item.error)
+  if (item.closed || item.error) {
     return false;
+  }
   bool readable = item.received || item.incoming.size() > item.read_offset;
   return item.need_data || (item.headers && !item.discard && readable);
 }
@@ -940,12 +1021,14 @@ std::chrono::steady_clock::time_point due(Session &session)
   auto expiry = session.opening;
   bool working = false;
   for (const auto &[id, item] : session.streams) {
-    if (!item.closed && !item.error)
+    if (!item.closed && !item.error) {
       expiry = std::min(expiry, item.deadline);
+    }
     working = working || awaits_application(item);
   }
-  if (!session.idle_timeout.count() || working)
+  if (!session.idle_timeout.count() || working) {
     return expiry;
+  }
 
   auto idle = session.idle_timeout;
   bool unused = session.streams.empty() && session.opening == Clock::time_point::max();
@@ -965,8 +1048,9 @@ std::chrono::steady_clock::time_point due(Session &session)
 Task<void> serve2(Stream &stream, Handler &handler, const ServerOptions &options)
 {
   auto started = start2(true, options.limits);
-  if (!started)
+  if (!started) {
     co_await fail(started.error());
+  }
   auto &session = **started;
   session.secure = stream.tls.has_value();
   session.stream_requests = options.stream_requests;

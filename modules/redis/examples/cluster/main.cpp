@@ -13,8 +13,9 @@ static weave::Task<void> example(weave::redis::ClusterOptions options)
   const std::string key = "weave:example:{cluster}:recipient";
   co_await cluster.set(key, "Ada");
   auto recipient = co_await cluster.get(key);
-  if (recipient)
+  if (recipient) {
     WEAVE_LOG_INFO("Recipient: %s", recipient->c_str());
+  }
 
   co_await cluster.disconnect();
 }
@@ -30,12 +31,15 @@ int main(int argc, char **argv)
   weave::redis::ClusterOptions options{.seeds = {{"127.0.0.1", *port}}};
   options.connection.plaintext = plaintext;
   options.connection.password = std::getenv("REDIS_PASSWORD");
-  if (const auto *user = std::getenv("REDIS_USER"))
+  if (const auto *user = std::getenv("REDIS_USER")) {
     options.connection.user = user;
+  }
   auto ctx = weave::Context::create();
-  if (!ctx)
+  if (!ctx) {
     return weave::report_error(ctx.error());
+  }
   auto completed = ctx->run(weave::timeout(std::chrono::seconds{10}, example(std::move(options))));
-  if (!completed)
+  if (!completed) {
     return weave::report_error(completed.error());
+  }
 }

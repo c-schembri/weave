@@ -41,10 +41,11 @@ static weave::Task<void> live(weave::Context &ctx, pg::Options options, std::str
     .handler =
       [&traces](const pg::TraceMessage &message) noexcept {
         if (message.direction == pg::TraceDirection::frontend && message.kind == 'Q') {
-          if (message.redacted)
+          if (message.redacted) {
             ++traces.redacted_queries;
-          else
+          } else {
             ++traces.visible_queries;
+          }
           std::string_view payload{reinterpret_cast<const char *>(message.payload.data()), message.payload.size()};
           traces.credential_exposed |= payload.find("ALTER USER") != std::string_view::npos;
           traces.credential_exposed |= payload.find("SCRAM-SHA-256$") != std::string_view::npos;
@@ -108,8 +109,9 @@ static weave::Task<void> live(weave::Context &ctx, pg::Options options, std::str
   renewed_options.password = replacement;
   auto renewed = co_await pg::connect(renewed_options);
   auto old = co_await weave::as_result(pg::connect(options));
-  if (!old)
+  if (!old) {
     std::printf("Old password rejection SQLSTATE: %s\n", pg::sqlstate(old.error()).c_str());
+  }
   check(!old && pg::sqlstate(old.error()) == "28P01");
   co_await renewed.disconnect();
 
@@ -211,15 +213,17 @@ int main()
   const std::array profiles{plain, secured};
   for (const auto &profile : profiles) {
     auto result = ctx->run(weave::timeout(20s, live(*ctx, profile, "O'Reilly\xc2\xadX\\new-password")));
-    if (!result)
+    if (!result) {
       return weave::report_error(result.error());
+    }
   }
   auto legacy = secured;
   legacy.user = "weave_md5";
   legacy.channel_binding = pg::ChannelBinding::disable;
   legacy.allow_md5_password = true;
-  if (auto result = ctx->run(weave::timeout(20s, legacy_changes(legacy))); !result)
+  if (auto result = ctx->run(weave::timeout(20s, legacy_changes(legacy))); !result) {
     return weave::report_error(result.error());
+  }
 
   auto blocking = pg::BlockingConnection::connect(secured);
   check(static_cast<bool>(blocking));
@@ -241,8 +245,9 @@ int main()
     }
     for (auto &job : jobs) {
       auto result = std::move(job).get();
-      if (!result)
+      if (!result) {
         return weave::report_error(result.error());
+      }
     }
   }
 #endif

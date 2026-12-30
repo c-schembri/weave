@@ -22,8 +22,9 @@ Result<std::string> digest(std::string_view input)
 {
   std::array<unsigned char, 32> bytes;
   unsigned size = 0;
-  if (EVP_Digest(input.data(), input.size(), bytes.data(), &size, EVP_sha256(), nullptr) != 1 || size != bytes.size())
+  if (EVP_Digest(input.data(), input.size(), bytes.data(), &size, EVP_sha256(), nullptr) != 1 || size != bytes.size()) {
     return std::unexpected(std::make_error_code(std::errc::io_error));
+  }
   constexpr std::string_view hex = "0123456789abcdef";
   std::string result;
   result.reserve(64);
@@ -73,66 +74,79 @@ void phase(RunState &state, db::MigrationPhase value, u64 version = 0)
 template <class T>
 Result<T> scalar(const ResultSet &result, std::string_view name)
 {
-  if (result.rows.size() != 1)
+  if (result.rows.size() != 1) {
     return std::unexpected(make_error_code(ClientError::protocol));
+  }
   return result.rows[0][name].template as<T>();
 }
 
 Task<void> command(RunState &state, std::string sql)
 {
   co_await Access::execute(state.lease, std::move(sql));
-  if (!Access::idle(state.lease))
+  if (!Access::idle(state.lease)) {
     co_await fail(migration_error(MigrationError::transaction_changed));
+  }
 }
 
 Task<void> ownership(RunState &state)
 {
-  if (!Access::idle(state.lease))
+  if (!Access::idle(state.lease)) {
     co_await fail(migration_error(MigrationError::transaction_changed));
+  }
   auto result = co_await Access::execute(
     state.lease,
     "SELECT IS_USED_LOCK(" + state.lock + ") = CONNECTION_ID() AS owned");
   auto owned = scalar<bool>(result, "owned");
-  if (!owned || !*owned)
+  if (!owned || !*owned) {
     co_await fail(migration_error(MigrationError::invalid_session));
+  }
 }
 
 Task<void> initialize(RunState &state, std::span<const db::Migration> manifest)
 {
-  if (auto valid = db::detail::validate_manifest(manifest); !valid)
+  if (auto valid = db::detail::validate_manifest(manifest); !valid) {
     co_await fail(valid.error());
-  if (state.options.lock_timeout < std::chrono::milliseconds::zero() ||
-    state.options.lock_timeout > std::chrono::hours{24})
-    co_await fail(migration_error(MigrationError::invalid_description));
-  for (const auto &entry : manifest) {
-    if (!detail::migration_utf8(entry.name))
-      co_await fail(migration_error(MigrationError::invalid_description));
-    if (entry.transaction != db::MigrationTransaction::none)
-      co_await fail(migration_error(MigrationError::unsupported));
   }
-  if (auto ready = state.lease.acquire(); !ready)
+  if (state.options.lock_timeout < std::chrono::milliseconds::zero() ||
+    state.options.lock_timeout > std::chrono::hours{24}) {
+    co_await fail(migration_error(MigrationError::invalid_description));
+  }
+  for (const auto &entry : manifest) {
+    if (!detail::migration_utf8(entry.name)) {
+      co_await fail(migration_error(MigrationError::invalid_description));
+    }
+    if (entry.transaction != db::MigrationTransaction::none) {
+      co_await fail(migration_error(MigrationError::unsupported));
+    }
+  }
+  if (auto ready = state.lease.acquire(); !ready) {
     co_await fail(ready.error());
+  }
   auto current = co_await Access::execute(
     state.lease,
     "SELECT DATABASE() AS database_name, @@lower_case_table_names AS folded");
   auto folding = scalar<unsigned>(current, "folded");
-  if (!folding)
+  if (!folding) {
     co_await fail(folding.error());
+  }
   state.folded = *folding != 0;
   if (state.options.schema.empty()) {
     auto name = scalar<std::string>(current, "database_name");
-    if (!name)
+    if (!name) {
       co_await fail(migration_error(MigrationError::invalid_description));
+    }
     state.options.schema = std::move(*name);
   }
-  if (state.options.history_schema.empty())
+  if (state.options.history_schema.empty()) {
     state.options.history_schema = state.options.schema;
+  }
 
   auto space = detail::migration_identifier(state.options.schema);
   auto history_space = detail::migration_identifier(state.options.history_schema);
   auto table = detail::migration_identifier(state.options.history_table);
-  if (!space || !history_space || !table)
+  if (!space || !history_space || !table) {
     co_await fail(migration_error(MigrationError::invalid_description));
+  }
   state.table = *history_space + "." + *table;
   for (const auto &entry : manifest) {
     Plan plan;
@@ -152,18 +166,21 @@ Task<void> initialize(RunState &state, std::span<const db::Migration> manifest)
               detail::migration_literal(replacement) + ") = BINARY LOWER(" +
               detail::migration_literal(state.options.history_table) + "))) AS reserved");
           auto reserved = scalar<bool>(protected_name, "reserved");
-          if (!reserved || *reserved)
+          if (!reserved || *reserved) {
             co_await fail(migration_error(MigrationError::invalid_description));
+          }
         }
         auto sql = detail::compile_migration(operation, state.options);
-        if (!sql)
+        if (!sql) {
           co_await fail(sql.error());
+        }
         statements->push_back(std::move(*sql));
       }
     }
     auto checksum = digest(db::detail::canonical_migration(entry, state.options.schema));
-    if (!checksum)
+    if (!checksum) {
       co_await fail(checksum.error());
+    }
     state.checksums.push_back(std::move(*checksum));
     state.plans.push_back(std::move(plan));
   }
@@ -178,8 +195,9 @@ Task<void> initialize(RunState &state, std::span<const db::Migration> manifest)
         detail::migration_literal(lock_table) + ") AS name");
     auto normalized_space = scalar<std::string>(normalized, "space");
     auto normalized_table = scalar<std::string>(normalized, "name");
-    if (!normalized_space || !normalized_table)
+    if (!normalized_space || !normalized_table) {
       co_await fail(make_error_code(ClientError::protocol));
+    }
     lock_space = std::move(*normalized_space);
     lock_table = std::move(*normalized_table);
   }
@@ -188,25 +206,29 @@ Task<void> initialize(RunState &state, std::span<const db::Migration> manifest)
   identity.text(lock_space);
   identity.text(lock_table);
   auto key = digest(std::move(identity).finish());
-  if (!key)
+  if (!key) {
     co_await fail(key.error());
+  }
   state.lock = detail::migration_literal(*key);
   phase(state, db::MigrationPhase::lock);
   auto existing = co_await Access::execute(
     state.lease,
     "SELECT COALESCE(IS_USED_LOCK(" + state.lock + ") = CONNECTION_ID(), 0) AS owned");
   auto owned = scalar<bool>(existing, "owned");
-  if (!owned || *owned)
+  if (!owned || *owned) {
     co_await fail(migration_error(MigrationError::invalid_session));
+  }
   const auto timeout = std::to_string(state.options.lock_timeout.count() / 1000.0);
   auto acquired = co_await Access::execute(
     state.lease,
     "SELECT GET_LOCK(" + state.lock + "," + timeout + ") AS acquired");
   auto locked = scalar<int>(acquired, "acquired");
-  if (!locked)
+  if (!locked) {
     co_await fail(migration_error(MigrationError::invalid_session));
-  if (*locked != 1)
+  }
+  if (*locked != 1) {
     co_await fail(migration_error(MigrationError::lock_timeout));
+  }
   state.locked = true;
 }
 
@@ -224,12 +246,14 @@ Task<void> read_history(RunState &state)
     "SELECT ENGINE AS engine, TABLE_TYPE AS kind FROM information_schema.tables WHERE " +
       (state.folded ? space_comparison : "BINARY TABLE_SCHEMA = BINARY " + space_name) + " AND " +
       (state.folded ? table_comparison : "BINARY TABLE_NAME = BINARY " + table_name));
-  if (present.rows.empty())
+  if (present.rows.empty()) {
     co_return;
+  }
   auto engine = scalar<std::string_view>(present, "engine");
   auto kind = scalar<std::string_view>(present, "kind");
-  if (!engine || !kind || *engine != "InnoDB" || *kind != "BASE TABLE")
+  if (!engine || !kind || *engine != "InnoDB" || *kind != "BASE TABLE") {
     co_await fail(migration_error(MigrationError::history_mismatch));
+  }
   state.history_exists = true;
   auto stored = co_await Access::execute(
     state.lease,
@@ -242,8 +266,9 @@ Task<void> read_history(RunState &state)
     auto status = row["state"].as<std::string>();
     auto timestamp = row["applied_at"].as<std::optional<std::string>>();
     auto format = row["description_format"].as<unsigned>();
-    if (!version || !name || !checksum || !status || !timestamp || !format || *format != 1)
+    if (!version || !name || !checksum || !status || !timestamp || !format || *format != 1) {
       co_await fail(migration_error(MigrationError::history_mismatch));
+    }
     state.history.push_back(
       {*version, std::move(*name), std::move(*checksum), std::move(*status), timestamp->value_or("")});
   }
@@ -258,8 +283,9 @@ Task<void> change(RunState &state, const db::Migration &entry, std::size_t index
     auto marked = co_await Access::execute(
       state.lease,
       "UPDATE " + state.table + " SET state='reverting' WHERE version=" + version + " AND state='applied'");
-    if (marked.affected_rows != 1)
+    if (marked.affected_rows != 1) {
       co_await fail(migration_error(MigrationError::history_mismatch));
+    }
   } else {
     co_await command(
       state,
@@ -277,15 +303,17 @@ Task<void> change(RunState &state, const db::Migration &entry, std::size_t index
     auto erased = co_await Access::execute(
       state.lease,
       "DELETE FROM " + state.table + " WHERE version=" + version + " AND state='reverting'");
-    if (erased.affected_rows != 1)
+    if (erased.affected_rows != 1) {
       co_await fail(migration_error(MigrationError::history_mismatch));
+    }
   } else {
     auto completed = co_await Access::execute(
       state.lease,
       "UPDATE " + state.table + " SET state='applied',applied_at=UTC_TIMESTAMP(6) WHERE version=" + version +
         " AND state='applying'");
-    if (completed.affected_rows != 1)
+    if (completed.affected_rows != 1) {
       co_await fail(migration_error(MigrationError::history_mismatch));
+    }
   }
 }
 
@@ -293,11 +321,13 @@ Task<RunResult> execute(RunState &state, std::span<const db::Migration> manifest
 {
   co_await initialize(state, manifest);
   co_await read_history(state);
-  if (auto valid = db::detail::validate_history(manifest, state.history, state.checksums); !valid)
+  if (auto valid = db::detail::validate_history(manifest, state.history, state.checksums); !valid) {
     co_await fail(valid.error());
+  }
   RunResult result;
-  if (!state.history.empty())
+  if (!state.history.empty()) {
     result.report.version = state.history.back().version;
+  }
   if (mode == Mode::status) {
     for (std::size_t index = 0; index < manifest.size(); ++index) {
       const bool applied = index < state.history.size();
@@ -311,8 +341,9 @@ Task<RunResult> execute(RunState &state, std::span<const db::Migration> manifest
   }
   if (mode == Mode::rollback) {
     auto range = db::detail::reverse_migrations(manifest, state.history.size(), steps);
-    if (!range)
+    if (!range) {
       co_await fail(range.error());
+    }
     for (std::size_t end = range->last; end > range->first; --end) {
       co_await change(state, manifest[end - 1], end - 1, true);
       ++result.report.reverted;
@@ -321,10 +352,12 @@ Task<RunResult> execute(RunState &state, std::span<const db::Migration> manifest
     co_return result;
   }
   auto range = db::detail::forward_migrations(manifest, state.history.size(), state.options.target);
-  if (!range)
+  if (!range) {
     co_await fail(range.error());
-  if (range->first == range->last)
+  }
+  if (range->first == range->last) {
     co_return result;
+  }
   if (!state.history_exists) {
     co_await command(
       state,
@@ -345,16 +378,18 @@ Task<RunResult> execute(RunState &state, std::span<const db::Migration> manifest
 
 Task<void> cleanup(RunState &state)
 {
-  if (!state.lease.connection->open() || !state.locked)
+  if (!state.lease.connection->open() || !state.locked) {
     co_return;
+  }
   if (!Access::idle(state.lease)) {
     Access::close(state.lease);
     co_await fail(migration_error(MigrationError::transaction_changed));
   }
   auto released = co_await Access::execute(state.lease, "SELECT RELEASE_LOCK(" + state.lock + ") AS released");
   auto value = scalar<int>(released, "released");
-  if (!value || *value != 1)
+  if (!value || *value != 1) {
     co_await fail(migration_error(MigrationError::invalid_session));
+  }
   state.locked = false;
 }
 
@@ -366,16 +401,19 @@ Task<RunResult> run(
   std::size_t steps)
 {
   RunState state{std::move(lease), std::move(options)};
-  if (state.options.failure)
+  if (state.options.failure) {
     *state.options.failure = {};
+  }
   auto result = co_await as_result(execute(state, manifest, mode, steps));
   if (!result) {
     state.failure.error = result.error();
     auto diagnostic = state.lease.connection->last_failure();
-    if (diagnostic && *diagnostic && server_error((*diagnostic)->number) == result.error())
+    if (diagnostic && *diagnostic && server_error((*diagnostic)->number) == result.error()) {
       state.failure.message = (*diagnostic)->message;
-    if (state.failure.message.empty())
+    }
+    if (state.failure.message.empty()) {
       state.failure.message = result.error().message();
+    }
   }
   auto operation = timeout(std::chrono::seconds{5}, cleanup(state));
   weave::detail::TaskAccess::bind(operation, {});
@@ -390,10 +428,12 @@ Task<RunResult> run(
       result = std::unexpected(cleaned.error());
     }
   }
-  if (state.options.failure && !result)
+  if (state.options.failure && !result) {
     *state.options.failure = std::move(state.failure);
-  if (!result)
+  }
+  if (!result) {
     co_await fail(result.error());
+  }
   co_return std::move(*result);
 }
 

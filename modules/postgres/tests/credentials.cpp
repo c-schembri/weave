@@ -295,8 +295,9 @@ static weave::Task<void> peer(weave::TcpListener &listener)
   co_await socket.read_exactly(header);
   wire::Reader reader{header};
   auto size = reader.integer();
-  if (size < 8 || size > 65536)
+  if (size < 8 || size > 65536) {
     co_await weave::fail(std::errc::bad_message);
+  }
 
   wire::Bytes body(size - 4);
   co_await socket.read_exactly(body);
@@ -315,8 +316,9 @@ static weave::Task<void> reset_case(weave::Context &ctx, bool observed, bool exe
 {
   auto listener = co_await weave::tcp::listen("127.0.0.1", 0);
   auto server = ctx.spawn(peer(listener));
-  if (!server)
+  if (!server) {
     co_await weave::fail(server.error());
+  }
 
   pg::Options initial;
   initial.host = "127.0.0.1";
@@ -331,14 +333,16 @@ static weave::Task<void> reset_case(weave::Context &ctx, bool observed, bool exe
                          : connection.reset(std::move(secrets.options));
     if (execute) {
       auto invalid = co_await weave::as_result(std::move(task));
-      if (invalid || invalid.error() != std::errc::invalid_argument)
+      if (invalid || invalid.error() != std::errc::invalid_argument) {
         co_await weave::fail(std::errc::bad_message);
+      }
     }
   }
   CHECK(secrets.cleansed());
 
-  if (auto closed = connection.close(); !closed)
+  if (auto closed = connection.close(); !closed) {
     co_await weave::fail(closed.error());
+  }
   co_await std::move(*server);
 }
 
@@ -361,14 +365,16 @@ static bool inline_cleansed(const std::string &text, const char *previous, std::
 {
   auto address = reinterpret_cast<std::uintptr_t>(std::addressof(text));
   auto pointer = reinterpret_cast<std::uintptr_t>(previous);
-  if (pointer < address || pointer - address > sizeof(text) || size > sizeof(text) - (pointer - address))
+  if (pointer < address || pointer - address > sizeof(text) || size > sizeof(text) - (pointer - address)) {
     return false;
+  }
 
   // Only inspect known character bytes in a still-live object, never freed storage or padding.
   auto *representation = reinterpret_cast<const unsigned char *>(std::addressof(text));
   for (std::size_t index = 0; index < size; ++index) {
-    if (representation[pointer - address + index] != 0)
+    if (representation[pointer - address + index] != 0) {
       return false;
+    }
   }
   return true;
 }

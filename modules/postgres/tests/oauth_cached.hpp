@@ -46,8 +46,9 @@ TEST_CASE("Explicit discovery identifiers derive literal issuers and pin server 
     "https://issuer.example/.well-known/openid-configuration/.well-known/openid-configuration",
     "https://issuer.example/.well-known/openid-configuration?query",
     "https://issuer.example/.well-known/openid-configuration#fragment"};
-  for (auto value : invalid)
+  for (auto value : invalid) {
     CHECK_FALSE(wire::oauth_identity(value));
+  }
 }
 
 enum class CachedMode {
@@ -94,8 +95,9 @@ static weave::Task<void> cached_peer(
   std::array<std::byte, 8> ssl;
   co_await socket.read_exactly(ssl);
   wire::Reader reader{ssl};
-  if (reader.integer() != 8 || reader.integer() != 80877103)
+  if (reader.integer() != 8 || reader.integer() != 80877103) {
     co_await weave::fail(std::errc::bad_message);
+  }
   constexpr std::array selected{std::byte{'S'}};
   co_await socket.write_all(selected);
   auto stream = co_await weave::tls::server(std::move(socket), tls);
@@ -122,8 +124,9 @@ static weave::Task<void> cached_peer(
     "n,,\x01"
     "auth=Bearer abc\x01\x01",
     37};
-  if (initial.first != 'p' || !std::ranges::equal(initial.second, bytes(token)))
+  if (initial.first != 'p' || !std::ranges::equal(initial.second, bytes(token))) {
     co_await weave::fail(std::errc::bad_message);
+  }
   if (mode == CachedMode::rejected || mode == CachedMode::rejected_success || mode == CachedMode::retarget) {
     auto discovery = mode == CachedMode::retarget
       ? R"({"status":"invalid_token","openid-configuration":"https://attacker.example/.well-known/openid-configuration"})"
@@ -134,8 +137,9 @@ static weave::Task<void> cached_peer(
       co_return;
     }
     auto dummy = co_await receive(stream);
-    if (dummy.first != 'p' || dummy.second != wire::Bytes{std::byte{1}})
+    if (dummy.first != 'p' || dummy.second != wire::Bytes{std::byte{1}}) {
       co_await weave::fail(std::errc::bad_message);
+    }
     if (mode == CachedMode::rejected_success) {
       co_await send_auth(stream, 0);
     } else {
@@ -161,8 +165,9 @@ static weave::Task<void> cached_peer(
   packet.message('Z', ready);
   co_await stream.write_all(packet.bytes);
   auto terminated = co_await receive(stream);
-  if (terminated.first != 'X')
+  if (terminated.first != 'X') {
     co_await weave::fail(std::errc::bad_message);
+  }
   static_cast<void>(co_await weave::as_result(stream.shutdown()));
 }
 
@@ -180,8 +185,9 @@ static weave::Task<void> cached_scenario(
       ++counts->flow.callbacks;
       co_await weave::sleep_for(20ms);
       if (!counts->flow.discovery_closed || request.issuer != "https://issuer.example/tenant" ||
-        request.scope != "read write")
+        request.scope != "read write") {
         co_await weave::fail(std::errc::bad_message);
+      }
       auto token = pg::OAuthToken::parse("abc");
       co_return std::move(*token);
     },
@@ -192,24 +198,29 @@ static weave::Task<void> cached_scenario(
       if (request.issuer != "https://issuer.example/tenant" ||
         request.openid_configuration != "https://issuer.example/tenant/.well-known/openid-configuration" ||
         request.scope != scope || request.scope_explicit != explicit_scope || request.user != "user" ||
-        request.database != "user" || !request.client_secret || request.client_secret->value() != "configured-secret")
+        request.database != "user" || !request.client_secret || request.client_secret->value() != "configured-secret") {
         return std::unexpected(std::make_error_code(std::errc::bad_message));
-      if (mode == CachedMode::miss)
+      }
+      if (mode == CachedMode::miss) {
         return std::optional<pg::OAuthToken>{};
-      if (mode == CachedMode::error)
+      }
+      if (mode == CachedMode::error) {
         return std::unexpected(std::make_error_code(std::errc::permission_denied));
+      }
       auto token = pg::OAuthToken::parse("abc");
       counts->token.emplace(token->value());
       if (mode == CachedMode::moved_token) {
         auto owner = std::move(*token);
         return std::optional{std::move(*token)};
       }
-      if (mode == CachedMode::cancelled)
+      if (mode == CachedMode::cancelled) {
         counts->cancellation.cancel();
+      }
       return std::optional{std::move(*token)};
     });
-  if (!provider)
+  if (!provider) {
     co_await weave::fail(provider.error());
+  }
   pg::Options options;
   options.host = "127.0.0.1";
   options.port = listener.local_port();
@@ -219,40 +230,50 @@ static weave::Task<void> cached_scenario(
   options.authentication.methods = {pg::Authentication::oauth};
   options.connect_timeout = 2s;
   options.oauth = policy();
-  if (mode != CachedMode::literal_issuer)
+  if (mode != CachedMode::literal_issuer) {
     options.oauth->issuer += "/.well-known/openid-configuration";
-  if (mode != CachedMode::absent_scope)
+  }
+  if (mode != CachedMode::absent_scope) {
     options.oauth->scope = mode == CachedMode::empty_scope ? "" : "read write";
+  }
   options.oauth->provider = *provider;
   auto secret = pg::OAuthClientSecret::parse("configured-secret");
   options.oauth->client_secret = std::move(*secret);
-  if (mode == CachedMode::binding)
+  if (mode == CachedMode::binding) {
     options.channel_binding = pg::ChannelBinding::require;
+  }
   auto client = [options = std::move(options), mode]() mutable -> weave::Task<void> {
     auto result = co_await weave::as_result(pg::connect(std::move(options)));
     bool success = mode == CachedMode::hit || mode == CachedMode::absent_scope || mode == CachedMode::empty_scope ||
       falls_back(mode);
     if (success) {
-      if (!result)
+      if (!result) {
         co_await weave::fail(result.error());
+      }
       co_await result->disconnect();
       co_return;
     }
     std::error_code expected = pg::Error::authentication;
-    if (mode == CachedMode::error)
+    if (mode == CachedMode::error) {
       expected = std::make_error_code(std::errc::permission_denied);
-    if (mode == CachedMode::rejected)
+    }
+    if (mode == CachedMode::rejected) {
       expected = pg::sql_error("28000");
-    if (mode == CachedMode::other_method)
+    }
+    if (mode == CachedMode::other_method) {
       expected = pg::Error::authentication;
-    if (mode == CachedMode::cancelled)
+    }
+    if (mode == CachedMode::cancelled) {
       expected = std::make_error_code(std::errc::operation_canceled);
-    if (result || result.error() != expected)
+    }
+    if (result || result.error() != expected) {
       co_await weave::fail(std::errc::bad_message);
+    }
   };
   auto job = ctx.spawn(client(), {.cancel = counts->cancellation.token()});
-  if (!job)
+  if (!job) {
     co_await weave::fail(job.error());
+  }
   auto joined = [&job]() -> weave::Task<void> {
     co_await std::move(*job);
   };
@@ -260,13 +281,16 @@ static weave::Task<void> cached_scenario(
   bool no_lookup = mode == CachedMode::literal_issuer || mode == CachedMode::binding ||
     mode == CachedMode::other_method || mode == CachedMode::no_challenge;
   if (counts->lookups != (no_lookup ? 0u : 1u) || counts->flow.callbacks != (falls_back(mode) ? 1u : 0u) ||
-    counts->flow.connections != (falls_back(mode) ? 2u : 1u))
+    counts->flow.connections != (falls_back(mode) ? 2u : 1u)) {
     co_await weave::fail(std::errc::bad_message);
-  if (counts->token && !counts->token->cleansed())
+  }
+  if (counts->token && !counts->token->cleansed()) {
     co_await weave::fail(std::errc::bad_message);
+  }
   auto unused = co_await weave::as_result(weave::timeout(5ms, fallback.accept()));
-  if (unused || unused.error() != std::errc::timed_out)
+  if (unused || unused.error() != std::errc::timed_out) {
     co_await weave::fail(std::errc::bad_message);
+  }
 }
 
 TEST_CASE("Cached tokens use one protected connection; misses discover and errors never refresh or fail over")

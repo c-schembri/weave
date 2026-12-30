@@ -48,13 +48,15 @@ int main(int argc, char **argv)
   }
 
   const char *host = local ? argv[10] : "localhost";
-  if (retry)
+  if (retry) {
     host = "localhost,localhost";
+  }
   const char *encryption = "disable";
-  if (mode == "gss_prefer")
+  if (mode == "gss_prefer") {
     encryption = "prefer";
-  else if (mode.starts_with("gss_") && mode != "gss_auth")
+  } else if (mode.starts_with("gss_") && mode != "gss_auth") {
     encryption = "require";
+  }
 
   std::string application = "health_" + std::string{mode} + "_native";
   const std::array<const char *, 17> keys{

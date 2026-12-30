@@ -144,13 +144,15 @@ static void blocking_cancel(weave::pg::BlockingConnection &connection, weave::pg
       check(active->size() == 1 && active->front().rows.size() == 1 && active->front().rows.front().size() == 1);
       if (active->front().rows.front().front().bytes() == "t") {
         auto status = handle.request_blocking();
-        if (!status)
+        if (!status) {
           cancel_error = status.error();
-        else
+        } else {
           dispatched = true;
+        }
 
-        if (auto finish = observer->disconnect(); !finish && !cancel_error)
+        if (auto finish = observer->disconnect(); !finish && !cancel_error) {
           cancel_error = finish.error();
+        }
         return;
       }
       std::this_thread::sleep_for(std::chrono::milliseconds{10});
@@ -218,8 +220,9 @@ int main()
           jobs.push_back(std::move(*job));
         }
 
-        for (auto &job : jobs)
+        for (auto &job : jobs) {
           check(std::move(job).get().has_value());
+        }
       }
     }
 #endif

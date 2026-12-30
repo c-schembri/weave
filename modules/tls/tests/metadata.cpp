@@ -53,12 +53,15 @@ static bool transfer(weave::detail::TlsEngine &from, weave::detail::TlsEngine &t
   std::array<std::byte, 32768> buffer;
   for (;;) {
     auto count = from.output(buffer);
-    if (!count)
+    if (!count) {
       return false;
-    if (!*count)
+    }
+    if (!*count) {
       return true;
-    if (!to.input(std::span{buffer}.first(*count)))
+    }
+    if (!to.input(std::span{buffer}.first(*count))) {
       return false;
+    }
   }
 }
 
@@ -69,22 +72,27 @@ static bool handshake(weave::detail::TlsEngine &client, weave::detail::TlsEngine
   for (int index = 0; index < 100; ++index) {
     if (!connected) {
       auto step = client.handshake();
-      if (step.action == weave::detail::TlsAction::failed)
+      if (step.action == weave::detail::TlsAction::failed) {
         return false;
+      }
       connected = step.action == weave::detail::TlsAction::ready;
     }
-    if (!transfer(client, server))
+    if (!transfer(client, server)) {
       return false;
+    }
     if (!accepted) {
       auto step = server.handshake();
-      if (step.action == weave::detail::TlsAction::failed)
+      if (step.action == weave::detail::TlsAction::failed) {
         return false;
+      }
       accepted = step.action == weave::detail::TlsAction::ready;
     }
-    if (!transfer(server, client))
+    if (!transfer(server, client)) {
       return false;
-    if (connected && accepted)
+    }
+    if (connected && accepted) {
       return true;
+    }
   }
   return false;
 }
@@ -182,8 +190,9 @@ int main()
         check(!info->session_reused && static_cast<bool>(info->peer));
         identity(*info->peer, leaf);
         check(static_cast<bool>(remote->peer) == (identified && mode != weave::TlsClientAuth::none));
-        if (remote->peer)
+        if (remote->peer) {
           identity(*remote->peer, client_leaf);
+        }
         auto original = client->peer_identity();
         check(original && original->certificate == info->peer->certificate && original->sha256 == info->peer->sha256);
         auto retained = *info;
@@ -199,8 +208,9 @@ int main()
   }
   const std::array sessions{weave::TlsSessionMode::stateful, weave::TlsSessionMode::tickets};
   for (auto version : versions) {
-    for (auto mode : sessions)
+    for (auto mode : sessions) {
       resumed(certificates, version, mode, leaf, client_leaf);
+    }
   }
   std::printf("TLS metadata controls passed: %d checks\n", checks);
 }

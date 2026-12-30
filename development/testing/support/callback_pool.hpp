@@ -15,8 +15,9 @@ public:
 
   CallbackGroup(std::size_t count, std::size_t size)
   {
-    for (std::size_t i = 0; i < count; ++i)
+    for (std::size_t i = 0; i < count; ++i) {
       clients.push_back(std::make_unique<Client>(loop, size));
+    }
   }
 
   ~CallbackGroup()
@@ -50,10 +51,14 @@ public:
 
   void close()
   {
-    for (auto &client : clients)
+    for (auto &client : clients) {
       client->close();
-    while (std::any_of(clients.begin(), clients.end(), [](const auto &client) { return !client->is_closed(); }))
+    }
+    while (std::any_of(clients.begin(), clients.end(), [](const auto &client) {
+      return !client->is_closed();
+    })) {
       loop.once();
+    }
   }
 };
 
@@ -81,10 +86,11 @@ class CallbackPool {
                                    r.result.reset();
                                    result.set_value(ok);
                                  }};
-                   if (remote.connect)
+                   if (remote.connect) {
                      remote.client.connect(remote.port, done);
-                   else
+                   } else {
                      remote.client.exchange(remote.rounds, remote.validate, done);
+                   }
                  }};
     }
 
@@ -107,8 +113,9 @@ class CallbackPool {
     {
       stop = {this, [](void *data) {
                 auto &worker = *static_cast<Worker *>(data);
-                for (auto *remote : worker.clients)
+                for (auto *remote : worker.clients) {
                   remote->client.close();
+                }
                 worker.loop.close_wakeup();
               }};
     }
@@ -122,15 +129,19 @@ public:
   CallbackPool(std::size_t workers, std::size_t connections, std::size_t size)
   {
     weave::detail::require(workers != 0);
-    for (std::size_t i = 0; i < workers; ++i)
+    for (std::size_t i = 0; i < workers; ++i) {
       workers_.push_back(std::make_unique<Worker>());
+    }
     for (std::size_t i = 0; i < connections; ++i) {
       auto &worker = *workers_[i % workers];
       clients_.push_back(std::make_unique<Remote>(worker.loop, size));
       worker.clients.push_back(clients_.back().get());
     }
-    for (auto &worker : workers_)
-      worker->thread = std::thread([ptr = worker.get()] { ptr->loop.run(); });
+    for (auto &worker : workers_) {
+      worker->thread = std::thread([ptr = worker.get()] {
+        ptr->loop.run();
+      });
+    }
   }
 
   ~CallbackPool()
@@ -167,12 +178,15 @@ public:
 
   void stop()
   {
-    if (std::exchange(stopped_, true))
+    if (std::exchange(stopped_, true)) {
       return;
-    for (auto &worker : workers_)
+    }
+    for (auto &worker : workers_) {
       worker->loop.post(worker->stop);
-    for (auto &worker : workers_)
+    }
+    for (auto &worker : workers_) {
       worker->thread.join();
+    }
   }
 };
 

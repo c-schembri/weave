@@ -29,8 +29,9 @@ static void verify(bool condition, const char *description)
 static weave::Task<void> qualify(weave::u16 port, std::string ca, std::string password)
 {
   auto credentials = weave::TlsContext::client({.ca_file = std::move(ca)});
-  if (!credentials)
+  if (!credentials) {
     co_await weave::fail(credentials.error());
+  }
   weave::mysql::Options options{
     .port = port,
     .user = "weave",
@@ -123,12 +124,14 @@ static weave::Task<void> qualify(weave::u16 port, std::string ca, std::string pa
 
 int main(int argc, char **argv)
 {
-  if (argc != 4)
+  if (argc != 4) {
     return 2;
+  }
   auto port = weave::parse_port(argv[1]);
   auto ctx = weave::Context::create();
-  if (!port || !ctx)
+  if (!port || !ctx) {
     return 2;
+  }
 
   auto result = ctx->run(weave::timeout(30s, qualify(*port, argv[2], argv[3])));
   if (!result) {
@@ -136,14 +139,16 @@ int main(int argc, char **argv)
     return 1;
   }
   auto tls = weave::TlsContext::client({.ca_file = argv[2]});
-  if (!tls)
+  if (!tls) {
     return 1;
+  }
   qualify_blocking({.port = *port, .user = "weave", .password = argv[3], .database = "weave_test", .tls = *tls});
 #if defined(WEAVE_MYSQL_TEST_RUNTIME)
   auto runtime = weave::Runtime::create({.workers = 4, .scheduler = weave::Scheduler::work_stealing});
   verify(bool(runtime), "multicore Runtime");
-  if (!runtime)
+  if (!runtime) {
     return 1;
+  }
   auto concurrent = runtime->run(
     weave::timeout(
       10s,

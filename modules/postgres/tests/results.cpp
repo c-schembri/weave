@@ -130,8 +130,9 @@ static weave::Task<void> exercise(weave::Context &ctx, pg::Options options, std:
     auto job = ctx.spawn(connection.query_outcomes("PROBE"), {.cancel = cancellation.token()});
     check(job.has_value());
     check(co_await markers.receive() == 1);
-    while (ctx.metrics().submitted == ctx.metrics().completed)
+    while (ctx.metrics().submitted == ctx.metrics().completed) {
       co_await ctx.yield();
+    }
     check(ctx.metrics().submitted == ctx.metrics().completed + 1);
     cancellation.cancel();
     auto result = co_await weave::as_result(std::move(*job));
@@ -143,20 +144,23 @@ static weave::Task<void> exercise(weave::Context &ctx, pg::Options options, std:
   auto result = co_await weave::as_result(connection.query_outcomes("PROBE"));
   if (mode != "normal") {
     check(!result && !connection.open());
-    if (mode == "oversized" || mode == "retained_resource")
+    if (mode == "oversized" || mode == "retained_resource") {
       check(result.error() == pg::Error::resource_limit);
-    else if (mode == "unexpected_copy")
+    } else if (mode == "unexpected_copy") {
       check(result.error() == pg::Error::unexpected_copy);
-    else if (mode != "eof")
+    } else if (mode != "eof") {
       check(result.error() == pg::Error::protocol);
-    if (mode == "retained_resource")
+    }
+    if (mode == "retained_resource") {
       check(connection.last_error().message().size() == 3500);
-    if (mode == "oversized" || mode == "retained_resource")
+    }
+    if (mode == "oversized" || mode == "retained_resource") {
       check(pg::status_name(result.error()) == "resource_limit");
-    else if (mode == "unexpected_copy")
+    } else if (mode == "unexpected_copy") {
       check(pg::status_name(result.error()) == "unexpected_copy");
-    else if (mode != "eof")
+    } else if (mode != "eof") {
       check(pg::status_name(result.error()) == "protocol_error");
+    }
     co_return;
   }
   check(result.has_value());
@@ -171,8 +175,9 @@ static weave::Task<void> exercise(weave::Context &ctx, pg::Options options, std:
 
 int main(int argc, char **argv)
 {
-  if (argc != 3)
+  if (argc != 3) {
     return 1;
+  }
   auto port = weave::parse_port(argv[1]);
   check(port.has_value());
   pg::Options options{.host = "127.0.0.1", .port = *port, .user = "test", .plaintext = true};
@@ -206,8 +211,9 @@ int main(int argc, char **argv)
     }
     for (auto &job : jobs) {
       auto result = std::move(job).get();
-      if (!result)
+      if (!result) {
         return weave::report_error(result.error());
+      }
     }
   }
 #endif
@@ -215,8 +221,9 @@ int main(int argc, char **argv)
     auto ctx = weave::Context::create();
     check(ctx.has_value());
     auto result = ctx->run(weave::timeout(10s, exercise(*ctx, options, mode)));
-    if (!result)
+    if (!result) {
       return weave::report_error(result.error());
+    }
   }
   std::printf("Result session controls passed: %u checks\n", checks.load());
 }

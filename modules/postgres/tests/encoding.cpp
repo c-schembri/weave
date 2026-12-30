@@ -87,8 +87,9 @@ TEST_CASE("PostgreSQL encodings have bounded canonical metadata and documented a
     Alias{"ALT", pg::Encoding::win866},
     Alias{"WIN", pg::Encoding::win1251},
     Alias{"KOI8", pg::Encoding::koi8r}};
-  for (const auto &alias : aliases)
+  for (const auto &alias : aliases) {
     CHECK(pg::parse_encoding(alias.name) == alias.encoding);
+  }
 
   const std::array invalid{
     std::string{},
@@ -153,8 +154,9 @@ TEST_CASE("PostgreSQL multibyte quoting preserves continuation backslashes and o
     CHECK(limited.error() == pg::Error::resource_limit);
     CHECK_FALSE(pg::escape_identifier(text, sample.encoding, identifier.size() - 1));
     CHECK_FALSE(pg::validate_text(std::string{sample.text} + std::string{"\0", 1}, sample.encoding));
-    if (sample.first_size > 1)
+    if (sample.first_size > 1) {
       CHECK_FALSE(pg::validate_text(sample.text.substr(0, sample.first_size - 1), sample.encoding));
+    }
   }
   CHECK(pg::escape_literal("x", pg::Encoding::utf8, std::numeric_limits<std::size_t>::max()) == "E'x'");
 }

@@ -10,10 +10,10 @@
 ## Configuration
 
 ```cpp
-auto options = weave::pg::Options::parse(
-  "postgresql://app@db.example/app?sslmode=verify-full&sslrootcert=ca.pem");
-if (!options)
+auto options = weave::pg::Options::parse("postgresql://app@db.example/app?sslmode=verify-full&sslrootcert=ca.pem");
+if (!options) {
   co_await weave::fail(options.error());
+}
 
 options->password = password;
 auto database = co_await weave::pg::connect(std::move(*options));
@@ -178,8 +178,9 @@ List several hosts and Weave tries them in order, or shuffled. It connects to th
 
 ```cpp
 auto cancel = database.cancel_handle();
-if (!cancel)
+if (!cancel) {
   co_await weave::fail(cancel.error());
+}
 
 // Elsewhere, while a query is running:
 co_await cancel->request();

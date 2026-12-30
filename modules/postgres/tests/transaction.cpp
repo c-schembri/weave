@@ -140,8 +140,9 @@ static weave::Task<void> session(pg::Options options, std::string_view mode)
     check(pipeline->execute({.sql = "NOOP"}).has_value() && pipeline->sync().has_value());
     co_await weave::when_all(pipeline->receive(), pipeline->send());
     state(connection, pg::Transaction::idle);
-    for (unsigned index = 0; index < 4; ++index)
+    for (unsigned index = 0; index < 4; ++index) {
       check((co_await pipeline->next()).has_value());
+    }
     check(!(co_await pipeline->next()));
     check(pipeline->finish().has_value());
   }
@@ -247,8 +248,9 @@ static void blocking(pg::Options options)
 
 int main(int argc, char **argv)
 {
-  if (argc != 4)
+  if (argc != 4) {
     return 1;
+  }
   auto port = weave::parse_port(argv[1]);
   check(port.has_value());
   pg::Options options{.host = "127.0.0.1", .port = *port, .user = "test", .plaintext = true};
@@ -259,8 +261,9 @@ int main(int argc, char **argv)
     auto ctx = weave::Context::create();
     check(ctx.has_value());
     auto result = ctx->run(session(options, mode));
-    if (!result)
+    if (!result) {
       return weave::report_error(result.error());
+    }
   }
 #if defined(WEAVE_POSTGRES_TEST_RUNTIME)
   else {
@@ -277,8 +280,9 @@ int main(int argc, char **argv)
     }
     for (auto &job : jobs) {
       auto result = std::move(job).get();
-      if (!result)
+      if (!result) {
         return weave::report_error(result.error());
+      }
     }
   }
 #else

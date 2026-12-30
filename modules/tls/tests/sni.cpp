@@ -64,8 +64,9 @@ static NativeContext context(fixture::Certificates &files, weave::TlsVersion ver
   const std::array<unsigned char, 3> identity{1, 2, 3};
   check(SSL_CTX_set_session_id_context(ctx.get(), identity.data(), static_cast<unsigned>(identity.size())) == 1);
   SSL_CTX_set_session_cache_mode(ctx.get(), SSL_SESS_CACHE_SERVER);
-  if (mode == weave::TlsSessionMode::stateful)
+  if (mode == weave::TlsSessionMode::stateful) {
     SSL_CTX_set_options(ctx.get(), SSL_OP_NO_TICKET);
+  }
   SSL_CTX_set_client_hello_cb(ctx.get(), hello, nullptr);
   SSL_CTX_set_tlsext_servername_callback(ctx.get(), acknowledge);
   return ctx;
@@ -91,8 +92,9 @@ static void transfer(weave::detail::TlsEngine &client, SSL *server)
   for (;;) {
     auto count = client.output(buffer);
     check(count.has_value());
-    if (!*count)
+    if (!*count) {
       return;
+    }
     check(BIO_write(SSL_get_rbio(server), buffer.data(), static_cast<int>(*count)) == static_cast<int>(*count));
   }
 }
@@ -114,8 +116,9 @@ static bool handshake(weave::detail::TlsEngine &client, SSL *server)
   for (int i = 0; i < 100; ++i) {
     if (!connected) {
       auto step = client.handshake();
-      if (step.action == weave::detail::TlsAction::failed)
+      if (step.action == weave::detail::TlsAction::failed) {
         return false;
+      }
       connected = step.action == weave::detail::TlsAction::ready;
     }
     transfer(client, server);
@@ -126,8 +129,9 @@ static bool handshake(weave::detail::TlsEngine &client, SSL *server)
       accepted = result == 1;
     }
     transfer(server, client);
-    if (connected && accepted)
+    if (connected && accepted) {
       return true;
+    }
   }
   check(false);
   return false;
@@ -184,8 +188,9 @@ int main()
         {.ca_file = files.ca, .min_version = version, .max_version = version, .session_resumption = true});
       check(credentials.has_value());
       for (const auto &name : names) {
-        for (bool policy : policies)
+        for (bool policy : policies) {
           round(server.get(), *credentials, name, policy);
+        }
       }
 
       std::array<std::thread, 8> workers;
@@ -194,8 +199,9 @@ int main()
           round(server.get(), *credentials, "localhost", i % 2 == 0);
         });
       }
-      for (auto &worker : workers)
+      for (auto &worker : workers) {
         worker.join();
+      }
 
       const std::array wrong_names{std::string("wrong.invalid"), std::string("127.0.0.2"), std::string("::2")};
       for (const auto &name : wrong_names) {

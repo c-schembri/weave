@@ -66,10 +66,11 @@ struct BorrowedData {
     CHECK_FALSE(data.empty());
     if (state.check_reuse) {
       CHECK(state.active == 0);
-      if (state.buffer)
+      if (state.buffer) {
         CHECK(state.buffer == data.data());
-      else
+      } else {
         state.buffer = data.data();
+      }
     }
     ++state.calls;
     ++state.active;
@@ -90,11 +91,13 @@ static weave::Task<void> data_roundtrip(weave::u16 port)
 {
   auto client = co_await weave::tcp::connect("127.0.0.1", port);
   std::array<std::byte, 8193> sent{}, received{};
-  for (std::size_t i = 0; i < sent.size(); ++i)
+  for (std::size_t i = 0; i < sent.size(); ++i) {
     sent[i] = static_cast<std::byte>(i % 251);
+  }
   co_await client.write_all(sent);
-  if (auto status = client.shutdown_send(); !status)
+  if (auto status = client.shutdown_send(); !status) {
     co_await weave::fail(status.error());
+  }
   co_await client.read_exactly(received);
   CHECK(sent == received);
   CHECK(co_await client.read(std::span{received}.first(1)) == 0);
@@ -182,14 +185,15 @@ TEST_CASE("TCP on_data isolates handler errors and retains borrowed data through
               FAIL("Cancelled data handler resumed its body");
             }
             co_await ctx->yield();
-            if (data.front() == std::byte{255})
+            if (data.front() == std::byte{255}) {
               co_await weave::fail(std::errc::io_error);
+            }
             co_await client.write_all(data);
           }),
         [&](weave::Error error) noexcept {
-          if (error == std::errc::operation_canceled)
+          if (error == std::errc::operation_canceled) {
             ++cancellations;
-          else {
+          } else {
             CHECK(error == std::errc::io_error);
             ++failures;
           }
@@ -199,8 +203,9 @@ TEST_CASE("TCP on_data isolates handler errors and retains borrowed data through
       auto failing = co_await weave::tcp::connect("127.0.0.1", listener->local_port());
       std::array message{std::byte{255}};
       co_await failing.write_all(message);
-      while (failures == 0)
+      while (failures == 0) {
         co_await ctx->yield();
+      }
       CHECK(state.active == 0);
       CHECK(state.destroyed == 1);
       REQUIRE(failing.close());
@@ -210,8 +215,9 @@ TEST_CASE("TCP on_data isolates handler errors and retains borrowed data through
       auto held = co_await weave::tcp::connect("127.0.0.1", listener->local_port());
       message[0] = std::byte{254};
       co_await held.write_all(message);
-      while (state.active == 0 || ctx->metrics().submitted - ctx->metrics().completed < 2)
+      while (state.active == 0 || ctx->metrics().submitted - ctx->metrics().completed < 2) {
         co_await ctx->yield();
+      }
       auto destroyed = state.destroyed;
       server->cancel();
       auto result = co_await weave::as_result(std::move(*server));

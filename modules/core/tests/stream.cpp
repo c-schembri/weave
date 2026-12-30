@@ -25,8 +25,9 @@ struct MemorySource {
 
   weave::Task<std::size_t> read(std::span<std::byte> buffer)
   {
-    if (error)
+    if (error) {
       co_await weave::fail(error);
+    }
 
     auto count = (std::min)({buffer.size(), bytes.size() - position, std::size_t{3}});
     std::copy_n(bytes.begin() + position, count, buffer.begin());
@@ -42,8 +43,9 @@ struct MemorySink {
 
   weave::Task<void> write_all(std::span<const std::byte> buffer)
   {
-    if (error)
+    if (error) {
       co_await weave::fail(error);
+    }
 
     bytes.insert(bytes.end(), buffer.begin(), buffer.end());
 

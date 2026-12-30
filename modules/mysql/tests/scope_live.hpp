@@ -11,8 +11,9 @@ static weave::Task<void> lock_contender(weave::mysql::Connection &db, std::span<
   const auto deadline = std::chrono::steady_clock::now() + 2s;
   for (;;) {
     auto visible = co_await weave::as_result(db.execute("SELECT state FROM lock_history"));
-    if (visible && !visible->rows.empty())
+    if (visible && !visible->rows.empty()) {
       break;
+    }
     verify(std::chrono::steady_clock::now() < deadline, "migration lock readiness");
     co_await weave::sleep_for(1ms);
   }
@@ -270,12 +271,14 @@ static void qualify_blocking(weave::mysql::Options options)
 {
   auto blocking = weave::mysql::BlockingConnection::connect(options);
   verify(bool(blocking), "blocking connect");
-  if (!blocking)
+  if (!blocking) {
     return;
+  }
   auto statement = blocking->prepare("SELECT CAST(? AS SIGNED) AS id");
   verify(bool(statement), "blocking prepare");
-  if (!statement)
+  if (!statement) {
     return;
+  }
   auto result = statement->execute({123});
   verify(result && result->rows[0]["id"].as<int>() == 123, "blocking prepared");
   verify(bool(statement->close()), "blocking close");

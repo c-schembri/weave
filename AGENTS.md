@@ -841,8 +841,9 @@
 - Preserve short-circuit evaluation when extracting conditions. Guard pointer
   dereferences, keep conditional side effects conditional, and capture OS errors
   before another call can replace them. Readability changes must not alter ordering.
-- Simple one-line statement bodies may omit braces. Use braces when a control-flow
-  body wraps across lines or contains nested control flow.
+- Always brace the bodies of if, else, for, while and do, even for a single statement,
+  including in documentation examples. .clang-format inserts them, except in macros and
+  around preprocessor branches; write those by hand.
 - In library .cpp files, put file/platform-local helpers, types, and state in an
   anonymous namespace inside namespace weave, before public/member definitions.
   Do not add redundant static there. Reserve weave::detail for shared internal

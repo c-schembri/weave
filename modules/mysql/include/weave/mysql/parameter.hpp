@@ -77,10 +77,11 @@ public:
     requires(!std::same_as<T, bool> && sizeof(T) <= 8)
   ParameterView(T input) noexcept
   {
-    if constexpr (std::is_signed_v<T>)
+    if constexpr (std::is_signed_v<T>) {
       value = static_cast<i64>(input);
-    else
+    } else {
       value = static_cast<u64>(input);
+    }
   }
 
   ParameterView(f32 input) noexcept : value(input)
@@ -153,10 +154,11 @@ public:
     requires(!std::same_as<T, bool> && sizeof(T) <= 8)
   Parameter(T input) noexcept
   {
-    if constexpr (std::is_signed_v<T>)
+    if constexpr (std::is_signed_v<T>) {
       value = static_cast<i64>(input);
-    else
+    } else {
       value = static_cast<u64>(input);
+    }
   }
 
   Parameter(f32 input) noexcept : value(input)
@@ -208,16 +210,17 @@ public:
   {
     return std::visit(
       []<class T>(const T &input) -> ParameterView {
-        if constexpr (std::same_as<T, std::monostate>)
+        if constexpr (std::same_as<T, std::monostate>) {
           return {};
-        else if constexpr (std::same_as<T, std::string>)
+        } else if constexpr (std::same_as<T, std::string>) {
           return std::string_view{input};
-        else if constexpr (std::same_as<T, std::vector<std::byte>>)
+        } else if constexpr (std::same_as<T, std::vector<std::byte>>) {
           return std::span<const std::byte>{input};
-        else if constexpr (std::same_as<T, Decimal>)
+        } else if constexpr (std::same_as<T, Decimal>) {
           return DecimalView{input.value};
-        else
+        } else {
           return input;
+        }
       },
       value);
   }

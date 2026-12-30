@@ -34,11 +34,13 @@ static bool exchange(native::Gss &client, Acceptor &server, const std::string &c
   options.credential_cache = cache;
   options.protect = true;
   auto first = client.start("localhost", pg::Authentication::gss, options);
-  if (!first || !server.start())
+  if (!first || !server.start()) {
     return false;
+  }
   auto reply = server.accept(first->bytes);
-  if (!reply || reply->empty())
+  if (!reply || reply->empty()) {
     return false;
+  }
   auto final = client.next(*reply);
   return final && final->complete && final->mutual && final->bytes.empty() && client.plaintext_limit() != 0 &&
     client.plaintext_limit() <= native::gss_record_limit;
@@ -48,8 +50,9 @@ static bool protection(std::string_view mode, const std::string &cache)
 {
   native::Gss client;
   Acceptor server;
-  if (!exchange(client, server, cache))
+  if (!exchange(client, server, cache)) {
     return false;
+  }
   native::SecretStorage<std::byte> plaintext(client.plaintext_limit(), std::byte{0x53});
   if (mode == "round-trip") {
     const std::array sizes{std::size_t{0}, std::size_t{1}, std::size_t{4096}, client.plaintext_limit()};
@@ -58,14 +61,17 @@ static bool protection(std::string_view mode, const std::string &cache)
         auto input = std::span{plaintext}.first(size);
         auto outgoing = client.wrap(input);
         if (!outgoing || outgoing->empty() || outgoing->size() > native::gss_record_limit ||
-          !server.unwrap(*outgoing, input))
+          !server.unwrap(*outgoing, input)) {
           return false;
+        }
         auto incoming = server.wrap(input);
-        if (!incoming)
+        if (!incoming) {
           return false;
+        }
         auto received = client.unwrap(*incoming);
-        if (!received || !std::ranges::equal(*received, input))
+        if (!received || !std::ranges::equal(*received, input)) {
           return false;
+        }
       }
     }
     return client.complete();
@@ -77,23 +83,30 @@ static bool protection(std::string_view mode, const std::string &cache)
   }
 
   auto record = server.wrap(plaintext, mode != "integrity-only");
-  if (!record)
+  if (!record) {
     return false;
-  if (mode == "tamper")
+  }
+  if (mode == "tamper") {
     record->back() ^= std::byte{1};
-  if (mode == "truncate")
+  }
+  if (mode == "truncate") {
     record->resize(record->size() / 2);
-  if (mode == "empty")
+  }
+  if (mode == "empty") {
     record->clear();
-  if (mode == "oversized")
+  }
+  if (mode == "oversized") {
     record->resize(native::gss_record_limit + 1);
+  }
   if (mode == "gap") {
     record = server.wrap(plaintext);
-    if (!record)
+    if (!record) {
       return false;
+    }
   }
-  if (mode == "replay" && !client.unwrap(*record))
+  if (mode == "replay" && !client.unwrap(*record)) {
     return false;
+  }
   auto result = client.unwrap(*record);
   return !result && !client.complete() && !client.wrap(plaintext) && !client.unwrap(*record);
 }
@@ -104,8 +117,9 @@ static weave::Task<void> send_record(
   const native::SecretStorage<std::byte> &plaintext)
 {
   auto record = co_await session.wrap(plaintext);
-  if (!server.unwrap(record, plaintext))
+  if (!server.unwrap(record, plaintext)) {
     co_await weave::fail(pg::Error::authentication);
+  }
   static_cast<void>(session.diagnostic());
   static_cast<void>(session.complete());
 }
@@ -116,8 +130,9 @@ static weave::Task<void> receive_record(
   const native::SecretStorage<std::byte> &plaintext)
 {
   auto received = co_await session.unwrap(incoming);
-  if (!std::ranges::equal(received, plaintext))
+  if (!std::ranges::equal(received, plaintext)) {
     co_await weave::fail(pg::Error::authentication);
+  }
   static_cast<void>(session.diagnostic());
   static_cast<void>(session.complete());
 }
@@ -134,20 +149,24 @@ static weave::Task<void> session_exchange(
   options.protect = true;
   auto first = co_await session.start(provider, "localhost", pg::Authentication::gss, options);
   Acceptor server;
-  if (!server.start())
+  if (!server.start()) {
     co_await weave::fail(pg::Error::authentication);
+  }
   auto reply = server.accept(first.bytes);
-  if (!reply)
+  if (!reply) {
     co_await weave::fail(reply.error());
+  }
   auto final = co_await session.next(*reply);
-  if (!final.complete || session.plaintext_limit() == 0)
+  if (!final.complete || session.plaintext_limit() == 0) {
     co_await weave::fail(pg::Error::authentication);
+  }
 
   native::SecretStorage<std::byte> plaintext(session.plaintext_limit(), std::byte{0x67});
   for (unsigned iteration = 0; iteration < 8; ++iteration) {
     auto incoming = server.wrap(plaintext);
-    if (!incoming)
+    if (!incoming) {
       co_await weave::fail(incoming.error());
+    }
     if (failed) {
       incoming->back() ^= std::byte{1};
       co_await session.unwrap(*incoming);
@@ -157,8 +176,9 @@ static weave::Task<void> session_exchange(
       send_record(session, server, plaintext),
       receive_record(session, std::move(*incoming), plaintext));
   }
-  if (explicit_close)
+  if (explicit_close) {
     co_await session.close();
+  }
 }
 
 #if defined(WEAVE_POSTGRES_TEST_RUNTIME)
@@ -167,8 +187,9 @@ static weave::Task<void> jobs(weave::TaskScope &scope, Audit &audit, pg::GssCont
   audit.mark_io();
   for (unsigned index = 0; index < 32; ++index) {
     auto submitted = scope.spawn(session_exchange(audit, provider, index % 2 == 0));
-    if (!submitted)
+    if (!submitted) {
       co_await weave::fail(submitted.error());
+    }
   }
 }
 #endif
@@ -176,27 +197,31 @@ static weave::Task<void> jobs(weave::TaskScope &scope, Audit &audit, pg::GssCont
 static bool retirement(std::string_view mode, const std::string &cache)
 {
   Audit audit;
-  if (!audit.load())
+  if (!audit.load()) {
     return false;
+  }
   const auto prior_created = audit.created();
   const auto prior_destroyed = audit.destroyed();
   std::optional<pg::GssContext> provider;
   {
     auto setup = pg::GssContext::create({.workers = 2, .capacity = 64, .credential_cache = cache});
-    if (!setup)
+    if (!setup) {
       return false;
+    }
     provider = *setup;
   }
   if (mode == "retirement-context" || mode == "retirement-failure") {
     auto context = weave::Context::create();
-    if (!context)
+    if (!context) {
       return false;
+    }
     for (unsigned index = 0; index < 32; ++index) {
       const bool failed = mode == "retirement-failure";
       auto result = context->run(session_exchange(audit, *provider, !failed && index % 2 == 0, failed));
       if (failed) {
-        if (result || result.error() == std::errc::bad_message)
+        if (result || result.error() == std::errc::bad_message) {
           return false;
+        }
       } else if (!result) {
         std::fprintf(stderr, "Context session: %s\n", result.error().message().c_str());
         return false;
@@ -206,8 +231,9 @@ static bool retirement(std::string_view mode, const std::string &cache)
 #if defined(WEAVE_POSTGRES_TEST_RUNTIME)
     auto scheduler = mode == "retirement-affine" ? weave::Scheduler::worker_affine : weave::Scheduler::work_stealing;
     auto runtime = weave::Runtime::create({.workers = 4, .scheduler = scheduler});
-    if (!runtime)
+    if (!runtime) {
       return false;
+    }
     auto result = runtime->run(weave::scope([&](weave::TaskScope &scope) {
       return jobs(scope, audit, *provider);
     }));
@@ -227,24 +253,28 @@ static bool retirement(std::string_view mode, const std::string &cache)
 
 int main(int argc, char **argv)
 {
-  if (argc != 3)
+  if (argc != 3) {
     return 2;
+  }
   const std::string_view mode = argv[1];
   const std::string cache = argv[2];
   if (mode.starts_with("retirement-")) {
     const std::array modes{"retirement-context", "retirement-failure", "retirement-affine", "retirement-stealing"};
-    if (std::find(modes.begin(), modes.end(), mode) == modes.end())
+    if (std::find(modes.begin(), modes.end(), mode) == modes.end()) {
       return 2;
-    if (!retirement(mode, cache))
+    }
+    if (!retirement(mode, cache)) {
       return 1;
+    }
     std::puts("32 provider-backed sessions retired without I/O-thread native calls");
     return 0;
   }
 
   const std::array
     modes{"round-trip", "write-bound", "tamper", "truncate", "empty", "oversized", "integrity-only", "replay", "gap"};
-  if (std::find(modes.begin(), modes.end(), mode) == modes.end())
+  if (std::find(modes.begin(), modes.end(), mode) == modes.end()) {
     return 2;
+  }
   for (unsigned repetition = 0; repetition < 8; ++repetition) {
     if (!protection(mode, cache)) {
       std::fprintf(stderr, "Protection failed: %s, repetition %u\n", argv[1], repetition);

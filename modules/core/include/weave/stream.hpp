@@ -17,10 +17,11 @@ template <class T>
     std::same_as<std::remove_const_t<T>, char> || std::same_as<std::remove_const_t<T>, std::byte>)
 auto bytes(T *data, std::size_t size) noexcept
 {
-  if constexpr (std::is_const_v<T>)
+  if constexpr (std::is_const_v<T>) {
     return std::as_bytes(std::span{data, size});
-  else
+  } else {
     return std::as_writable_bytes(std::span{data, size});
+  }
 }
 
 /// Borrow every byte of an array or contiguous byte range, including any terminating zero.
@@ -64,8 +65,9 @@ Task<void> read_exactly(S &source, std::span<std::byte> buffer)
   while (!buffer.empty()) {
     auto received = co_await source.read(buffer);
     detail::require(received <= buffer.size());
-    if (!received)
+    if (!received) {
       co_await fail(std::make_error_code(std::errc::connection_reset));
+    }
 
     buffer = buffer.subspan(received);
   }
@@ -76,15 +78,17 @@ Task<void> read_exactly(S &source, std::span<std::byte> buffer)
 template <ReadStream R, WriteStream W>
 Task<std::size_t> copy(R &source, W &destination, std::span<std::byte> buffer)
 {
-  if (buffer.empty())
+  if (buffer.empty()) {
     co_await fail(std::make_error_code(std::errc::invalid_argument));
+  }
 
   std::size_t total = 0;
 
   while (auto received = co_await source.read(buffer)) {
     detail::require(received <= buffer.size());
-    if (received > (std::numeric_limits<std::size_t>::max)() - total)
+    if (received > (std::numeric_limits<std::size_t>::max)() - total) {
       co_await fail(std::errc::value_too_large);
+    }
 
     co_await destination.write_all(buffer.first(received));
     total += received;

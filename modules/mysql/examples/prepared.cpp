@@ -14,8 +14,9 @@ static weave::Task<void> query(weave::u16 port)
 
   for (const auto &row : result.rows) {
     auto recipient = row["recipient"].as<std::string_view>();
-    if (!recipient)
+    if (!recipient) {
       co_await weave::fail(recipient.error());
+    }
     WEAVE_LOG_INFO("Recipient: %.*s", static_cast<int>(recipient->size()), recipient->data());
   }
 
@@ -32,10 +33,12 @@ int main(int argc, char **argv)
   }
 
   auto ctx = weave::Context::create();
-  if (!ctx)
+  if (!ctx) {
     return weave::report_error(ctx.error());
+  }
 
   auto result = ctx->run(query(*port));
-  if (!result)
+  if (!result) {
     return weave::report_error(result.error());
+  }
 }

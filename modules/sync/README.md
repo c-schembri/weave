@@ -12,8 +12,9 @@ weave::Channel<Message> messages(64);
 
 co_await messages.send(std::move(message));
 auto received = co_await messages.receive();
-if (!received)
+if (!received) {
   co_return; // Closed and empty.
+}
 ```
 
 - `send` waits while the channel is full. `receive` waits while it is empty.

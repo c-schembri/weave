@@ -78,16 +78,18 @@ TEST_CASE("Explicit listen backlogs retain more than 200 unaccepted connections"
     connections.reserve(count);
     for (unsigned i = 0; i < count; ++i) {
       auto connection = pending.spawn(weave::tcp::connect(*ctx, "127.0.0.1", listener->local_port()));
-      if (!connection)
+      if (!connection) {
         co_await weave::fail(connection.error());
+      }
       connections.push_back(std::move(*connection));
     }
 
     // Keep every client open, without accepting: retries cannot empty the listener queue.
     std::vector<weave::TcpStream> clients;
     clients.reserve(count);
-    for (auto &connection : connections)
+    for (auto &connection : connections) {
       clients.push_back(co_await std::move(connection));
+    }
     CHECK(clients.size() == count);
   };
   auto result = ctx->run(weave::timeout(std::chrono::seconds(5), weave::scope(queue)));
@@ -108,8 +110,9 @@ TEST_CASE("TCP roundtrip preserves payload across sizes and partial receives")
     REQUIRE(client);
     REQUIRE(client->no_delay());
     std::vector<std::byte> sent(size), received(size);
-    for (std::size_t i = 0; i < size; ++i)
+    for (std::size_t i = 0; i < size; ++i) {
       sent[i] = static_cast<std::byte>(i % 251);
+    }
     CHECK(ctx->run(client->write_all(sent)));
     CHECK(ctx->run(client->read_exactly(received)));
     CHECK(sent == received);
@@ -269,25 +272,29 @@ TEST_CASE("Accept cancellation closes the unaccepted socket after completion")
 static weave::Task<void> echo_once(weave::TcpListener &listener, bool &ok)
 {
   auto socket = co_await weave::as_result(listener.accept());
-  if (!socket)
+  if (!socket) {
     co_return;
+  }
   std::array<std::byte, 128> buffer{};
   auto read = co_await weave::as_result(socket->read_exactly(buffer));
-  if (!read)
+  if (!read) {
     co_return;
+  }
   ok = static_cast<bool>(co_await weave::as_result(socket->write_all(buffer)));
 }
 
 static weave::Task<void> send_once(weave::Context &ctx, weave::u16 port, bool &ok)
 {
   auto socket = co_await weave::as_result(weave::tcp::connect(ctx, "127.0.0.1", port));
-  if (!socket)
+  if (!socket) {
     co_return;
+  }
   std::array<std::byte, 128> tx{}, rx{};
   tx.fill(std::byte{0x42});
   auto written = co_await weave::as_result(socket->write_all(tx));
-  if (!written)
+  if (!written) {
     co_return;
+  }
   auto read = co_await weave::as_result(socket->read_exactly(rx));
   ok = read && rx == tx;
 }
@@ -401,8 +408,9 @@ TEST_CASE("Both queued-success and skip-success modes complete exactly once")
       REQUIRE(client_ok);
     }
     CHECK(ctx->metrics().submitted == ctx->metrics().completed);
-    if (!skip)
+    if (!skip) {
       CHECK(ctx->metrics().inline_completions == 0);
+    }
   }
 }
 
@@ -459,8 +467,9 @@ TEST_CASE("Context stop cancels sockets registered before run and drains pending
     });
     REQUIRE(job);
     auto wait = [&]() -> weave::Task<void> {
-      while (!started)
+      while (!started) {
         co_await ctx->yield();
+      }
     };
     REQUIRE(ctx->run(wait()));
     CHECK(ctx->metrics().submitted > ctx->metrics().completed);
@@ -511,8 +520,9 @@ TEST_CASE("Context destruction drains a detached pending read before reclaiming 
       REQUIRE(job);
       saved.emplace(std::move(*job));
       auto wait = [&]() -> weave::Task<void> {
-        while (!started)
+        while (!started) {
           co_await ctx->yield();
+        }
       };
       REQUIRE(ctx->run(wait()));
       CHECK(ctx->metrics().submitted > ctx->metrics().completed);
@@ -546,8 +556,9 @@ TEST_CASE("Task error observers see native cancellation once after pending IO co
     };
     auto cancel = [&]() -> weave::Task<void> {
       co_await ctx->yield();
-      if (auto status = listener->cancel(); !status)
+      if (auto status = listener->cancel(); !status) {
         co_await weave::fail(status.error());
+      }
     };
     auto result = ctx->run(weave::when_all(accept(), cancel()));
     REQUIRE_FALSE(result);
@@ -577,8 +588,9 @@ TEST_CASE("Context shutdown drains a detached native accept and reports its erro
         ++observed;
       });
     auto wait = [&]() -> weave::Task<void> {
-      while (!started)
+      while (!started) {
         co_await ctx->yield();
+      }
     };
     REQUIRE(ctx->run(wait()));
     CHECK(ctx->metrics().submitted > ctx->metrics().completed);

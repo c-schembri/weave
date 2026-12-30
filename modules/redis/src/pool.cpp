@@ -36,8 +36,9 @@ struct Pool::Impl : db::detail::PoolInventory<PooledConnection::Entry> {
   {
     auto retired = retire_idle();
     capacity.close();
-    if (!retired.empty())
+    if (!retired.empty()) {
       weave::detail::ContextAccess::check_thread(context);
+    }
   }
 };
 
@@ -59,10 +60,12 @@ Task<Pool> Pool::create(Options options, PoolOptions limits)
 
 Task<Pool> Pool::create_impl(Options options, PoolOptions limits)
 {
-  if (!db::valid_pool_options(limits))
+  if (!db::valid_pool_options(limits)) {
     co_await fail(std::errc::invalid_argument);
-  if (auto configured = detail::PoolAccess::configure(options); !configured)
+  }
+  if (auto configured = detail::PoolAccess::configure(options); !configured) {
     co_await fail(configured.error());
+  }
 
   weave::detail::require(weave::detail::current_context != nullptr);
   co_await cancellation_point();
@@ -92,22 +95,25 @@ Task<PooledConnection> Pool::acquire_timed(std::shared_ptr<Impl> impl)
 
 Task<PooledConnection> Pool::acquire_impl(std::shared_ptr<Impl> impl)
 {
-  if (!impl->begin_acquire())
+  if (!impl->begin_acquire()) {
     co_await fail(make_error_code(ClientError::closed));
+  }
 
   db::detail::PoolAdmission<PooledConnection::Entry> admission{*impl};
   weave::detail::ContextAccess::check_execution(impl->context);
 
   auto permit = co_await as_result(impl->capacity.acquire());
   if (!permit) {
-    if (permit.error() == make_error_code(SyncError::closed))
+    if (permit.error() == make_error_code(SyncError::closed)) {
       co_await fail(make_error_code(ClientError::closed));
+    }
     co_await fail(permit.error());
   }
 
   admission.permit.emplace(std::move(*permit));
-  if (!impl->take_idle(admission.entry))
+  if (!impl->take_idle(admission.entry)) {
     co_await fail(make_error_code(ClientError::closed));
+  }
 
   auto &entry = admission.entry;
   if (entry) {
@@ -134,8 +140,9 @@ Task<PooledConnection> Pool::acquire_impl(std::shared_ptr<Impl> impl)
   }
 
   co_await cancellation_point();
-  if (!impl->publish_borrow())
+  if (!impl->publish_borrow()) {
     co_await fail(make_error_code(ClientError::closed));
+  }
 
   entry->permit.emplace(std::move(*admission.permit));
   co_return PooledConnection{std::move(entry), impl};
@@ -143,8 +150,9 @@ Task<PooledConnection> Pool::acquire_impl(std::shared_ptr<Impl> impl)
 
 void Pool::close() noexcept
 {
-  if (impl_)
+  if (impl_) {
     impl_->stop();
+  }
 }
 
 PoolStats Pool::stats() const noexcept
@@ -189,8 +197,9 @@ Connection *PooledConnection::operator->() const noexcept
 
 void PooledConnection::return_connection(bool discard) noexcept
 {
-  if (!entry_)
+  if (!entry_) {
     return;
+  }
 
   auto entry = std::move(entry_);
   auto pool = std::move(pool_);

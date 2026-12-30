@@ -27,8 +27,9 @@ struct LocalDatabase {
     REQUIRE_FALSE(error);
     for (int attempt = 0; attempt < 100; ++attempt) {
       directory = root / ("weave-pg-" + std::to_string(std::random_device{}()));
-      if (std::filesystem::create_directory(directory, error))
+      if (std::filesystem::create_directory(directory, error)) {
         return;
+      }
       REQUIRE_FALSE(error);
     }
     FAIL("Unable to create a private local PostgreSQL fixture");
@@ -37,10 +38,12 @@ struct LocalDatabase {
   ~LocalDatabase()
   {
     std::error_code ignored;
-    for (const auto &path : paths)
+    for (const auto &path : paths) {
       std::filesystem::remove(path / ".s.PGSQL.5432", ignored);
-    for (const auto &path : paths)
+    }
+    for (const auto &path : paths) {
       std::filesystem::remove(path, ignored);
+    }
     std::filesystem::remove(directory, ignored);
   }
 
@@ -62,13 +65,15 @@ static weave::Task<std::vector<std::byte>> local_packet(weave::LocalStream &stre
   co_await stream.read_exactly(std::span{header}.first(typed ? 5 : 4));
   wire::Reader size{std::span{header}.subspan(typed ? 1 : 0, 4)};
   auto length = size.integer();
-  if (length < 4 || length > 4096)
+  if (length < 4 || length > 4096) {
     co_await weave::fail(std::errc::bad_message);
+  }
 
   std::vector<std::byte> bytes(length - 4);
   co_await stream.read_exactly(bytes);
-  if (typed)
+  if (typed) {
     bytes.insert(bytes.begin(), header[0]);
+  }
   co_return bytes;
 }
 
@@ -120,8 +125,9 @@ static weave::Task<void> local_client(std::string host, pg::ProtocolVersion vers
   CHECK(results.size() == 1);
   CHECK(results.front().rows.front().front().integer<int>() == 42);
   auto handle = connection.cancel_handle();
-  if (!handle)
+  if (!handle) {
     co_await weave::fail(handle.error());
+  }
   co_await connection.disconnect();
   CHECK_FALSE(connection.open());
   co_await handle->request();
@@ -131,8 +137,9 @@ static weave::Task<void> local_exchange(weave::Context &ctx, std::string host, p
 {
   auto listener = co_await weave::local::listen(host + "/.s.PGSQL.5432");
   auto job = ctx.spawn(local_client(host, version));
-  if (!job)
+  if (!job) {
     co_await weave::fail(job.error());
+  }
 
   auto stream = co_await listener.accept();
   auto startup = co_await local_packet(stream);
@@ -145,8 +152,9 @@ static weave::Task<void> local_exchange(weave::Context &ctx, std::string host, p
   wire::Writer key;
   key.integer(42);
   key.integer(73);
-  if (version == pg::ProtocolVersion::v32)
+  if (version == pg::ProtocolVersion::v32) {
     key.integer(74);
+  }
   response.message('K', key);
   response.raw(local_ready().bytes);
   co_await stream.write_all(response.bytes);
@@ -156,8 +164,9 @@ static weave::Task<void> local_exchange(weave::Context &ctx, std::string host, p
   auto terminate = co_await local_packet(stream, true);
   CHECK(terminate.size() == 1);
   CHECK(terminate.front() == std::byte{'X'});
-  if (auto closed = stream.close(); !closed)
+  if (auto closed = stream.close(); !closed) {
     co_await weave::fail(closed.error());
+  }
 
   auto cancellation = co_await listener.accept();
   auto bytes = co_await local_packet(cancellation);
@@ -165,11 +174,13 @@ static weave::Task<void> local_exchange(weave::Context &ctx, std::string host, p
   CHECK(cancel.integer() == 80877102);
   CHECK(cancel.integer() == 42);
   CHECK(cancel.integer() == 73);
-  if (version == pg::ProtocolVersion::v32)
+  if (version == pg::ProtocolVersion::v32) {
     CHECK(cancel.integer() == 74);
+  }
   CHECK(cancel.empty());
-  if (auto shutdown = cancellation.shutdown_send(); !shutdown)
+  if (auto shutdown = cancellation.shutdown_send(); !shutdown) {
     co_await weave::fail(shutdown.error());
+  }
   co_await std::move(*job);
 }
 
@@ -178,8 +189,9 @@ static weave::Task<void> local_startup_cancel(weave::Context &ctx, std::string h
   auto listener = co_await weave::local::listen(host + "/.s.PGSQL.5432");
   pg::Options options{.host = host, .user = "test", .plaintext = true};
   auto job = ctx.spawn(pg::connect(std::move(options)));
-  if (!job)
+  if (!job) {
     co_await weave::fail(job.error());
+  }
   auto stream = co_await listener.accept();
   auto startup = co_await local_packet(stream);
   CHECK_FALSE(startup.empty());
@@ -199,8 +211,9 @@ static weave::Task<void> local_wrong_peer(weave::Context &ctx, std::string host)
   options.hosts = {{.name = host}, {.name = host + "fallback"}};
   options.required_peer_user = static_cast<weave::u64>(geteuid()) + 1;
   auto job = ctx.spawn(pg::connect(std::move(options)));
-  if (!job)
+  if (!job) {
     co_await weave::fail(job.error());
+  }
   auto stream = co_await listener.accept();
   std::array<std::byte, 1> byte;
   CHECK(co_await stream.read(byte) == 0);

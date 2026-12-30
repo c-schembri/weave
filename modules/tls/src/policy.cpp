@@ -35,17 +35,20 @@ std::time_t wall_time() noexcept
 bool current(const detail::TlsSessionState &state) noexcept
 {
   if (!state.session || !SSL_SESSION_is_resumable(state.session) || state.offered.load(std::memory_order_acquire) ||
-    state.revoked.load(std::memory_order_acquire))
+    state.revoked.load(std::memory_order_acquire)) {
     return false;
+  }
   const auto now = wall_time();
   const auto start = session_time(state.session);
   const auto lifetime = SSL_SESSION_get_timeout(state.session);
-  if (now < start || lifetime <= 0 || now - start >= lifetime)
+  if (now < start || lifetime <= 0 || now - start >= lifetime) {
     return false;
+  }
   for (auto *certificate : state.chain) {
     if (X509_cmp_current_time(X509_get0_notBefore(certificate)) >= 0 ||
-      X509_cmp_current_time(X509_get0_notAfter(certificate)) <= 0)
+      X509_cmp_current_time(X509_get0_notAfter(certificate)) <= 0) {
       return false;
+    }
   }
   return true;
 }
@@ -57,8 +60,9 @@ Native<OCSP_RESPONSE, OCSP_RESPONSE_free> response(std::span<const unsigned char
     d2i_OCSP_RESPONSE(nullptr, &cursor, static_cast<long>(encoded.size())),
     OCSP_RESPONSE_free};
   if (!value || cursor != encoded.data() + encoded.size() ||
-    OCSP_response_status(value.get()) != OCSP_RESPONSE_STATUS_SUCCESSFUL)
+    OCSP_response_status(value.get()) != OCSP_RESPONSE_STATUS_SUCCESSFUL) {
     return {nullptr, OCSP_RESPONSE_free};
+  }
   return value;
 }
 
@@ -66,15 +70,17 @@ Native<OCSP_RESPONSE, OCSP_RESPONSE_free> response(std::span<const unsigned char
 
 detail::TlsCredentials::~TlsCredentials()
 {
-  if (context)
+  if (context) {
     SSL_CTX_free(context);
+  }
 }
 
 detail::TlsSessionState::~TlsSessionState()
 {
   SSL_SESSION_free(session);
-  for (auto *certificate : chain)
+  for (auto *certificate : chain) {
     X509_free(certificate);
+  }
 }
 
 bool TlsSession::available() const noexcept
@@ -85,8 +91,9 @@ bool TlsSession::available() const noexcept
 
 std::chrono::seconds TlsSession::remaining() const noexcept
 {
-  if (!available())
+  if (!available()) {
     return {};
+  }
   const auto age = wall_time() - session_time(state_->session);
   const auto lifetime = SSL_SESSION_get_timeout(state_->session);
   return std::chrono::seconds{age >= 0 && age < lifetime ? lifetime - age : 0};
@@ -94,8 +101,9 @@ std::chrono::seconds TlsSession::remaining() const noexcept
 
 TlsSessionStats TlsContext::session_stats() const noexcept
 {
-  if (!credentials_)
+  if (!credentials_) {
     return {};
+  }
   return {
     credentials_->handshakes.load(std::memory_order_relaxed),
     credentials_->resumed.load(std::memory_order_relaxed)};
@@ -108,10 +116,12 @@ TlsVerification TlsContext::verification() const noexcept
 
 Result<void> TlsContext::clear_sessions() const noexcept
 {
-  if (!credentials_ || !credentials_->server)
+  if (!credentials_ || !credentials_->server) {
     return std::unexpected(std::make_error_code(std::errc::invalid_argument));
-  if (credentials_->session_mode == TlsSessionMode::tickets)
+  }
+  if (credentials_->session_mode == TlsSessionMode::tickets) {
     return std::unexpected(std::make_error_code(std::errc::operation_not_supported));
+  }
   SSL_CTX_flush_sessions_ex(credentials_->context, (std::numeric_limits<std::time_t>::max)());
   return {};
 }
@@ -122,8 +132,9 @@ Result<void> detail::tls_configure_sessions(TlsCredentials &credentials, const T
         options.mode != TlsSessionMode::tickets) ||
     options.capacity == 0 || options.capacity > 65536 || options.lifetime.count() < 1 ||
     options.lifetime > std::chrono::hours{24} || options.tickets > 16 ||
-    (options.mode != TlsSessionMode::disabled && options.tickets == 0))
+    (options.mode != TlsSessionMode::disabled && options.tickets == 0)) {
     return std::unexpected(std::make_error_code(std::errc::invalid_argument));
+  }
 
   credentials.session_mode = options.mode;
   auto *context = credentials.context;
@@ -140,13 +151,15 @@ Result<void> detail::tls_configure_sessions(TlsCredentials &credentials, const T
     SSL_CTX_clear_options(context, SSL_OP_NO_TICKET);
   }
   const auto tickets = options.mode == TlsSessionMode::disabled ? 0 : options.tickets;
-  if (SSL_CTX_set_num_tickets(context, tickets) != 1)
+  if (SSL_CTX_set_num_tickets(context, tickets) != 1) {
     return std::unexpected(tls_native_error());
+  }
 
   std::array<unsigned char, 32> identity;
   if (RAND_bytes(identity.data(), static_cast<int>(identity.size())) != 1 ||
-    SSL_CTX_set_session_id_context(context, identity.data(), static_cast<unsigned int>(identity.size())) != 1)
+    SSL_CTX_set_session_id_context(context, identity.data(), static_cast<unsigned int>(identity.size())) != 1) {
     return std::unexpected(tls_native_error());
+  }
   return {};
 }
 
@@ -155,70 +168,84 @@ Result<void> detail::tls_verify_chain(SSL *ssl, const TlsCredentials &credential
   ERR_clear_error();
   auto *leaf = SSL_get0_peer_certificate(ssl);
   if (!leaf) {
-    if (credentials.server && credentials.client_auth != TlsClientAuth::required)
+    if (credentials.server && credentials.client_auth != TlsClientAuth::required) {
       return {};
+    }
     return std::unexpected(make_error_code(TlsError::certificate_verification));
   }
-  if (credentials.server && credentials.client_auth == TlsClientAuth::none)
+  if (credentials.server && credentials.client_auth == TlsClientAuth::none) {
     return {};
-  if (!credentials.server && credentials.verification == TlsVerification::none)
+  }
+  if (!credentials.server && credentials.verification == TlsVerification::none) {
     return {};
+  }
 
   auto stack_free = [](STACK_OF(X509) *stack) {
     sk_X509_free(stack);
   };
   std::unique_ptr<STACK_OF(X509), decltype(stack_free)> chain{sk_X509_new_null(), stack_free};
   Native<X509_STORE_CTX, X509_STORE_CTX_free> verifier{X509_STORE_CTX_new(), X509_STORE_CTX_free};
-  if (!chain || !verifier)
+  if (!chain || !verifier) {
     return std::unexpected(std::make_error_code(std::errc::not_enough_memory));
+  }
 
   if (saved.empty()) {
     auto *native = SSL_get0_verified_chain(ssl);
-    if (!native)
+    if (!native) {
       native = SSL_get_peer_cert_chain(ssl);
+    }
     const auto count = native ? sk_X509_num(native) : 0;
     for (int i = 0; i < count; ++i) {
-      if (sk_X509_push(chain.get(), sk_X509_value(native, i)) == 0)
+      if (sk_X509_push(chain.get(), sk_X509_value(native, i)) == 0) {
         return std::unexpected(std::make_error_code(std::errc::not_enough_memory));
+      }
     }
   } else {
     for (auto *certificate : saved) {
-      if (sk_X509_push(chain.get(), certificate) == 0)
+      if (sk_X509_push(chain.get(), certificate) == 0) {
         return std::unexpected(std::make_error_code(std::errc::not_enough_memory));
+      }
     }
   }
   if (X509_STORE_CTX_init(verifier.get(), SSL_CTX_get_cert_store(credentials.context), leaf, chain.get()) != 1 ||
     X509_VERIFY_PARAM_set1(X509_STORE_CTX_get0_param(verifier.get()), SSL_get0_param(ssl)) != 1 ||
     X509_STORE_CTX_set_purpose(
       verifier.get(),
-      credentials.server ? X509_PURPOSE_SSL_CLIENT : X509_PURPOSE_SSL_SERVER) != 1)
+      credentials.server ? X509_PURPOSE_SSL_CLIENT : X509_PURPOSE_SSL_SERVER) != 1) {
     return std::unexpected(tls_native_error());
-  if (X509_verify_cert(verifier.get()) != 1)
+  }
+  if (X509_verify_cert(verifier.get()) != 1) {
     return std::unexpected(make_error_code(TlsError::certificate_verification));
+  }
   return {};
 }
 
 Result<void> detail::tls_verify_ocsp(SSL *ssl, const TlsCredentials &credentials)
 {
   ERR_clear_error();
-  if (credentials.ocsp == TlsOcsp::none)
+  if (credentials.ocsp == TlsOcsp::none) {
     return {};
+  }
   const unsigned char *encoded = nullptr;
   const auto size = SSL_get_tlsext_status_ocsp_resp(ssl, &encoded);
-  if (size <= 0)
+  if (size <= 0) {
     return credentials.ocsp == TlsOcsp::required ? revoked() : Result<void>{};
-  if (size > 16384 || !encoded)
+  }
+  if (size > 16384 || !encoded) {
     return revoked();
+  }
 
   auto outer = response({encoded, static_cast<std::size_t>(size)});
-  if (!outer)
+  if (!outer) {
     return revoked();
+  }
   Native<OCSP_BASICRESP, OCSP_BASICRESP_free> basic{OCSP_response_get1_basic(outer.get()), OCSP_BASICRESP_free};
   auto *chain = SSL_get0_verified_chain(ssl);
   auto *leaf = SSL_get0_peer_certificate(ssl);
   if (!basic || !chain || !leaf ||
-    OCSP_basic_verify(basic.get(), chain, SSL_CTX_get_cert_store(credentials.context), 0) != 1)
+    OCSP_basic_verify(basic.get(), chain, SSL_CTX_get_cert_store(credentials.context), 0) != 1) {
     return revoked();
+  }
 
   auto *issuer = sk_X509_num(chain) > 1 ? sk_X509_value(chain, 1) : leaf;
   Native<OCSP_CERTID, OCSP_CERTID_free> id{OCSP_cert_to_id(nullptr, leaf, issuer), OCSP_CERTID_free};
@@ -233,23 +260,27 @@ Result<void> detail::tls_verify_ocsp(SSL *ssl, const TlsCredentials &credentials
       updated,
       expires,
       static_cast<long>(credentials.ocsp_clock_skew.count()),
-      static_cast<long>(credentials.ocsp_max_age.count())) != 1)
+      static_cast<long>(credentials.ocsp_max_age.count())) != 1) {
     return revoked();
+  }
   return {};
 }
 
 bool detail::tls_staple_ready(const TlsCredentials &credentials) noexcept
 {
   auto outer = response(credentials.ocsp_response);
-  if (!outer)
+  if (!outer) {
     return false;
+  }
   Native<OCSP_BASICRESP, OCSP_BASICRESP_free> basic{OCSP_response_get1_basic(outer.get()), OCSP_BASICRESP_free};
-  if (!basic)
+  if (!basic) {
     return false;
+  }
   auto *certificate = SSL_CTX_get0_certificate(credentials.context);
   const auto count = OCSP_resp_count(basic.get());
-  if (count < 1 || count > 16)
+  if (count < 1 || count > 16) {
     return false;
+  }
   for (int i = 0; i < count; ++i) {
     auto *single = OCSP_resp_get0(basic.get(), i);
     auto *id = OCSP_SINGLERESP_get0_id(single);
@@ -259,8 +290,9 @@ bool detail::tls_staple_ready(const TlsCredentials &credentials) noexcept
     int reason = 0;
     ASN1_GENERALIZEDTIME *revoked_at = nullptr;
     if (OCSP_id_get0_info(nullptr, nullptr, nullptr, &serial, const_cast<OCSP_CERTID *>(id)) != 1 ||
-      ASN1_INTEGER_cmp(serial, X509_get0_serialNumber(certificate)) != 0)
+      ASN1_INTEGER_cmp(serial, X509_get0_serialNumber(certificate)) != 0) {
       continue;
+    }
     return OCSP_single_get0_status(single, &reason, &revoked_at, &updated, &expires) == V_OCSP_CERTSTATUS_GOOD &&
       expires && OCSP_check_validity(updated, expires, 60, 3600) == 1;
   }

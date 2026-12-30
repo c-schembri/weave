@@ -67,11 +67,13 @@ extern "C" OM_uint32 gss_init_sec_context(
     expiry);
   if (*context != GSS_C_NO_CONTEXT) {
     std::lock_guard lock(guard);
-    if (contexts.insert(*context).second)
+    if (contexts.insert(*context).second) {
       ++created;
+    }
   }
-  if (io_thread)
+  if (io_thread) {
     ++violations;
+  }
   return status;
 }
 
@@ -85,13 +87,15 @@ extern "C" OM_uint32 gss_delete_sec_context(OM_uint32 *minor, gss_ctx_id_t *cont
     tracked = contexts.erase(*context) != 0;
   }
   if (tracked) {
-    if (io_thread)
+    if (io_thread) {
       ++violations;
+    }
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
   }
   auto status = next(minor, context, output);
-  if (tracked)
+  if (tracked) {
     ++destroyed;
+  }
   return status;
 }
 
@@ -108,8 +112,9 @@ extern "C" OM_uint32 gss_wrap(
   static auto next = reinterpret_cast<Function>(dlsym(RTLD_NEXT, "gss_wrap"));
   {
     std::lock_guard lock(guard);
-    if (io_thread && contexts.contains(context))
+    if (io_thread && contexts.contains(context)) {
       ++violations;
+    }
   }
   return next(minor, context, privacy, quality, input, confidential, output);
 }
@@ -126,8 +131,9 @@ extern "C" OM_uint32 gss_unwrap(
   static auto next = reinterpret_cast<Function>(dlsym(RTLD_NEXT, "gss_unwrap"));
   {
     std::lock_guard lock(guard);
-    if (io_thread && contexts.contains(context))
+    if (io_thread && contexts.contains(context)) {
       ++violations;
+    }
   }
   return next(minor, context, input, output, confidential, quality);
 }

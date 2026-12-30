@@ -88,8 +88,9 @@ class TlsStream {
   {
     co_await cancellation_point();
     auto acquired = send_.try_acquire();
-    if (!acquired && acquired.error() != std::errc::resource_unavailable_try_again)
+    if (!acquired && acquired.error() != std::errc::resource_unavailable_try_again) {
       co_await fail(acquired.error());
+    }
     auto permit = acquired ? std::move(*acquired) : co_await send_.acquire();
     auto capacity = bulk ? batch_records * record_capacity : record_capacity;
     if (write_capacity_ < capacity) {
@@ -101,10 +102,12 @@ class TlsStream {
 
     for (;;) {
       auto count = engine_.output(buffer);
-      if (!count)
+      if (!count) {
         co_await fail(count.error());
-      if (!*count)
+      }
+      if (!*count) {
         co_return;
+      }
 
       auto result = co_await as_result(transport_.write_all(buffer.first(*count)));
       if (!result) {
@@ -118,15 +121,18 @@ class TlsStream {
   {
     co_await cancellation_point();
     auto acquired = receive_.try_acquire();
-    if (!acquired && acquired.error() != std::errc::resource_unavailable_try_again)
+    if (!acquired && acquired.error() != std::errc::resource_unavailable_try_again) {
       co_await fail(acquired.error());
+    }
     auto permit = acquired ? std::move(*acquired) : co_await receive_.acquire();
 
     auto needed = engine_.needs_input(generation);
-    if (!needed)
+    if (!needed) {
       co_await fail(needed.error());
-    if (!*needed)
+    }
+    if (!*needed) {
       co_return;
+    }
 
     if (!read_buffer_) {
       read_buffer_.reset(new (std::nothrow) ReadBuffer);
@@ -177,8 +183,9 @@ class TlsStream {
       auto step = engine_.handshake();
       co_await progress(step);
 
-      if (step.action == detail::TlsAction::ready)
+      if (step.action == detail::TlsAction::ready) {
         co_return;
+      }
     }
   }
 
@@ -187,15 +194,17 @@ class TlsStream {
     co_await cancellation_point();
 
     detail::TlsOperationGuard guard{engine_, detail::TlsOperation::exclusive};
-    if (auto result = guard.begin(); !result)
+    if (auto result = guard.begin(); !result) {
       co_await fail(result.error());
+    }
 
     for (;;) {
       auto step = engine_.shutdown(wait_peer);
       co_await progress(step);
 
-      if (step.action == detail::TlsAction::ready)
+      if (step.action == detail::TlsAction::ready) {
         co_return;
+      }
     }
   }
 
@@ -212,8 +221,9 @@ class TlsStream {
     }
 
     auto pending = engine_.has_output();
-    if (!pending)
+    if (!pending) {
       poison(pending.error());
+    }
     return pending;
   }
 
@@ -223,12 +233,14 @@ class TlsStream {
 
     detail::TlsOperationGuard guard{engine_, detail::TlsOperation::read};
     if (acquire_operation) {
-      if (auto result = guard.begin(); !result)
+      if (auto result = guard.begin(); !result) {
         co_await fail(result.error());
+      }
     }
 
-    if (buffer.empty())
+    if (buffer.empty()) {
       co_return co_await transport_.read(buffer);
+    }
 
     const auto cancel = co_await detail::GetCancellation{};
     for (;;) {
@@ -238,8 +250,9 @@ class TlsStream {
         // Reads with no outgoing records must not wait behind a backpressured writer.
         // Writes still join the send gate even if another flush took their records.
         auto pending = check_read_progress(step, cancel);
-        if (!pending)
+        if (!pending) {
           co_await fail(pending.error());
+        }
         if (*pending) {
           auto sent = co_await as_result(flush());
           if (!sent) {
@@ -247,29 +260,34 @@ class TlsStream {
             co_await fail(sent.error());
           }
         }
-        if (step.action == detail::TlsAction::eof)
+        if (step.action == detail::TlsAction::eof) {
           co_return std::size_t{0};
-        if (step.action == detail::TlsAction::ready)
+        }
+        if (step.action == detail::TlsAction::ready) {
           co_return step.transferred;
-        if (step.action != detail::TlsAction::input)
+        }
+        if (step.action != detail::TlsAction::input) {
           continue;
+        }
         generation = step.generation;
       }
       {
         Result<void> received;
         {
           const auto &current = co_await detail::GetCancellationReference{};
-          if (current.stop_requested())
+          if (current.stop_requested()) {
             received = std::unexpected(std::make_error_code(std::errc::operation_canceled));
+          }
         }
         if (received) {
           // Release the receive permit before propagating a failure from this frame.
           auto acquired = receive_.try_acquire();
           if (!acquired) {
-            if (acquired.error() == std::errc::resource_unavailable_try_again)
+            if (acquired.error() == std::errc::resource_unavailable_try_again) {
               received = co_await as_result(pull(generation));
-            else
+            } else {
               received = std::unexpected(acquired.error());
+            }
           } else {
             auto permit = std::move(*acquired);
             auto needed = engine_.needs_input(generation);
@@ -297,8 +315,9 @@ class TlsStream {
               } else {
                 detail::require(*read <= ciphertext.size());
                 received = engine_.input(std::span{ciphertext}.first(*read));
-                if (!received)
+                if (!received) {
                   poison(received.error());
+                }
               }
             }
           }
@@ -341,8 +360,9 @@ public:
     co_await cancellation_point();
 
     detail::TlsOperationGuard guard{engine_, detail::TlsOperation::read};
-    if (auto result = guard.begin(); !result)
+    if (auto result = guard.begin(); !result) {
       co_await fail(result.error());
+    }
 
     if (buffer.empty()) {
       co_await read_some(buffer);
@@ -351,8 +371,9 @@ public:
 
     while (!buffer.empty()) {
       auto received = co_await read_some(buffer);
-      if (!received)
+      if (!received) {
         co_await fail(std::make_error_code(std::errc::connection_reset));
+      }
 
       buffer = buffer.subspan(received);
     }
@@ -365,8 +386,9 @@ public:
     co_await cancellation_point();
 
     detail::TlsOperationGuard guard{engine_, detail::TlsOperation::write};
-    if (auto result = guard.begin(); !result)
+    if (auto result = guard.begin(); !result) {
       co_await fail(result.error());
+    }
 
     if (buffer.empty()) {
       co_await transport_.write_all(buffer);
@@ -376,8 +398,9 @@ public:
     // Batch only bytes already supplied by this writer. Leave headroom for
     // control traffic and keep the same plaintext range across OpenSSL retries.
     auto limit = plaintext;
-    if (buffer.size() > plaintext && engine_.output_limit() >= (batch_records + 1) * record_capacity)
+    if (buffer.size() > plaintext && engine_.output_limit() >= (batch_records + 1) * record_capacity) {
       limit = batch_records * plaintext;
+    }
     while (!buffer.empty()) {
       auto chunk = buffer.first((std::min)(buffer.size(), limit));
       auto step = engine_.write(chunk);
@@ -422,8 +445,9 @@ public:
   /// Abort synchronously without close_notify; active engine operations return operation_in_progress.
   Result<void> close() noexcept
   {
-    if (engine_.active())
+    if (engine_.active()) {
       return std::unexpected(std::make_error_code(std::errc::operation_in_progress));
+    }
 
     engine_.fail(make_error_code(TlsError::closed));
 
@@ -502,8 +526,9 @@ template <CancellableStream S>
 Task<TlsStream<S>> client(S transport, TlsContext context, std::string server_name, TlsHandshakeOptions options)
 {
   co_await cancellation_point();
-  if (options.timeout <= std::chrono::milliseconds{0} || options.timeout > std::chrono::hours{24})
+  if (options.timeout <= std::chrono::milliseconds{0} || options.timeout > std::chrono::hours{24}) {
     co_await fail(std::errc::invalid_argument);
+  }
 
   auto engine = detail::TlsEngine::create(
     context,
@@ -513,8 +538,9 @@ Task<TlsStream<S>> client(S transport, TlsContext context, std::string server_na
     options.required_protocol,
     options.server_name_indication,
     options.client_certificate);
-  if (!engine)
+  if (!engine) {
     co_await fail(engine.error());
+  }
 
   TlsStream<S> stream{std::move(transport), std::move(*engine)};
   co_await timeout(options.timeout, stream.handshake());
@@ -531,8 +557,9 @@ Task<TlsStream<S>> client(
   TlsHandshakeOptions options)
 {
   co_await cancellation_point();
-  if (options.timeout <= std::chrono::milliseconds{0} || options.timeout > std::chrono::hours{24})
+  if (options.timeout <= std::chrono::milliseconds{0} || options.timeout > std::chrono::hours{24}) {
     co_await fail(std::errc::invalid_argument);
+  }
 
   auto engine = detail::TlsEngine::create(
     context,
@@ -542,8 +569,9 @@ Task<TlsStream<S>> client(
     options.required_protocol,
     options.server_name_indication,
     options.client_certificate);
-  if (!engine)
+  if (!engine) {
     co_await fail(engine.error());
+  }
 
   TlsStream<S> stream{std::move(transport), std::move(*engine)};
   co_await timeout(options.timeout, stream.handshake());
@@ -555,12 +583,14 @@ template <CancellableStream S>
 Task<TlsStream<S>> server(S transport, TlsContext context, TlsHandshakeOptions options)
 {
   co_await cancellation_point();
-  if (options.timeout <= std::chrono::milliseconds{0} || options.timeout > std::chrono::hours{24})
+  if (options.timeout <= std::chrono::milliseconds{0} || options.timeout > std::chrono::hours{24}) {
     co_await fail(std::errc::invalid_argument);
+  }
 
   auto engine = detail::TlsEngine::create(context, true, {}, nullptr, options.required_protocol);
-  if (!engine)
+  if (!engine) {
     co_await fail(engine.error());
+  }
 
   TlsStream<S> stream{std::move(transport), std::move(*engine)};
   co_await timeout(options.timeout, stream.handshake());

@@ -54,8 +54,9 @@ class Channel {
       std::lock_guard lock(this->domain.mutex);
 
       detail::require(this->phase == detail::SyncWait::Phase::done);
-      if (this->error)
+      if (this->error) {
         return std::unexpected(this->error);
+      }
 
       return {};
     }
@@ -106,8 +107,9 @@ class Channel {
       std::lock_guard lock(this->domain.mutex);
 
       detail::require(this->phase == detail::SyncWait::Phase::done);
-      if (this->error)
+      if (this->error) {
         return std::unexpected(this->error);
+      }
 
       return std::move(value);
     }
@@ -132,8 +134,9 @@ public:
   Task<void> send(T value)
   {
     auto result = co_await Sender{*this, std::move(value)};
-    if (!result)
+    if (!result) {
       co_await fail(result.error());
+    }
   }
 
   /// Wait for an owned item; nullopt means closed and drained, not temporarily empty.
@@ -141,8 +144,9 @@ public:
   Task<std::optional<T>> receive()
   {
     auto result = co_await Receiver{*this};
-    if (!result)
+    if (!result) {
       co_await fail(result.error());
+    }
 
     co_return std::move(*result);
   }
@@ -153,10 +157,12 @@ public:
   {
     std::lock_guard lock(domain_.mutex);
 
-    if (domain_.closed)
+    if (domain_.closed) {
       return std::unexpected(make_error_code(SyncError::closed));
-    if (!deliver(value))
+    }
+    if (!deliver(value)) {
       return std::unexpected(std::make_error_code(std::errc::resource_unavailable_try_again));
+    }
 
     return {};
   }
@@ -167,10 +173,12 @@ public:
   {
     std::lock_guard lock(domain_.mutex);
 
-    if (size_)
+    if (size_) {
       return std::optional<T>{take()};
-    if (domain_.closed)
+    }
+    if (domain_.closed) {
       return std::optional<T>{};
+    }
 
     return std::unexpected(std::make_error_code(std::errc::resource_unavailable_try_again));
   }
@@ -181,11 +189,13 @@ public:
     std::lock_guard lock(domain_.mutex);
     domain_.closed = true;
 
-    while (!senders_.empty())
+    while (!senders_.empty()) {
       senders_.first->finish(make_error_code(SyncError::closed));
+    }
 
-    while (!receivers_.empty())
+    while (!receivers_.empty()) {
       receivers_.first->finish();
+    }
   }
 
 private:
@@ -206,8 +216,9 @@ private:
       return true;
     }
 
-    if (size_ == buffer_.size())
+    if (size_ == buffer_.size()) {
       return false;
+    }
 
     buffer_[(head_ + size_) % buffer_.size()].emplace(std::move(value));
     ++size_;

@@ -15,8 +15,9 @@ you want several worker threads.
 namespace http = weave::http;
 
 auto response = co_await http::get("https://example.com/hello");
-if (response.status == 200)
+if (response.status == 200) {
   std::puts(response.body.c_str());
+}
 ```
 
 - HTTPS certificates and hostnames are checked by default.
@@ -63,8 +64,9 @@ weave::Task<void> listen()
 {
   http::Router router;
   auto route = router.get("/users/:id", user);
-  if (!route)
+  if (!route) {
     co_await weave::fail(route.error());
+  }
 
   co_await http::serve("127.0.0.1", 8080, std::move(router));
 }
@@ -102,12 +104,14 @@ struct User {
 weave::Task<http::Response> create_user(http::Request &request)
 {
   auto user = http::read_json<User>(request);
-  if (!user)
+  if (!user) {
     co_return http::text("Invalid user", 400);
+  }
 
   auto response = http::json(*user, 201);
-  if (!response)
+  if (!response) {
     co_await weave::fail(response.error());
+  }
   co_return std::move(*response);
 }
 ```
@@ -124,8 +128,9 @@ auto credentials = weave::TlsContext::server({
   .private_key_file = "server-key.pem",
   .alpn = {"h2", "http/1.1"},
 });
-if (!credentials)
+if (!credentials) {
   co_await weave::fail(credentials.error());
+}
 
 http::ServerOptions options;
 options.tls = *credentials;

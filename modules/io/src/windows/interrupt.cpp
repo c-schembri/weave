@@ -74,8 +74,9 @@ struct InterruptWait {
 
   Error await_resume() noexcept
   {
-    if (!registered)
+    if (!registered) {
       return error;
+    }
 
     cancellation.reset();
     shutdown.reset();
@@ -85,8 +86,9 @@ struct InterruptWait {
 
     std::lock_guard lock(registration);
     active = nullptr;
-    if (!removed && !error)
+    if (!removed && !error) {
       return Error{static_cast<int>(code), std::system_category()};
+    }
     return error;
   }
 };
@@ -95,11 +97,13 @@ struct InterruptWait {
 
 BOOL WINAPI detail::console_interrupt(DWORD event) noexcept
 {
-  if (event != CTRL_C_EVENT && event != CTRL_BREAK_EVENT)
+  if (event != CTRL_C_EVENT && event != CTRL_BREAK_EVENT) {
     return FALSE;
+  }
   std::lock_guard lock(registration);
-  if (!active)
+  if (!active) {
     return FALSE;
+  }
   active->complete({});
   return TRUE;
 }
@@ -108,8 +112,9 @@ Task<void> wait_for_interrupt()
 {
   detail::require(detail::current_context != nullptr);
   InterruptWait wait{*detail::current_context};
-  if (auto error = co_await wait)
+  if (auto error = co_await wait) {
     co_await fail(error);
+  }
 }
 
 } // namespace weave

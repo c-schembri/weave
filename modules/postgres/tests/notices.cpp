@@ -132,29 +132,37 @@ static weave::Result<void> blocking_notices(pg::Options options)
     ++count;
   };
   auto connection = pg::BlockingConnection::connect(options, callback);
-  if (!connection)
+  if (!connection) {
     return std::unexpected(connection.error());
-  if (count != 1 || !connection->query("NOTICES") || count != 5 || !connection->take_notices().empty())
+  }
+  if (count != 1 || !connection->query("NOTICES") || count != 5 || !connection->take_notices().empty()) {
     return std::unexpected(std::make_error_code(std::errc::bad_message));
-  if (auto reset = connection->reset(options); !reset)
+  }
+  if (auto reset = connection->reset(options); !reset) {
     return reset;
-  if (count != 6)
+  }
+  if (count != 6) {
     return std::unexpected(std::make_error_code(std::errc::bad_message));
-  if (auto installed = connection->on_notice({}); !installed)
+  }
+  if (auto installed = connection->on_notice({}); !installed) {
     return std::unexpected(installed.error());
+  }
   auto result = connection->query("NOTICES");
-  if (result || result.error() != pg::Error::resource_limit || count != 6)
+  if (result || result.error() != pg::Error::resource_limit || count != 6) {
     return std::unexpected(std::make_error_code(std::errc::bad_message));
+  }
   return {};
 }
 
 int main(int argc, char **argv)
 {
-  if (argc != 3)
+  if (argc != 3) {
     return 1;
+  }
   auto port = weave::parse_port(argv[1]);
-  if (!port)
+  if (!port) {
     return weave::report_error(port.error());
+  }
   const std::string mode = argv[2];
   pg::Options options{.host = "127.0.0.1", .port = *port, .user = "test", .plaintext = true};
   options.limits.message_bytes = 1024;
@@ -169,19 +177,22 @@ int main(int argc, char **argv)
     auto scheduler = mode.ends_with("affine") ? weave::Scheduler::worker_affine : weave::Scheduler::work_stealing;
     auto layout = mode.starts_with("shared") ? weave::IoLayout::shared : weave::IoLayout::sharded;
     auto runtime = weave::Runtime::create({.workers = 4, .scheduler = scheduler, .io_layout = layout});
-    if (!runtime)
+    if (!runtime) {
       return weave::report_error(runtime.error());
+    }
     std::vector<weave::JoinHandle<void>> jobs;
     for (weave::u32 index = 0; index < 16; ++index) {
       auto job = runtime->spawn(observe_notices(options));
-      if (!job)
+      if (!job) {
         return weave::report_error(job.error());
+      }
       jobs.push_back(std::move(*job));
     }
     for (auto &job : jobs) {
       auto result = std::move(job).get();
-      if (!result)
+      if (!result) {
         return weave::report_error(result.error());
+      }
     }
     return 0;
   }
@@ -192,8 +203,9 @@ int main(int argc, char **argv)
   }
 
   auto ctx = weave::Context::create();
-  if (!ctx)
+  if (!ctx) {
     return weave::report_error(ctx.error());
+  }
   auto operation = mode == "observe" ? observe_notices(options) : malformed_notices(options, mode == "oversized");
   auto result = ctx->run(std::move(operation));
   return result ? 0 : weave::report_error(result.error());

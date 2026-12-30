@@ -39,8 +39,9 @@ struct Route {
 
 bool valid_key(std::string_view key)
 {
-  if (key.empty() || (key.front() >= '0' && key.front() <= '9'))
+  if (key.empty() || (key.front() >= '0' && key.front() <= '9')) {
     return false;
+  }
   return std::ranges::all_of(key, [](char c) {
     return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
   });
@@ -59,26 +60,30 @@ struct Router::State {
 
   Task<Response> invoke(std::size_t index, Request &request)
   {
-    if (index == filters.size())
+    if (index == filters.size()) {
       return dispatch(request);
+    }
     auto &filter = filters[index];
     return filter.middleware(request, filter.next);
   }
 
   Task<Response> dispatch(Request &request)
   {
-    if (!detail::valid_target(request.target))
+    if (!detail::valid_target(request.target)) {
       co_return text("Bad Request", 400);
+    }
     std::vector<std::string_view> path;
-    for (auto part : std::views::split(request.path(), '/'))
+    for (auto part : std::views::split(request.path(), '/')) {
       path.emplace_back(part.data(), part.size());
+    }
 
     Route *best = nullptr;
     Route *selected = nullptr;
     Route *get = nullptr;
     for (auto &route : routes) {
-      if (!route.matches(path))
+      if (!route.matches(path)) {
         continue;
+      }
       if (!best || route.precedes(*best)) {
         best = &route;
         selected = nullptr;
@@ -86,29 +91,36 @@ struct Router::State {
       } else if (!route.same_path(*best)) {
         continue;
       }
-      if (request.method == route.method)
+      if (request.method == route.method) {
         selected = &route;
-      if (route.method == "GET")
+      }
+      if (route.method == "GET") {
         get = &route;
+      }
     }
 
-    if (!best)
+    if (!best) {
       co_return text("Not Found", 404);
-    if (!selected && request.method == "HEAD")
+    }
+    if (!selected && request.method == "HEAD") {
       selected = get;
+    }
     if (!selected) {
       std::string allow;
       bool head = false;
       for (const auto &route : routes) {
-        if (!route.same_path(*best))
+        if (!route.same_path(*best)) {
           continue;
-        if (!allow.empty())
+        }
+        if (!allow.empty()) {
           allow += ", ";
+        }
         allow += route.method;
         head |= route.method == "HEAD";
       }
-      if (get && !head)
+      if (get && !head) {
         allow += ", HEAD";
+      }
       auto response = text("Method Not Allowed", 405);
       response.headers.push_back({"allow", std::move(allow)});
       co_return response;
@@ -116,8 +128,9 @@ struct Router::State {
 
     for (std::size_t i = 0; i < path.size(); ++i) {
       const auto &part = selected->parts[i];
-      if (part.capture)
+      if (part.capture) {
         request.params.push_back({part.text, detail::decode_segment(path[i])});
+      }
     }
     co_return co_await selected->handler(request);
   }
@@ -133,8 +146,9 @@ Router::~Router() = default;
 Result<void> Router::add(std::string method, std::string pattern, Handler handler)
 {
   const auto invalid = std::unexpected(std::make_error_code(std::errc::invalid_argument));
-  if (!state_ || !handler || !detail::valid_method(method) || !detail::valid_target(pattern) || pattern.contains('?'))
+  if (!state_ || !handler || !detail::valid_method(method) || !detail::valid_target(pattern) || pattern.contains('?')) {
     return invalid;
+  }
 
   Route route{std::move(method), {}, std::move(handler)};
   for (auto part : std::views::split(pattern, '/')) {
@@ -142,19 +156,22 @@ Result<void> Router::add(std::string method, std::string pattern, Handler handle
     bool capture = segment.starts_with(':');
     if (capture) {
       segment.remove_prefix(1);
-      if (!valid_key(segment))
+      if (!valid_key(segment)) {
         return invalid;
+      }
       for (const auto &existing : route.parts) {
-        if (existing.capture && existing.text == segment)
+        if (existing.capture && existing.text == segment) {
           return invalid;
+        }
       }
     }
     route.parts.push_back({std::string(segment), capture});
   }
 
   for (const auto &existing : state_->routes) {
-    if (existing.method == route.method && existing.same_path(route))
+    if (existing.method == route.method && existing.same_path(route)) {
       return std::unexpected(std::make_error_code(std::errc::file_exists));
+    }
   }
   state_->routes.emplace_back(std::move(route));
   return {};
@@ -172,8 +189,9 @@ Result<void> Router::post(std::string pattern, Handler handler)
 
 Result<void> Router::use(Middleware middleware)
 {
-  if (!state_ || !middleware)
+  if (!state_ || !middleware) {
     return std::unexpected(std::make_error_code(std::errc::invalid_argument));
+  }
 
   auto next = [state = state_.get(), index = state_->filters.size() + 1](Request &request) {
     return state->invoke(index, request);
@@ -184,8 +202,9 @@ Result<void> Router::use(Middleware middleware)
 
 Task<Response> Router::operator()(Request &request)
 {
-  if (!state_)
+  if (!state_) {
     co_await fail(std::errc::invalid_argument);
+  }
   request.params.clear();
   co_return co_await state_->invoke(0, request);
 }

@@ -23,8 +23,9 @@ struct JoinStateBase {
 
   void release() noexcept
   {
-    if (references.fetch_sub(1, std::memory_order_acq_rel) == 1)
+    if (references.fetch_sub(1, std::memory_order_acq_rel) == 1) {
       destroy(this);
+    }
   }
 
   bool ready() const noexcept
@@ -78,8 +79,9 @@ public:
   JoinHandle &operator=(JoinHandle &&other) noexcept
   {
     if (this != &other) {
-      if (state_)
+      if (state_) {
         state_->release();
+      }
       state_ = std::exchange(other.state_, nullptr);
     }
     return *this;
@@ -89,8 +91,9 @@ public:
 
   ~JoinHandle()
   {
-    if (state_)
+    if (state_) {
       state_->release();
+    }
   }
 
   /// Nonblocking, thread-safe completion observation; does not consume the result.
@@ -114,8 +117,9 @@ public:
     detail::require(state_ && !detail::current_context);
     auto *state = std::exchange(state_, nullptr);
 
-    while (!state->ready())
+    while (!state->ready()) {
       state->completion.wait(nullptr, std::memory_order_acquire);
+    }
 
     auto result = state->take();
     state->release();
@@ -155,8 +159,9 @@ public:
 
       void *expected = nullptr;
       auto registered = state->completion.compare_exchange_strong(expected, &message, std::memory_order_acq_rel);
-      if (registered)
+      if (registered) {
         return true;
+      }
 
       detail::require(expected == &detail::join_completed);
       return false;
@@ -173,10 +178,12 @@ private:
   static Task<T> wait(JoinHandle handle)
   {
     auto result = co_await Awaiter{std::exchange(handle.state_, nullptr)};
-    if (!result)
+    if (!result) {
       co_await fail(result.error());
-    if constexpr (!std::is_void_v<T>)
+    }
+    if constexpr (!std::is_void_v<T>) {
       co_return std::move(*result);
+    }
   }
 
 public:

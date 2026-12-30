@@ -83,8 +83,9 @@ static weave::Task<void> stream_backend(weave::TcpListener &listener, StreamMode
     REQUIRE(message_size <= 1024);
     wire::Bytes body(message_size - 4);
     co_await socket.read_exactly(body);
-    if (kind == 'H')
+    if (kind == 'H') {
       break;
+    }
   }
 
   response.bytes.clear();
@@ -158,8 +159,9 @@ static weave::Task<void> stream_consumer(pg::Pipeline &pipeline, const StreamCas
         CHECK(pools[index].bytes() == footprints[index]);
       }
       pools.push_back(arena);
-      if (!first_footprint)
+      if (!first_footprint) {
         first_footprint = arena.bytes();
+      }
       CHECK(arena.bytes() <= first_footprint * 4);
       REQUIRE(result.columns.size() == 1);
       CHECK(result.columns.front().name == "value");
@@ -174,8 +176,9 @@ static weave::Task<void> stream_consumer(pg::Pipeline &pipeline, const StreamCas
         REQUIRE(row.size() == 1);
         CHECK(row.front().bytes() == payload);
         CHECK(row.get<std::string_view>("value") == payload);
-        if (column)
+        if (column) {
           CHECK(row[*column].text() == payload);
+        }
         ++rows;
       }
 
@@ -185,12 +188,14 @@ static weave::Task<void> stream_consumer(pg::Pipeline &pipeline, const StreamCas
         CHECK(rejected.error() == pg::Error::resource_limit);
       }
       CHECK_FALSE(pipeline.finish());
-      if (!retained)
+      if (!retained) {
         retained = std::move(event->outcome.result);
+      }
       footprints.push_back(arena.bytes());
       // A few slow deliveries fill the two-entry queue.
-      if (footprints.size() <= 4)
+      if (footprints.size() <= 4) {
         co_await weave::sleep_for(1ms);
+      }
       continue;
     }
 
@@ -221,8 +226,9 @@ static weave::Task<void> stream_consumer(pg::Pipeline &pipeline, const StreamCas
 
   CHECK(rows == (configuration.mode == StreamMode::partial_error ? 49u : 50u));
   CHECK(completed == (sql_error ? 3u : 2u));
-  for (std::size_t index = 0; index < pools.size(); ++index)
+  for (std::size_t index = 0; index < pools.size(); ++index) {
     CHECK(pools[index].bytes() == footprints[index]);
+  }
   REQUIRE(retained);
   if (configuration.mode == StreamMode::rows && configuration.chunk_rows == 37 && configuration.result_bytes == 1024) {
     CHECK(pools.size() > 2);
@@ -264,8 +270,9 @@ static weave::Task<void> stream_client(weave::u16 port, StreamCase configuration
   REQUIRE(pipeline);
   REQUIRE(pipeline->execute({"SELECT 1"}, {.chunk_rows = configuration.chunk_rows}));
   bool sql_error = configuration.mode == StreamMode::sql_error || configuration.mode == StreamMode::partial_error;
-  if (sql_error)
+  if (sql_error) {
     REQUIRE(pipeline->execute({"SELECT 99"}));
+  }
   REQUIRE(pipeline->sync());
 
   bool cancellation = configuration.mode == StreamMode::queue_cancellation ||
@@ -287,14 +294,16 @@ static weave::Task<void> stream_client(weave::u16 port, StreamCase configuration
       CHECK_FALSE((**event).complete);
       REQUIRE((**event).outcome.result);
       memory_test::inspect(*(**event).outcome.result);
-      for (const auto &row : (**event).outcome.result->rows)
+      for (const auto &row : (**event).outcome.result->rows) {
         memory_test::own_row(row);
+      }
       ++chunks;
     }
-    if (configuration.mode == StreamMode::queue_cancellation)
+    if (configuration.mode == StreamMode::queue_cancellation) {
       CHECK(chunks == configuration.capacity);
-    else
+    } else {
       CHECK((chunks > 0 && chunks < configuration.capacity));
+    }
     cancelled_streams.fetch_add(1, std::memory_order_relaxed);
   } else if (configuration.mode == StreamMode::consumer_error) {
     auto result = co_await weave::as_result(weave::scope([&](weave::TaskScope &tasks) -> weave::Task<void> {
@@ -423,8 +432,9 @@ static void runtime_cases()
         REQUIRE(job);
         jobs.push_back(std::move(*job));
       }
-      for (auto &job : jobs)
+      for (auto &job : jobs) {
         CHECK(std::move(job).get());
+      }
     }
   }
 }

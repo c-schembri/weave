@@ -44,15 +44,17 @@ class AsyncEchoPeer {
 
   static void completed(std::exception_ptr error)
   {
-    if (error)
+    if (error) {
       std::abort();
+    }
   }
 
   void fail(asio::error_code error)
   {
     std::lock_guard lock(mutex_);
-    if (!error_)
+    if (!error_) {
       error_ = error;
+    }
     progress_.notify_all();
   }
 
@@ -61,8 +63,9 @@ class AsyncEchoPeer {
     for (;;) {
       auto [read_error, size] = co_await session.socket.async_read_some(asio::buffer(session.buffer), use_result);
       if (read_error) {
-        if (read_error != asio::error::eof && !shard.stopping)
+        if (read_error != asio::error::eof && !shard.stopping) {
           fail(read_error);
+        }
         break;
       }
       auto [write_error, sent] = co_await asio::async_write(
@@ -70,8 +73,9 @@ class AsyncEchoPeer {
         asio::buffer(session.buffer.data(), size),
         use_result);
       if (write_error || sent != size) {
-        if (!shard.stopping)
+        if (!shard.stopping) {
           fail(write_error ? write_error : asio::error::fault);
+        }
         break;
       }
     }
@@ -87,8 +91,9 @@ class AsyncEchoPeer {
     while (!shard.stopping) {
       auto session = std::make_unique<Session>(shard.context);
       auto [error] = co_await shard.listener.async_accept(session->socket, use_result);
-      if (shard.stopping)
+      if (shard.stopping) {
         co_return;
+      }
       if (error) {
         fail(error);
         co_return;
@@ -120,17 +125,21 @@ public:
     for (std::size_t i = 0; i < workers; ++i) {
       auto shard = std::make_unique<Shard>();
       shard->listener.open(tcp::v4(), error_);
-      if (error_)
+      if (error_) {
         return;
+      }
       shard->listener.bind(tcp::endpoint(asio::ip::address_v4::loopback(), 0), error_);
-      if (error_)
+      if (error_) {
         return;
+      }
       shard->listener.listen(asio::socket_base::max_listen_connections, error_);
-      if (error_)
+      if (error_) {
         return;
+      }
       shard->port = shard->listener.local_endpoint(error_).port();
-      if (error_)
+      if (error_) {
         return;
+      }
       shards_.push_back(std::move(shard));
     }
     for (auto &shard : shards_) {
@@ -171,24 +180,28 @@ public:
 
   void stop()
   {
-    if (stopped_)
+    if (stopped_) {
       return;
+    }
     stopped_ = true;
     for (auto &shard : shards_) {
-      if (!shard->thread.joinable())
+      if (!shard->thread.joinable()) {
         continue;
+      }
       asio::post(shard->context, [ptr = shard.get()] {
         ptr->stopping = true;
         asio::error_code ignored;
         ptr->listener.close(ignored);
-        for (auto &session : ptr->sessions)
+        for (auto &session : ptr->sessions) {
           session->socket.close(ignored);
+        }
         ptr->guard.reset();
       });
     }
     for (auto &shard : shards_) {
-      if (shard->thread.joinable())
+      if (shard->thread.joinable()) {
         shard->thread.join();
+      }
     }
   }
 };

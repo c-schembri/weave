@@ -45,8 +45,9 @@ inline void inspect(const pg::ResultSet &original)
   count(copy.rows);
   count(copy.command);
   count(copy.parameter_types);
-  for (const auto &column : copy.columns)
+  for (const auto &column : copy.columns) {
     count(column.name);
+  }
   for (const auto &row : copy.rows) {
     count(row);
     for (const auto &value : row) {

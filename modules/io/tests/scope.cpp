@@ -37,11 +37,13 @@ TEST_CASE("Scoped children can also be explicitly joined")
   int count = 0;
   auto body = [&](weave::TaskScope &children) -> weave::Task<void> {
     auto first = children.spawn(scope_increment(count));
-    if (!first)
+    if (!first) {
       co_await weave::fail(first.error());
+    }
     auto second = children.spawn(scope_increment(count));
-    if (!second)
+    if (!second) {
       co_await weave::fail(second.error());
+    }
     co_await std::move(*first);
     co_await std::move(*second);
     CHECK(count == 2);
@@ -73,8 +75,9 @@ TEST_CASE("Failure cancels and drains children before reclaiming the failed body
       ++observed;
     };
     auto job = children.spawn(child());
-    if (!job)
+    if (!job) {
       co_await weave::fail(job.error());
+    }
     co_await weave::sleep_for(1ms);
     co_await weave::fail(std::errc::io_error);
   };
@@ -93,11 +96,13 @@ TEST_CASE("A scope propagates unjoined child failures after joining all children
   auto body = [&](weave::TaskScope &children) -> weave::Task<void> {
     auto fail = []() -> weave::Task<void> { co_await weave::fail(std::errc::io_error); };
     auto first = children.spawn(fail);
-    if (!first)
+    if (!first) {
       co_await weave::fail(first.error());
+    }
     auto second = children.spawn(scope_increment(count));
-    if (!second)
+    if (!second) {
       co_await weave::fail(second.error());
+    }
   };
   auto result = ctx->run(weave::scope(body));
   REQUIRE_FALSE(result);
@@ -112,8 +117,9 @@ TEST_CASE("Scope failure state does not confuse a zero-valued error code with su
   auto body = [](weave::TaskScope &children) -> weave::Task<void> {
     auto failure = []() -> weave::Task<void> { co_await weave::fail(weave::Error{}); };
     auto child = children.spawn(failure);
-    if (!child)
+    if (!child) {
       co_await weave::fail(child.error());
+    }
   };
   auto result = ctx->run(weave::scope(body));
   REQUIRE_FALSE(result);
@@ -135,8 +141,9 @@ TEST_CASE("Cancelling a parent scope drains all children and retains the body cl
     };
     for (int n = 0; n < 16; ++n) {
       auto job = children.spawn(child());
-      if (!job)
+      if (!job) {
         co_await weave::fail(job.error());
+      }
     }
     co_await weave::sleep_for(1ms);
     entered.store(true, std::memory_order_release);

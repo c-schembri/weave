@@ -21,12 +21,14 @@ static weave::Task<weave::http::Response> hello(weave::http::Request &)
 int main()
 {
   auto ctx = weave::Context::create();
-  if (!ctx)
+  if (!ctx) {
     return 1;
+  }
 
   auto result = ctx->run(weave::http::serve("127.0.0.1", 8080, hello));
-  if (!result)
+  if (!result) {
     std::fprintf(stderr, "HTTP server: %s\n", result.error().message().c_str());
+  }
 }
 ```
 

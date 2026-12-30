@@ -38,11 +38,13 @@ template <detail::TcpServeHandler F, detail::ErrorObserver H = detail::IgnoreErr
 Task<void> serve(const char *address, u16 port, ServeOptions options, F handler, H on_error = {})
 {
   detail::require(detail::current_context != nullptr);
-  if (!address)
+  if (!address) {
     co_await fail(std::errc::invalid_argument);
+  }
   auto endpoint = Endpoint::parse(address, port);
-  if (!endpoint)
+  if (!endpoint) {
     co_await fail(endpoint.error());
+  }
   co_await serve(*endpoint, options, std::move(handler), std::move(on_error));
 }
 

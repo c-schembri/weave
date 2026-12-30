@@ -85,12 +85,14 @@ static weave::Task<void> commands()
 
     auto array = co_await db.execute({"EXEC"});
     REQUIRE(array.elements.size() == 5);
-    if (array.elements.size() != 5)
+    if (array.elements.size() != 5) {
       co_return;
+    }
     CHECK(array.elements[0].text == "OK");
     REQUIRE(array.elements[1].elements.size() == 2);
-    if (array.elements[1].elements.size() != 2)
+    if (array.elements[1].elements.size() != 2) {
       co_return;
+    }
     CHECK(array.elements[1].elements[0].integer == 42);
     CHECK(array.elements[1].elements[1].kind == ValueKind::error);
     CHECK(array.elements[1].elements[1].text == "WRONGTYPE nested");
@@ -101,8 +103,9 @@ static weave::Task<void> commands()
 
     auto failed = co_await weave::as_result(db.get("wrongtype"));
     CHECK_FALSE(failed);
-    if (!failed)
+    if (!failed) {
       CHECK(failed.error() == ClientError::server_error);
+    }
     CHECK(db.open());
     auto diagnostic = db.last_failure();
     REQUIRE((diagnostic && *diagnostic));
@@ -130,25 +133,29 @@ static weave::Task<void> commands()
     for (auto name : blocked) {
       auto rejected = co_await weave::as_result(db.execute({name}));
       CHECK_FALSE(rejected);
-      if (!rejected)
+      if (!rejected) {
         CHECK(rejected.error() == ClientError::unsupported);
+      }
       CHECK(db.open());
     }
 
     auto invalid = co_await weave::as_result(db.execute({}));
     CHECK_FALSE(invalid);
-    if (!invalid)
+    if (!invalid) {
       CHECK(invalid.error() == ClientError::invalid_command);
+    }
 
     auto large = co_await weave::as_result(db.set("key", std::string(129, 'x')));
     CHECK_FALSE(large);
-    if (!large)
+    if (!large) {
       CHECK(large.error() == ClientError::resource_limit);
+    }
 
     auto many = co_await weave::as_result(db.execute({"MGET", "a", "b", "c", "d"}));
     CHECK_FALSE(many);
-    if (!many)
+    if (!many) {
       CHECK(many.error() == ClientError::resource_limit);
+    }
     CHECK(db.open());
 
     co_await db.ping();
@@ -161,8 +168,9 @@ static weave::Task<void> commands()
 
     auto closed = co_await weave::as_result(db.ping());
     CHECK_FALSE(closed);
-    if (!closed)
+    if (!closed) {
       CHECK(closed.error() == ClientError::closed);
+    }
   };
 
   co_await weave::when_all(server(), client());
@@ -195,13 +203,15 @@ static weave::Task<void> failed_reply(std::string reply, std::error_code expecte
     if (typed) {
       auto result = co_await weave::as_result(db.ping());
       CHECK_FALSE(result);
-      if (!result)
+      if (!result) {
         CHECK(result.error() == expected);
+      }
     } else {
       auto result = co_await weave::as_result(db.execute({"PING"}));
       CHECK_FALSE(result);
-      if (!result)
+      if (!result) {
         CHECK(result.error() == expected);
+      }
     }
     CHECK_FALSE(db.open());
     co_await db.disconnect();
@@ -259,10 +269,11 @@ static weave::Task<void> cancelled(weave::Context &ctx, bool before_start)
     auto stream = co_await listener.accept();
     Peer peer{stream};
     co_await peer.expect({"PING"});
-    if (before_start)
+    if (before_start) {
       co_await peer.send("+PONG\r\n");
-    else
+    } else {
       co_await ready.send(1);
+    }
     co_await peer.eof();
   };
 
@@ -272,28 +283,33 @@ static weave::Task<void> cancelled(weave::Context &ctx, bool before_start)
     const auto submitted = ctx.metrics().submitted;
 
     auto body = [&](weave::TaskScope &children) -> weave::Task<void> {
-      if (before_start)
+      if (before_start) {
         children.cancel();
+      }
       auto job = children.spawn(std::move(deferred));
       REQUIRE(job);
-      if (!job)
+      if (!job) {
         co_return;
+      }
       if (!before_start) {
         co_await ready.receive();
         auto busy = co_await weave::as_result(db.ping());
         CHECK_FALSE(busy);
-        if (!busy)
+        if (!busy) {
           CHECK(busy.error() == ClientError::busy);
+        }
         auto close = db.close();
         CHECK_FALSE(close);
-        if (!close)
+        if (!close) {
           CHECK(close.error() == ClientError::busy);
+        }
         auto diagnostic = db.last_failure();
         CHECK_FALSE(diagnostic);
         auto push = db.take_push();
         CHECK_FALSE(push);
-        if (!push)
+        if (!push) {
           CHECK(push.error() == ClientError::busy);
+        }
         children.cancel();
       }
       static_cast<void>(co_await weave::as_result(children.join()));
@@ -301,8 +317,9 @@ static weave::Task<void> cancelled(weave::Context &ctx, bool before_start)
 
     auto result = co_await weave::as_result(weave::scope(body));
     CHECK_FALSE(result);
-    if (!result)
+    if (!result) {
       CHECK(result.error() == std::errc::operation_canceled);
+    }
     if (before_start) {
       CHECK(ctx.metrics().submitted == submitted);
       CHECK(db.open());
@@ -322,8 +339,9 @@ TEST_CASE("Redis cancellation preserves an unstarted session or retires and drai
   for (bool before_start : cases) {
     auto ctx = weave::Context::create();
     REQUIRE(ctx);
-    if (!ctx)
+    if (!ctx) {
       return;
+    }
     CHECK(ctx->run(weave::timeout(10s, cancelled(*ctx, before_start))));
     CHECK(ctx->metrics().submitted == ctx->metrics().completed);
   }
@@ -349,8 +367,9 @@ static weave::Task<void> closed_deferred()
 
     auto result = co_await weave::as_result(std::move(deferred));
     CHECK_FALSE(result);
-    if (!result)
+    if (!result) {
       CHECK(result.error() == ClientError::closed);
+    }
     CHECK(db.close());
   };
 
@@ -375,8 +394,9 @@ static weave::Task<void> pending_write(weave::Context &ctx)
     std::array<std::byte, 16384> discard{};
     for (;;) {
       auto read = co_await weave::as_result(stream.read(discard));
-      if (!read || *read == 0)
+      if (!read || *read == 0) {
         break;
+      }
     }
   };
 
@@ -388,8 +408,9 @@ static weave::Task<void> pending_write(weave::Context &ctx)
     auto body = [&](weave::TaskScope &children) -> weave::Task<void> {
       auto job = children.spawn(db.set("large", std::string(8 * 1024 * 1024, 'x')));
       REQUIRE(job);
-      if (!job)
+      if (!job) {
         co_return;
+      }
       for (std::size_t turn = 0; turn < 10000 && !job->ready(); ++turn) {
         const auto metrics = ctx.metrics();
         if (metrics.submitted == metrics.completed + 2) {
@@ -402,8 +423,9 @@ static weave::Task<void> pending_write(weave::Context &ctx)
       children.cancel();
       auto joined = co_await weave::as_result(children.join());
       CHECK_FALSE(joined);
-      if (!joined)
+      if (!joined) {
         CHECK(joined.error() == std::errc::operation_canceled);
+      }
       CHECK_FALSE(db.open());
       CHECK(ctx.metrics().submitted == ctx.metrics().completed);
     };
@@ -420,8 +442,9 @@ TEST_CASE("Redis cancellation drains a pending native write before releasing enc
 {
   auto ctx = weave::Context::create();
   REQUIRE(ctx);
-  if (!ctx)
+  if (!ctx) {
     return;
+  }
   CHECK(ctx->run(weave::timeout(10s, pending_write(*ctx))));
   CHECK(ctx->metrics().submitted == ctx->metrics().completed);
 }
@@ -435,8 +458,9 @@ static weave::Task<void> setup_timeout()
     std::array<std::byte, 4096> discard{};
     for (;;) {
       auto read = co_await weave::as_result(stream.read(discard));
-      if (!read || *read == 0)
+      if (!read || *read == 0) {
         break;
+      }
     }
   };
 
@@ -444,8 +468,9 @@ static weave::Task<void> setup_timeout()
     auto result = co_await weave::as_result(
       weave::redis::connect({.port = listener.local_port(), .connect_timeout = 50ms}));
     CHECK_FALSE(result);
-    if (!result)
+    if (!result) {
       CHECK(result.error() == std::errc::timed_out);
+    }
   };
 
   co_await weave::when_all(server(), client());
@@ -469,10 +494,11 @@ static weave::Task<void> authenticated(
     auto socket = co_await listener.accept();
     auto stream = co_await weave::tls::server(std::move(socket), server_tls);
     Peer peer{stream};
-    if (user.empty())
+    if (user.empty()) {
       co_await peer.expect({"AUTH", password});
-    else
+    } else {
       co_await peer.expect({"AUTH", user, password});
+    }
     if (reject) {
       co_await peer.send("-WRONGPASS invalid credentials\r\n");
       co_await peer.eof();
@@ -498,13 +524,15 @@ static weave::Task<void> authenticated(
     auto result = co_await weave::as_result(std::move(task));
     if (reject) {
       CHECK_FALSE(result);
-      if (!result)
+      if (!result) {
         CHECK(result.error() == ClientError::server_error);
+      }
       co_return;
     }
     REQUIRE(result);
-    if (!result)
+    if (!result) {
       co_return;
+    }
     co_await result->ping();
     co_await result->disconnect();
     CHECK_FALSE(result->open());
@@ -531,8 +559,9 @@ static weave::Task<void> untrusted(const weave::TlsContext &server_tls, const we
     auto result = co_await weave::as_result(
       weave::redis::connect({.port = listener.local_port(), .password = "must-not-send", .tls = client_tls}));
     CHECK_FALSE(result);
-    if (!result)
+    if (!result) {
       CHECK(result.error() == weave::TlsError::certificate_verification);
+    }
   };
 
   co_await weave::when_all(server(), client());
@@ -546,8 +575,9 @@ TEST_CASE("Redis verified TLS, binary-safe AUTH, ACL users, SELECT and authentic
   auto client = weave::TlsContext::client({.ca_file = certificates.ca});
   auto other = weave::TlsContext::client({.ca_file = certificates.untrusted});
   REQUIRE((server && client && other));
-  if (!server || !client || !other)
+  if (!server || !client || !other) {
     return;
+  }
   run(authenticated(*server, *client, "", "password"));
   run(authenticated(*server, *client, "app", std::string{"p\0ass", 5}));
   run(authenticated(*server, *client, "app", ""));
@@ -559,8 +589,9 @@ TEST_CASE("Redis rejects invalid options and plaintext credentials before openin
 {
   auto ctx = weave::Context::create();
   REQUIRE(ctx);
-  if (!ctx)
+  if (!ctx) {
     return;
+  }
   std::vector<weave::redis::Options> invalid;
   invalid.push_back({.host = ""});
   invalid.push_back({.port = 0});
@@ -575,20 +606,23 @@ TEST_CASE("Redis rejects invalid options and plaintext credentials before openin
   for (auto &options : invalid) {
     auto result = ctx->run(weave::redis::connect(std::move(options)));
     CHECK_FALSE(result);
-    if (!result)
+    if (!result) {
       CHECK(result.error() == ClientError::invalid_options);
+    }
   }
   auto plaintext = ctx->run(weave::redis::connect({.password = "secret", .plaintext = true}));
   CHECK_FALSE(plaintext);
-  if (!plaintext)
+  if (!plaintext) {
     CHECK(plaintext.error() == ClientError::tls_required);
+  }
   auto weak_tls = weave::TlsContext::client({.verification = weave::TlsVerification::none});
   REQUIRE(weak_tls);
   if (weak_tls) {
     auto result = ctx->run(weave::redis::connect({.tls = *weak_tls}));
     CHECK_FALSE(result);
-    if (!result)
+    if (!result) {
       CHECK(result.error() == ClientError::tls_required);
+    }
   }
   CHECK(ctx->metrics().submitted == 0);
 }
@@ -630,37 +664,43 @@ static weave::Task<void> resp3_session()
     auto reply = co_await db.execute({"ECHO", "fixture"});
     CHECK(reply.text == "OK");
     REQUIRE(reply.attributes.size() == 2);
-    if (reply.attributes.size() == 2)
+    if (reply.attributes.size() == 2) {
       CHECK(reply.attributes[1].integer == 9);
+    }
     auto first = db.take_push();
     REQUIRE((first && *first));
     if (first && *first) {
       REQUIRE((**first).elements.size() == 2);
-      if ((**first).elements.size() == 2)
+      if ((**first).elements.size() == 2) {
         CHECK((**first).elements[1].integer == 1);
+      }
     }
 
     auto second = co_await db.next_push();
     REQUIRE(second.elements.size() == 2);
-    if (second.elements.size() == 2)
+    if (second.elements.size() == 2) {
       CHECK(second.elements[1].integer == 2);
+    }
     auto empty = db.take_push();
     CHECK((empty && !*empty));
     co_await ready.send(1);
     auto third = co_await db.next_push();
     REQUIRE(third.elements.size() == 2);
-    if (third.elements.size() == 2)
+    if (third.elements.size() == 2) {
       CHECK(third.elements[1].integer == 3);
+    }
     CHECK_FALSE(co_await db.get("absent"));
 
     auto failed = co_await weave::as_result(db.get("wrongtype"));
     CHECK_FALSE(failed);
-    if (!failed)
+    if (!failed) {
       CHECK(failed.error() == ClientError::server_error);
+    }
     auto failure = db.last_failure();
     REQUIRE((failure && *failure));
-    if (failure && *failure)
+    if (failure && *failure) {
       CHECK((**failure).code == "WRONGTYPE");
+    }
     CHECK(db.open());
     co_await db.ping();
     co_await db.disconnect();
@@ -691,8 +731,9 @@ static weave::Task<void> hello_failure(std::string response, ClientError expecte
       weave::redis::connect(
         {.port = listener.local_port(), .plaintext = true, .protocol = weave::redis::Protocol::resp3}));
     CHECK_FALSE(result);
-    if (!result)
+    if (!result) {
       CHECK(result.error() == expected);
+    }
   };
 
   co_await weave::when_all(server(), client());
@@ -701,8 +742,9 @@ static weave::Task<void> hello_failure(std::string response, ClientError expecte
 TEST_CASE("Redis RESP3 never falls back after HELLO failure or malformed negotiation")
 {
   const std::array malformed{"+OK\r\n", "%0\r\n", "%1\r\n+proto\r\n:2\r\n", "%2\r\n+proto\r\n:3\r\n+proto\r\n:3\r\n"};
-  for (auto response : malformed)
+  for (auto response : malformed) {
     run(hello_failure(response, ClientError::protocol));
+  }
   run(hello_failure("-NOPROTO unavailable\r\n", ClientError::server_error));
 }
 
@@ -732,12 +774,14 @@ static weave::Task<void> push_limit(bool bytes)
         .protocol = weave::redis::Protocol::resp3,
         .max_pending_pushes = 1,
         .max_pending_push_bytes = bytes ? std::size_t{1} : std::size_t{1024}});
-    if (!bytes)
+    if (!bytes) {
       co_await db.ping();
+    }
     auto result = co_await weave::as_result(db.ping());
     CHECK_FALSE(result);
-    if (!result)
+    if (!result) {
       CHECK(result.error() == ClientError::resource_limit);
+    }
     CHECK_FALSE(db.open());
   };
 
@@ -776,16 +820,18 @@ static weave::Task<void> pipeline_session()
     std::vector<weave::redis::Command> commands{{"SET", "key", "value"}, {"GET", "wrongtype"}, {"INCR", "counter"}};
     auto results = co_await db.pipeline(std::move(commands));
     REQUIRE(results.size() == 3);
-    if (results.size() != 3)
+    if (results.size() != 3) {
       co_return;
+    }
     CHECK(results[0].text == "OK");
     CHECK(results[1].kind == ValueKind::error);
     CHECK(results[2].integer == 2);
     std::vector<weave::redis::Command> invalid_commands{{"PING"}, {"SUBSCRIBE", "bad"}};
     auto invalid = co_await weave::as_result(db.pipeline(std::move(invalid_commands)));
     CHECK_FALSE(invalid);
-    if (!invalid)
+    if (!invalid) {
       CHECK(invalid.error() == ClientError::unsupported);
+    }
     std::vector<weave::redis::Command> excess_commands{{"PING"}, {"PING"}, {"PING"}, {"PING"}};
     auto too_many = co_await weave::as_result(db.pipeline(std::move(excess_commands)));
     CHECK_FALSE(too_many);
@@ -821,10 +867,11 @@ static weave::Task<void> transaction_session(int mode)
       co_await peer.expect({"INCR", "counter"});
       co_await peer.expect({"GET", "key"});
       co_await peer.expect({"EXEC"});
-      if (mode == 1)
+      if (mode == 1) {
         co_await peer.send("-ERR queue failure\r\n+QUEUED\r\n-EXECABORT discarded\r\n");
-      else
+      } else {
         co_await peer.send("+QUEUED\r\n+QUEUED\r\n*2\r\n:42\r\n-WRONGTYPE execution failure\r\n");
+      }
     }
     co_await peer.expect({"PING"});
     co_await peer.send("+PONG\r\n");
@@ -836,18 +883,21 @@ static weave::Task<void> transaction_session(int mode)
     std::vector<weave::redis::Command> invalid_commands{{"PING"}, {"MULTI"}};
     auto invalid = co_await weave::as_result(db.transaction(std::move(invalid_commands)));
     CHECK_FALSE(invalid);
-    if (!invalid)
+    if (!invalid) {
       CHECK(invalid.error() == ClientError::invalid_command);
+    }
     std::vector<weave::redis::Command> commands{{"INCR", "counter"}, {"GET", "key"}};
     auto result = co_await weave::as_result(db.transaction(std::move(commands)));
     if (mode != 0) {
       CHECK_FALSE(result);
-      if (!result)
+      if (!result) {
         CHECK(result.error() == ClientError::server_error);
+      }
     } else {
       REQUIRE(result);
-      if (!result)
+      if (!result) {
         co_return;
+      }
       REQUIRE(result->elements.size() == 2);
       if (result->elements.size() == 2) {
         CHECK(result->elements[0].integer == 42);
@@ -866,8 +916,9 @@ TEST_CASE(
   "Redis MULTI EXEC handles nested execution errors, drains queue aborts and never sends a body after failed MULTI")
 {
   const std::array modes{0, 1, 2};
-  for (auto mode : modes)
+  for (auto mode : modes) {
     run(transaction_session(mode));
+  }
 }
 
 static weave::Task<void> duplex_pipeline()
@@ -921,8 +972,9 @@ static weave::Task<void> cancelled_window(bool transaction)
     }
     co_await peer.expect({"GET", "one"});
     co_await peer.expect({"GET", "two"});
-    if (transaction)
+    if (transaction) {
       co_await peer.expect({"EXEC"});
+    }
     co_await ready.send(1);
     co_await peer.eof();
   };
@@ -933,16 +985,18 @@ static weave::Task<void> cancelled_window(bool transaction)
     auto body = [&](weave::TaskScope &children) -> weave::Task<void> {
       auto execute = [&]() -> weave::Task<void> {
         std::vector<weave::redis::Command> commands{{"GET", "one"}, {"GET", "two"}};
-        if (transaction)
+        if (transaction) {
           static_cast<void>(co_await db.transaction(std::move(commands)));
-        else
+        } else {
           static_cast<void>(co_await db.pipeline(std::move(commands)));
+        }
       };
 
       auto job = children.spawn(execute());
       REQUIRE(job);
-      if (!job)
+      if (!job) {
         co_return;
+      }
       co_await ready.receive();
       children.cancel();
       static_cast<void>(co_await weave::as_result(children.join()));
@@ -950,8 +1004,9 @@ static weave::Task<void> cancelled_window(bool transaction)
 
     auto cancelled = co_await weave::as_result(weave::scope(body));
     CHECK_FALSE(cancelled);
-    if (!cancelled)
+    if (!cancelled) {
       CHECK(cancelled.error() == std::errc::operation_canceled);
+    }
     CHECK_FALSE(db.open());
   };
 
@@ -979,16 +1034,18 @@ static weave::Task<void> window_budget(bool values)
 
   auto client = [&]() -> weave::Task<void> {
     weave::redis::Options options{.port = listener.local_port(), .plaintext = true};
-    if (values)
+    if (values) {
       options.max_values = 1;
-    else
+    } else {
       options.max_response_bytes = 16;
+    }
     auto db = co_await weave::redis::connect(std::move(options));
     std::vector<weave::redis::Command> commands{{"PING"}, {"PING"}};
     auto result = co_await weave::as_result(db.pipeline(std::move(commands)));
     CHECK_FALSE(result);
-    if (!result)
+    if (!result) {
       CHECK(result.error() == ClientError::resource_limit);
+    }
     CHECK_FALSE(db.open());
   };
 
@@ -1047,18 +1104,21 @@ TEST_CASE("Redis blocking facade drives the same RESP3, pipeline and transaction
     };
 
     auto result = ctx->run(weave::timeout(5s, session()));
-    if (!result)
+    if (!result) {
       server_error = result.error();
+    }
   });
   const auto selected = port.get();
   REQUIRE(selected != 0);
-  if (selected == 0)
+  if (selected == 0) {
     return;
+  }
   auto db = weave::redis::BlockingConnection::connect(
     {.port = selected, .plaintext = true, .protocol = weave::redis::Protocol::resp3});
   REQUIRE(db);
-  if (!db)
+  if (!db) {
     return;
+  }
   CHECK(db->set("key", "value"));
   auto value = db->get("key");
   CHECK((value && *value == "value"));
@@ -1066,8 +1126,9 @@ TEST_CASE("Redis blocking facade drives the same RESP3, pipeline and transaction
   REQUIRE(pipeline);
   if (pipeline) {
     REQUIRE(pipeline->size() == 2);
-    if (pipeline->size() == 2)
+    if (pipeline->size() == 2) {
       CHECK((*pipeline)[1].integer == 42);
+    }
   }
   auto transaction = db->transaction({{"GET", "key"}});
   CHECK(transaction);

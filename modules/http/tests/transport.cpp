@@ -41,12 +41,14 @@ struct Test {
       co_await sleep_for(10s);
     }
     if (request.target == "/upload") {
-      if (!request.source)
+      if (!request.source) {
         co_await fail(std::errc::invalid_argument);
+      }
       std::array<std::byte, 1703> buffer;
       while (auto count = co_await request.source(buffer)) {
-        if (buffer[0] != std::byte{42})
+        if (buffer[0] != std::byte{42}) {
           co_await fail(std::errc::invalid_argument);
+        }
         uploaded += count;
       }
     }
@@ -61,8 +63,9 @@ struct Test {
     if (request.target == "/multipart") {
       auto parts = co_await http::read_multipart(request);
       if (parts.size() != 2 || parts[0].name != "id" || parts[1].filename != "file" ||
-        parts[1].data != std::string(130000, 'x'))
+        parts[1].data != std::string(130000, 'x')) {
         co_await fail(std::errc::invalid_argument);
+      }
       co_return http::text(parts[0].data);
     }
     if (request.target == "/login") {
@@ -83,21 +86,25 @@ struct Test {
       response.headers.push_back({"Set-Cookie", "b=gone; Path=/jar; Max-Age=0"});
       co_return response;
     }
-    if (request.target.starts_with("/jar"))
+    if (request.target.starts_with("/jar")) {
       co_return http::text(std::string(http::header(request.headers, "cookie").value_or("")));
-    if (request.target == "/limit")
+    }
+    if (request.target == "/limit") {
       co_return http::text(std::string(256 * 1024 + 1, 'x'));
+    }
     if (request.target == "/credit") {
       http::Response response;
       response.source = [this, sent = std::size_t{}](std::span<std::byte> data) mutable -> Task<std::size_t> {
         // Force a callback boundary, independent of TCP fragmentation.
-        if (sent == credit_prefix)
+        if (sent == credit_prefix) {
           co_await release.receive();
+        }
         auto end = sent < credit_prefix ? credit_prefix : pattern_size;
         auto count = std::min(data.size(), end - sent);
         std::memset(data.data(), 42, count);
-        if (sent < 512 * 1024 && sent + count >= 512 * 1024)
+        if (sent < 512 * 1024 && sent + count >= 512 * 1024) {
           co_await entered.send(1);
+        }
         sent += count;
         co_return count;
       };
@@ -107,8 +114,9 @@ struct Test {
       http::Response response;
       response.source = [offset = std::size_t{}](std::span<std::byte> data) mutable -> Task<std::size_t> {
         auto count = std::min(data.size(), pattern_size - offset);
-        for (std::size_t i = 0; i < count; ++i)
+        for (std::size_t i = 0; i < count; ++i) {
           data[i] = pattern_byte(offset++);
+        }
         co_return count;
       };
       co_return response;
@@ -120,8 +128,9 @@ struct Test {
     }
     if (request.target == "/events") {
       co_return http::events([n = 0]() mutable -> Task<std::optional<http::Event>> {
-        if (n++)
+        if (n++) {
           co_return std::optional<http::Event>{};
+        }
         co_return std::optional<http::Event>{{"one\r\ntwo", "tick", "1"}};
       });
     }
@@ -168,8 +177,9 @@ struct Test {
     if (client.version == http::Version::http2) {
       auto cancelled = co_await as_result(timeout(50ms, connection.get("/cancel")));
       CHECK(!cancelled);
-      if (!cancelled)
+      if (!cancelled) {
         CHECK(cancelled.error() == std::errc::timed_out);
+      }
     }
     auto second = co_await connection.get("/fast");
     CHECK(second.body == "/fast");
@@ -194,8 +204,9 @@ struct Test {
       auto responses = co_await connection.batch(std::move(wave));
       CHECK(responses.size() == client.limits.streams);
       for (const auto &response : responses) {
-        if (response.status != 200 || response.body != "/")
+        if (response.status != 200 || response.body != "/") {
           co_await fail(std::errc::protocol_error);
+        }
       }
     }
     co_await connection.close();
@@ -223,8 +234,9 @@ struct Test {
     auto received = co_await connection.stream("/download", [&](std::span<const std::byte> data) -> Task<void> {
       CHECK(data.front() == std::byte{42});
       bytes += data.size();
-      if (bytes == data.size())
+      if (bytes == data.size()) {
         co_await sleep_for(2ms);
+      }
     });
     CHECK(received.status == 200);
     CHECK(received.body.empty());
@@ -250,8 +262,9 @@ struct Test {
     CHECK(stream.response().body.empty());
     auto busy = co_await as_result(connection.close());
     CHECK(!busy);
-    if (!busy)
+    if (!busy) {
       CHECK(busy.error() == std::errc::operation_in_progress);
+    }
     std::array<std::byte, 1237> buffer;
     std::size_t bytes = 0;
     while (auto count = co_await stream.read(buffer)) {
@@ -269,16 +282,18 @@ struct Test {
     auto paused = co_await connection.open("/pause");
     auto cancelled = co_await as_result(timeout(25ms, paused.read(buffer)));
     CHECK(!cancelled);
-    if (!cancelled)
+    if (!cancelled) {
       CHECK(cancelled.error() == std::errc::timed_out);
+    }
     auto last = co_await connection.get("/last");
     CHECK(last.body == "/last");
     co_await connection.close();
 
     auto retained = co_await independent_reader();
     bytes = 0;
-    while (auto count = co_await retained.read(buffer))
+    while (auto count = co_await retained.read(buffer)) {
       bytes += count;
+    }
     CHECK(bytes == 307203);
     CHECK(retained.response().status == 200);
     stop.cancel();
@@ -289,8 +304,9 @@ struct Test {
     auto connection = co_await http::Client::create(client);
     auto oversized = co_await as_result(connection.get("/limit"));
     CHECK(!oversized);
-    if (!oversized)
+    if (!oversized) {
       CHECK(oversized.error() == std::errc::message_size);
+    }
     auto last = co_await connection.get("/last");
     CHECK(last.body == "/last");
     co_await connection.close();
@@ -305,8 +321,9 @@ struct Test {
     std::size_t offset = 0;
     while (auto count = co_await stream.read(buffer)) {
       for (std::size_t i = 0; i < count; ++i) {
-        if (buffer[i] != pattern_byte(offset + i))
+        if (buffer[i] != pattern_byte(offset + i)) {
           co_await fail(std::errc::protocol_error);
+        }
       }
       if (!offset && client.version == http::Version::http2) {
         // Leave the stream partially consumed while a sibling uses the same connection.
@@ -320,13 +337,16 @@ struct Test {
     offset = 0;
     auto response = co_await connection.stream("/pattern", [&](std::span<const std::byte> bytes) -> Task<void> {
       // Neither the preceding pull nor this sink should trigger bulk reads.
-      if (client.version == http::Version::http1)
+      if (client.version == http::Version::http1) {
         CHECK(bytes.size() <= 16 * 1024);
-      if (!offset)
+      }
+      if (!offset) {
         co_await sleep_for(2ms);
+      }
       for (auto byte : bytes) {
-        if (byte != pattern_byte(offset++))
+        if (byte != pattern_byte(offset++)) {
           co_await fail(std::errc::protocol_error);
+        }
       }
     });
     CHECK(response.body.empty());
@@ -339,8 +359,9 @@ struct Test {
       std::size_t count = 0;
       auto streamed = co_await connection.stream("/limit", [&](std::span<const std::byte> bytes) -> Task<void> {
         std::string_view data(reinterpret_cast<const char *>(bytes.data()), bytes.size());
-        if (data != std::string_view(buffered.body).substr(count, data.size()))
+        if (data != std::string_view(buffered.body).substr(count, data.size())) {
           co_await fail(std::errc::protocol_error);
+        }
         count += bytes.size();
       });
       CHECK(streamed.body.empty());
@@ -364,16 +385,19 @@ struct Test {
           co_await entered.receive();
           auto sibling = co_await connection.get("/fast");
           CHECK(sibling.body == "/fast");
-          if (reject)
+          if (reject) {
             co_await fail(std::errc::io_error);
+          }
         }
         for (auto byte : data) {
-          if (byte != std::byte{42})
+          if (byte != std::byte{42}) {
             co_await fail(std::errc::protocol_error);
+          }
         }
         consumed += data.size();
-        if (consumed == credit_prefix)
+        if (consumed == credit_prefix) {
           co_await release.send(1);
+        }
       }));
       if (reject) {
         CHECK((!result && result.error() == std::errc::io_error));
@@ -398,8 +422,9 @@ struct Test {
           std::size_t received = 0;
           auto sibling = co_await connection.stream("/download", [&](std::span<const std::byte> bytes) -> Task<void> {
             for (auto byte : bytes) {
-              if (byte != std::byte{42})
+              if (byte != std::byte{42}) {
                 co_await fail(std::errc::protocol_error);
+              }
             }
             received += bytes.size();
           });
@@ -408,8 +433,9 @@ struct Test {
         }
       }
       for (auto byte : held) {
-        if (byte != pattern_byte(offset++))
+        if (byte != pattern_byte(offset++)) {
           co_await fail(std::errc::protocol_error);
+        }
       }
     });
     CHECK(outer.status == 200);
@@ -419,8 +445,9 @@ struct Test {
       co_await fail(std::errc::io_error);
     }));
     CHECK(!rejected);
-    if (!rejected)
+    if (!rejected) {
       CHECK(rejected.error() == std::errc::io_error);
+    }
     auto last = co_await connection.get("/last");
     CHECK(last.body == "/last");
     co_await connection.close();
@@ -432,8 +459,9 @@ struct Test {
     auto connection = co_await http::Client::create(client);
     std::vector<http::Part> fields{{"id", "42"}, {"data", std::string(130000, 'x'), "file"}};
     auto request = http::multipart("/multipart", fields);
-    if (!request)
+    if (!request) {
       co_await fail(request.error());
+    }
     auto response = co_await connection.request(std::move(*request));
     CHECK(response.body == "42");
     co_await connection.close();
@@ -474,8 +502,9 @@ struct Test {
     CHECK(!http::header(response.headers, "content-encoding"));
     auto blocked = co_await as_result(connection.get("/wrong"));
     CHECK(!blocked);
-    if (!blocked)
+    if (!blocked) {
       CHECK(blocked.error() == std::errc::permission_denied);
+    }
     co_await connection.close();
     stop.cancel();
   }
@@ -484,12 +513,14 @@ struct Test {
   {
     auto ctx = Context::create();
     REQUIRE(bool(ctx));
-    if (!ctx)
+    if (!ctx) {
       return;
+    }
     auto listener = tcp::listen(*ctx, "127.0.0.1", 0);
     REQUIRE(bool(listener));
-    if (!listener)
+    if (!listener) {
       return;
+    }
     client.version = version;
     client.base_url = "http://127.0.0.1:" + std::to_string(listener->local_port());
     server.version = version;
@@ -502,8 +533,9 @@ struct Test {
       server);
     auto pair = when_all(std::move(service), (this->*scenario)());
     auto result = ctx->run(timeout(4s, std::move(pair)));
-    if (!result)
+    if (!result) {
       FAIL_CHECK(result.error().message());
+    }
   }
 };
 
@@ -619,12 +651,14 @@ TEST_CASE("Form and query codecs round trip deterministic generated data")
   for (int i = 0; i < 128; ++i) {
     std::string input;
     auto size = random() % 256;
-    for (std::size_t j = 0; j < size; ++j)
+    for (std::size_t j = 0; j < size; ++j) {
       input += static_cast<char>(1 + random() % 255);
+    }
     auto encoded = http::form("/", {{"key", input}});
     REQUIRE(bool(encoded));
-    if (!encoded)
+    if (!encoded) {
       return;
+    }
     http::Request decoded;
     decoded.target = "/?" + encoded->body;
     CHECK(decoded.query("key") == input);
@@ -645,25 +679,29 @@ static Task<void> incomplete_header(TcpListener &listener, http::Version version
     options);
   auto result = co_await as_result(std::move(serving));
   CHECK(!result);
-  if (!result)
+  if (!result) {
     CHECK(result.error() == std::errc::timed_out);
+  }
 }
 
 TEST_CASE("A stalled peer cannot hold a header read indefinitely")
 {
   auto ctx = Context::create();
   REQUIRE(bool(ctx));
-  if (!ctx)
+  if (!ctx) {
     return;
+  }
   for (auto version : versions) {
     auto listener = tcp::listen(*ctx, "127.0.0.1", 0);
     REQUIRE(bool(listener));
-    if (!listener)
+    if (!listener) {
       return;
+    }
     auto stream = ctx->run(tcp::connect("127.0.0.1", listener->local_port()));
     REQUIRE(bool(stream));
-    if (!stream)
+    if (!stream) {
       return;
+    }
     CHECK(bool(ctx->run(timeout(2s, incomplete_header(*listener, version)))));
   }
 }
@@ -678,17 +716,20 @@ struct Limited {
   {
     if (request.source) {
       std::array<std::byte, 64> buffer;
-      while (co_await request.source(buffer))
+      while (co_await request.source(buffer)) {
         continue;
+      }
     }
-    if (request.target == "/slow")
+    if (request.target == "/slow") {
       co_await sleep_for(300ms);
+    }
     if (request.target == "/quiet") {
       http::Response response;
       response.source = [sent = false](std::span<std::byte> buffer) mutable -> Task<std::size_t> {
         co_await sleep_for(300ms);
-        if (std::exchange(sent, true))
+        if (std::exchange(sent, true)) {
           co_return std::size_t{};
+        }
         buffer[0] = std::byte{'x'};
         co_return std::size_t{1};
       };
@@ -715,8 +756,9 @@ struct Limited {
   // Lets a peer keep its connection open for as long as the server does.
   Task<void> drained() const
   {
-    while (!finished)
+    while (!finished) {
       co_await sleep_for(5ms);
+    }
   }
 
   template <class Peer>
@@ -724,22 +766,26 @@ struct Limited {
   {
     auto ctx = Context::create();
     REQUIRE(bool(ctx));
-    if (!ctx)
+    if (!ctx) {
       return;
+    }
     auto listener = tcp::listen(*ctx, "127.0.0.1", 0);
     REQUIRE(bool(listener));
-    if (!listener)
+    if (!listener) {
       return;
+    }
     auto result = ctx->run(timeout(3s, when_all(serve(*listener), peer(listener->local_port()))));
-    if (!result)
+    if (!result) {
       FAIL_CHECK(result.error().message());
+    }
   }
 
   void timed_out() const
   {
     CHECK(!served);
-    if (!served)
+    if (!served) {
       CHECK(served.error() == std::errc::timed_out);
+    }
   }
 
   static Task<http::Client> connect(u16 port, http::Version version)
@@ -760,8 +806,9 @@ struct Limited {
     std::array<std::byte, 1024> buffer;
     for (;;) {
       auto count = co_await as_result(stream.read(buffer));
-      if (!count || !*count)
+      if (!count || !*count) {
         co_return;
+      }
     }
   }
 };
@@ -840,17 +887,19 @@ TEST_CASE("A stalled or trickled upload cannot hold a connection")
       INFO("streaming=" << streaming << " idle=" << idle);
       Limited server;
       server.options.stream_requests = streaming;
-      if (idle)
+      if (idle) {
         server.options.idle_timeout = 100ms;
-      else
+      } else {
         server.options.body_timeout = 100ms;
+      }
       server.run([&](u16 port) -> Task<void> {
         auto stream = co_await tcp::connect("127.0.0.1", port);
         co_await Limited::write(stream, "POST / HTTP/1.1\r\nHost: test\r\nContent-Length: 100\r\n\r\n");
         // Progress resets the idle limit but never the body limit.
         for (int part = 0; !idle && part < 20; ++part) {
-          if (!co_await as_result(Limited::write(stream, "x")))
+          if (!co_await as_result(Limited::write(stream, "x"))) {
             break;
+          }
           co_await sleep_for(20ms);
         }
         co_await Limited::closed(stream);
@@ -894,17 +943,20 @@ TEST_CASE("Multipart preserves repeated fields and binary bytes across fragmente
     {"field", std::string("a\0b", 3), "a=b;c.bin", "application/octet-stream"}};
   auto request = http::multipart("/", fields);
   REQUIRE(bool(request));
-  if (!request)
+  if (!request) {
     return;
+  }
   auto &type = request->headers.front().value;
   type = "Multipart/Form-Data; boundary=\"" + type.substr(type.find('=') + 1) + "\"";
   auto check = [](auto &parts) {
     REQUIRE(bool(parts));
-    if (!parts)
+    if (!parts) {
       return;
+    }
     REQUIRE(parts->size() == 2);
-    if (parts->size() != 2)
+    if (parts->size() != 2) {
       return;
+    }
     CHECK(parts->front().name == "field");
     CHECK(parts->front().data.empty());
     CHECK(parts->back().name == "field");
@@ -920,8 +972,9 @@ TEST_CASE("Multipart preserves repeated fields and binary bytes across fragmente
       http::MultipartLimits{.parts = 1}}) {
     auto rejected = http::parse_multipart(*request, limits);
     CHECK(!rejected);
-    if (!rejected)
+    if (!rejected) {
       CHECK(rejected.error() == std::errc::message_size);
+    }
   }
   auto bad = *request;
   bad.body.resize(bad.body.size() - 3);
@@ -934,12 +987,14 @@ TEST_CASE("Multipart preserves repeated fields and binary bytes across fragmente
   CHECK(!http::parse_multipart(bad));
   auto ctx = Context::create();
   REQUIRE(bool(ctx));
-  if (!ctx)
+  if (!ctx) {
     return;
+  }
   auto wire = std::exchange(request->body, {});
   request->source = [&](std::span<std::byte> buffer) -> Task<std::size_t> {
-    if (wire.empty())
+    if (wire.empty()) {
       co_return std::size_t{};
+    }
     buffer[0] = static_cast<std::byte>(wire.front());
     wire.erase(0, 1);
     co_return std::size_t{1};
@@ -953,22 +1008,26 @@ TEST_CASE("Content builders reject injection and preserve binary fields")
 {
   auto form = http::form("/", {{"name", "first last"}, {"tag", "a+b"}});
   REQUIRE(bool(form));
-  if (form)
+  if (form) {
     CHECK(form->body == "name=first+last&tag=a%2Bb");
+  }
   auto upload = http::multipart("/", {{"data", std::string("a\0b", 3), "blob", "application/octet-stream"}});
   REQUIRE(bool(upload));
-  if (upload)
+  if (upload) {
     CHECK(upload->body.contains(std::string("a\0b", 3)));
+  }
   CHECK(!http::multipart("/", {{"bad\r\n", ""}}));
   CHECK(!http::cookies({{"sid", "invalid;cookie"}}));
   auto cookie = http::set_cookie("sid", "test");
   REQUIRE(bool(cookie));
-  if (cookie)
+  if (cookie) {
     CHECK(cookie->value.contains("Secure"));
+  }
   auto file = http::StaticFile::load(__FILE__, "text/plain");
   REQUIRE(bool(file));
-  if (!file)
+  if (!file) {
     return;
+  }
   http::Request request;
   request.headers.push_back({"range", "bytes=0-7"});
   auto partial = file->serve(request);

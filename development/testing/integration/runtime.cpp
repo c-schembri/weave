@@ -36,8 +36,9 @@ TEST_CASE_TEMPLATE("Runtime executes on multiple workers and preserves task affi
       gate.arrive_and_wait();
       for (int j = 0; j < 20; ++j) {
         co_await ctx.yield();
-        if (std::this_thread::get_id() != owner)
+        if (std::this_thread::get_id() != owner) {
           co_return std::thread::id{};
+        }
       }
       co_return owner;
     });
@@ -70,17 +71,21 @@ TEST_CASE_TEMPLATE(
       int sum = 0;
       for (int i = 0; i < 1000; ++i) {
         auto child = runtime->spawn([i](weave::Context &child_ctx) -> weave::Task<int> {
-          if (i % 2)
+          if (i % 2) {
             co_await child_ctx.yield();
+          }
           co_return i;
         });
-        if (!child)
+        if (!child) {
           co_return -1;
-        if (i % 3)
+        }
+        if (i % 3) {
           co_await ctx.yield();
+        }
         sum += co_await std::move(*child);
-        if (std::this_thread::get_id() != owner)
+        if (std::this_thread::get_id() != owner) {
           co_return -2;
+        }
       }
       co_return sum;
     });
@@ -130,13 +135,15 @@ TEST_CASE_TEMPLATE("Concurrent submitters publish results exactly once", Layout,
           co_await ctx.yield();
           co_return i;
         });
-        if (!job || std::move(*job).get() != i)
+        if (!job || std::move(*job).get() != i) {
           ++errors;
+        }
       }
     });
   }
-  for (auto &producer : producers)
+  for (auto &producer : producers) {
     producer.join();
+  }
   runtime->join();
   CHECK(calls == 1600);
   CHECK(errors == 0);
@@ -154,8 +161,9 @@ TEST_CASE_TEMPLATE(
     REQUIRE(runtime);
     auto job = runtime->spawn([&waiting](weave::Context &ctx) -> weave::Task<void> {
       auto listener = weave::tcp::listen(ctx, "127.0.0.1", 0);
-      if (!listener)
+      if (!listener) {
         co_await weave::fail(listener.error());
+      }
       waiting.store(true, std::memory_order_release);
       waiting.notify_one();
       (void)co_await listener->accept();
@@ -184,8 +192,9 @@ TEST_CASE_TEMPLATE("A worker may request cooperative stop and later I/O is rejec
     runtime->request_stop();
     co_await ctx.yield();
     // A wake and this yield can be in the same batch; let the driver observe stop.
-    while (!ctx.stop_requested())
+    while (!ctx.stop_requested()) {
       co_await ctx.yield();
+    }
     auto connection = co_await weave::as_result(weave::tcp::connect(ctx, "127.0.0.1", 1));
     co_return !connection && connection.error() == std::errc::operation_canceled;
   });
@@ -205,16 +214,19 @@ TEST_CASE_TEMPLATE(
   REQUIRE(runtime);
   auto parent = runtime->spawn_on(0, [&](weave::Context &ctx) -> weave::Task<weave::JoinHandle<bool>> {
     auto stream = co_await weave::as_result(weave::tcp::connect(ctx, "127.0.0.1", peer.port()));
-    if (!stream)
+    if (!stream) {
       co_return std::unexpected(stream.error());
+    }
     auto job = runtime->spawn_on(0, [socket = std::move(*stream)](weave::Context &) mutable -> weave::Task<bool> {
       std::array<std::byte, 1> tx{std::byte{0x31}}, rx{};
-      if (!(co_await weave::as_result(socket.write_all(tx))))
+      if (!(co_await weave::as_result(socket.write_all(tx)))) {
         co_return false;
+      }
       co_return (co_await weave::as_result(socket.read_exactly(rx))) && tx == rx;
     });
-    if (!job)
+    if (!job) {
       co_await weave::fail(job.error());
+    }
     co_return std::move(*job);
   });
   REQUIRE(parent);
@@ -244,8 +256,9 @@ TEST_CASE_TEMPLATE(
           ++completed;
         });
         if (!job) {
-          if (job.error() != std::errc::operation_canceled)
+          if (job.error() != std::errc::operation_canceled) {
             ++errors;
+          }
           break;
         }
         ++accepted;
@@ -253,10 +266,11 @@ TEST_CASE_TEMPLATE(
         started.notify_one();
         auto result = std::move(*job).get();
         if (!result) {
-          if (result.error() == std::errc::operation_canceled)
+          if (result.error() == std::errc::operation_canceled) {
             ++cancelled;
-          else
+          } else {
             ++errors;
+          }
         }
       }
     });
@@ -264,8 +278,9 @@ TEST_CASE_TEMPLATE(
   started.wait(false, std::memory_order_acquire);
   runtime->request_stop();
   runtime->join();
-  for (auto &producer : producers)
+  for (auto &producer : producers) {
     producer.join();
+  }
   CHECK(accepted > 0);
   CHECK(accepted == completed + cancelled);
   CHECK(errors == 0);
@@ -286,15 +301,17 @@ TEST_CASE_TEMPLATE("Idle workers steal a burst from a pinned parent's local queu
         gate.arrive_and_wait();
         co_return thread;
       });
-      if (!child)
+      if (!child) {
         co_return false;
+      }
       children.push_back(std::move(*child));
     }
     // Test-only blocking: all children were queued locally, so thieves must help.
     gate.arrive_and_wait();
     std::set<std::thread::id> threads{owner};
-    for (auto &child : children)
+    for (auto &child : children) {
       threads.insert(co_await std::move(child));
+    }
     co_return threads.size() == 4 && std::this_thread::get_id() == owner;
   });
   REQUIRE(parent);
@@ -321,8 +338,9 @@ TEST_CASE_TEMPLATE(
   }
   auto job = runtime->spawn([&](weave::Context &ctx) -> weave::Task<bool> {
     auto stream = co_await weave::as_result(weave::tcp::connect("127.0.0.1", peer.port()));
-    if (!stream)
+    if (!stream) {
       co_return false;
+    }
     const auto original = std::this_thread::get_id();
     const std::size_t index = original == owners[0] ? 0 : 1;
     std::atomic<bool> blocked = false, release = false;
@@ -331,10 +349,12 @@ TEST_CASE_TEMPLATE(
       release.wait(false, std::memory_order_acquire);
       co_return;
     });
-    if (!blocker)
+    if (!blocker) {
       co_return false;
-    while (!blocked.load(std::memory_order_acquire))
+    }
+    while (!blocked.load(std::memory_order_acquire)) {
       co_await ctx.yield();
+    }
     const bool migrated = original != std::this_thread::get_id();
     const bool configured = static_cast<bool>(stream->no_delay());
     release.store(true, std::memory_order_release);
@@ -342,10 +362,12 @@ TEST_CASE_TEMPLATE(
     co_await std::move(*blocker);
     std::array<std::byte, 1024> tx{}, rx{};
     tx.fill(std::byte{0x71});
-    if (!(co_await weave::as_result(stream->write_all(tx))))
+    if (!(co_await weave::as_result(stream->write_all(tx)))) {
       co_return false;
-    if (!(co_await weave::as_result(stream->read_exactly(rx))))
+    }
+    if (!(co_await weave::as_result(stream->read_exactly(rx)))) {
       co_return false;
+    }
     co_return migrated && configured && tx == rx;
   });
   REQUIRE(job);
@@ -370,8 +392,9 @@ TEST_CASE_TEMPLATE(
       peers.push_back(std::make_unique<support::EchoPeer>(997));
       auto job = runtime->spawn([port = peers.back()->port()](weave::Context &ctx) -> weave::Task<bool> {
         auto stream = co_await weave::as_result(weave::tcp::connect(ctx, "127.0.0.1", port));
-        if (!stream)
+        if (!stream) {
           co_return false;
+        }
         std::vector<std::byte> tx(256 * 1024, std::byte{0x49}), rx(tx.size());
         for (int repeat = 0; repeat < 5; ++repeat) {
           bool sent = false, read = false;
@@ -384,16 +407,18 @@ TEST_CASE_TEMPLATE(
             read = static_cast<bool>(co_await weave::as_result(stream->read_exactly(rx)));
           };
           co_await weave::when_all(writer(), reader());
-          if (!sent || !read || tx != rx)
+          if (!sent || !read || tx != rx) {
             co_return false;
+          }
         }
         co_return true;
       });
       REQUIRE(job);
       jobs.push_back(std::move(*job));
     }
-    for (auto &job : jobs)
+    for (auto &job : jobs) {
       CHECK(std::move(job).get() == true);
+    }
     runtime->join();
     for (auto &peer : peers) {
       peer->join();
@@ -416,31 +441,37 @@ TEST_CASE_TEMPLATE(
       auto listener = weave::tcp::listen(ctx, "127.0.0.1", 0);
       port.store(listener ? listener->local_port() : 0, std::memory_order_release);
       port.notify_one();
-      if (!listener)
+      if (!listener) {
         co_return false;
+      }
       std::vector<weave::JoinHandle<bool>> handlers;
       for (int i = 0; i < 8; ++i) {
         auto accepted = co_await weave::as_result(listener->accept());
-        if (!accepted)
+        if (!accepted) {
           co_return false;
+        }
         auto handler = runtime->spawn_on(
           1,
           [socket = std::move(*accepted)](weave::Context &worker) mutable -> weave::Task<bool> {
-            if (!socket.no_delay())
+            if (!socket.no_delay()) {
               co_return false;
+            }
             co_await worker.yield();
             std::array<std::byte, 1024> data{};
-            if (!(co_await weave::as_result(socket.read_exactly(data))))
+            if (!(co_await weave::as_result(socket.read_exactly(data)))) {
               co_return false;
+            }
             co_return static_cast<bool>(co_await weave::as_result(socket.write_all(data)));
           });
-        if (!handler)
+        if (!handler) {
           co_return false;
+        }
         handlers.push_back(std::move(*handler));
       }
       bool ok = true;
-      for (auto &handler : handlers)
+      for (auto &handler : handlers) {
         ok = (co_await std::move(handler)) && ok;
+      }
       co_return ok;
     });
     REQUIRE(server);
@@ -451,19 +482,22 @@ TEST_CASE_TEMPLATE(
       auto client = runtime->spawn(
         [target = static_cast<weave::u16>(port.load())](weave::Context &ctx) -> weave::Task<bool> {
           auto stream = co_await weave::as_result(weave::tcp::connect(ctx, "127.0.0.1", target));
-          if (!stream)
+          if (!stream) {
             co_return false;
+          }
           std::array<std::byte, 1024> tx{}, rx{};
           tx.fill(std::byte{0x18});
-          if (!(co_await weave::as_result(stream->write_all(tx))))
+          if (!(co_await weave::as_result(stream->write_all(tx)))) {
             co_return false;
+          }
           co_return (co_await weave::as_result(stream->read_exactly(rx))) && tx == rx;
         });
       REQUIRE(client);
       clients.push_back(std::move(*client));
     }
-    for (auto &client : clients)
+    for (auto &client : clients) {
       CHECK(std::move(client).get() == true);
+    }
     CHECK(std::move(*server).get() == true);
     runtime->join();
   }
@@ -482,11 +516,13 @@ TEST_CASE_TEMPLATE(
     REQUIRE(runtime);
     auto job = runtime->spawn([&](weave::Context &ctx) -> weave::Task<bool> {
       auto invalid = co_await weave::as_result(weave::tcp::connect(ctx, "bad host", 0));
-      if (invalid || invalid.error() != std::errc::invalid_argument)
+      if (invalid || invalid.error() != std::errc::invalid_argument) {
         co_return false;
+      }
       auto stream = co_await weave::as_result(weave::tcp::connect(ctx, "127.0.0.1", peer.port()));
-      if (!stream)
+      if (!stream) {
         co_return false;
+      }
       bool cancelled = false, guarded = false;
       auto reader = [&]() -> weave::Task<void> {
         std::array<std::byte, 1> data{};
@@ -499,12 +535,14 @@ TEST_CASE_TEMPLATE(
         guarded = !read && read.error() == std::errc::operation_in_progress && !stream->close() && stream->cancel();
       };
       co_await weave::when_all(reader(), cancel());
-      if (!cancelled || !guarded || !stream->shutdown_send())
+      if (!cancelled || !guarded || !stream->shutdown_send()) {
         co_return false;
+      }
       std::array<std::byte, 1> data{};
       auto eof = co_await weave::as_result(stream->read(data));
-      if (!eof || *eof != 0 || !stream->close())
+      if (!eof || *eof != 0 || !stream->close()) {
         co_return false;
+      }
       auto closed = co_await weave::as_result(stream->read(data));
       co_return !closed && closed.error().value() == support::native_not_socket;
     });
@@ -529,8 +567,9 @@ TEST_CASE_TEMPLATE(
   for (std::size_t i = 0; i < 2; ++i) {
     auto parent = runtime->spawn_on(i, [&, i](weave::Context &ctx) -> weave::Task<weave::JoinHandle<int>> {
       auto job = ctx.spawn([&, i](weave::Context &local) -> weave::Task<int> {
-        while (!release.load(std::memory_order_acquire))
+        while (!release.load(std::memory_order_acquire)) {
           co_await local.yield();
+        }
         auto rejected = local.spawn([](weave::Context &) -> weave::Task<void> {
           co_return;
         });
@@ -539,8 +578,9 @@ TEST_CASE_TEMPLATE(
         ++finished;
         co_return static_cast<int>(i);
       });
-      if (!job)
+      if (!job) {
         co_await weave::fail(job.error());
+      }
       co_return std::move(*job);
     });
     REQUIRE(parent);
@@ -618,20 +658,23 @@ TEST_CASE_TEMPLATE("Runtime shutdown drains explicit and scope-detached native w
         };
         auto submit = runtime->spawn_on(0, [&, launch, on_error](weave::Context &ctx) -> weave::Task<void> {
           if (target == 2) {
-            if (direct)
+            if (direct) {
               weave::detach(launch(ctx), on_error);
-            else
+            } else {
               weave::detach(launch, on_error);
+            }
           } else if (target == 1) {
-            if (direct)
+            if (direct) {
               ctx.detach(launch(ctx), on_error);
-            else
+            } else {
               ctx.detach(launch, on_error);
+            }
           } else {
-            if (direct)
+            if (direct) {
               runtime->detach_on(0, launch(ctx), on_error);
-            else
+            } else {
               runtime->detach_on(0, launch, on_error);
+            }
           }
           co_return;
         });
@@ -644,8 +687,9 @@ TEST_CASE_TEMPLATE("Runtime shutdown drains explicit and scope-detached native w
           while (std::chrono::steady_clock::now() < deadline) {
             if (started.load(std::memory_order_acquire)) {
               const auto counters = binding.load(std::memory_order_acquire)->metrics();
-              if (counters.submitted > counters.completed)
+              if (counters.submitted > counters.completed) {
                 co_return true;
+              }
             }
 
             co_await ctx.yield();
@@ -697,8 +741,9 @@ TEST_CASE("Shared IOCP services a pending socket while its original worker is bl
         }
         wake.notify_one();
       });
-      if (!reader)
+      if (!reader) {
         co_await weave::fail(reader.error());
+      }
       co_await std::move(*reader);
     });
     REQUIRE(server);

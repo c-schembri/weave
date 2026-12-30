@@ -46,12 +46,14 @@ static void memory(const pg::ResultSet &result)
   add(copied.rows.get_allocator().arena());
   add(copied.command.get_allocator().arena());
   add(copied.parameter_types.get_allocator().arena());
-  for (const auto &column : copied.columns)
+  for (const auto &column : copied.columns) {
     add(column.name.get_allocator().arena());
+  }
   for (const auto &row : copied.rows) {
     add(row.get_allocator().arena());
-    for (const auto &value : row)
+    for (const auto &value : row) {
       check(value.data->storage() == nullptr);
+    }
   }
   check(copied.memory_size() == expected);
   check(copied.command == result.command && copied.columns.size() == result.columns.size());
@@ -128,10 +130,12 @@ static weave::Task<void> session(pg::Options options)
   unsigned creates = 0;
   auto connection = co_await pg::connect(options);
   auto observer = connection.on_event("kind", [&](pg::Event &event) noexcept -> weave::Result<void> {
-    if (event.kind == pg::EventKind::result_create || event.kind == pg::EventKind::result_copy)
+    if (event.kind == pg::EventKind::result_create || event.kind == pg::EventKind::result_copy) {
       check(event.result && event.result->kind != pg::ResultKind::uninitialized);
-    if (event.kind == pg::EventKind::result_create)
+    }
+    if (event.kind == pg::EventKind::result_create) {
       ++creates;
+    }
     return {};
   });
   check(observer.has_value());
@@ -294,8 +298,9 @@ int main()
     std::pair{pg::ResultKind::description, "description"},
     std::pair{pg::ResultKind::row_chunk, "row_chunk"},
     std::pair{pg::ResultKind::acknowledgment, "acknowledgment"}};
-  for (const auto &[value, name] : names)
+  for (const auto &[value, name] : names) {
     check(pg::result_kind_name(value) == name);
+  }
   check(pg::result_kind_name(static_cast<pg::ResultKind>(999)) == "unknown");
   static fixture::Certificates certificates;
   std::printf("%s\n%s\n%s\n", certificates.ca.c_str(), certificates.leaf.c_str(), certificates.private_key.c_str());
@@ -329,8 +334,9 @@ int main()
   check(ctx.has_value());
   for (const auto &profile : profiles) {
     auto result = ctx->run(weave::timeout(30s, session(profile)));
-    if (!result)
+    if (!result) {
       return weave::report_error(result.error());
+    }
     blocking(profile);
   }
 #if defined(WEAVE_POSTGRES_TEST_RUNTIME)
@@ -346,8 +352,9 @@ int main()
     }
     for (auto &job : jobs) {
       auto result = std::move(job).get();
-      if (!result)
+      if (!result) {
         return weave::report_error(result.error());
+      }
     }
   }
 #endif

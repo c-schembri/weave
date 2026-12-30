@@ -57,7 +57,7 @@ static weave::Task<void> failed(pg::Options settings, weave::u16 first)
       first,
       result ? "success" : result.error().category().name(),
       result ? 0 : result.error().value());
-    for (const auto &attempt : report.attempts)
+    for (const auto &attempt : report.attempts) {
       std::fprintf(
         stderr,
         "Attempt %u stage %d: %s/%d\n",
@@ -65,6 +65,7 @@ static weave::Task<void> failed(pg::Options settings, weave::u16 first)
         static_cast<int>(attempt.stage),
         attempt.error.category().name(),
         attempt.error.value());
+    }
   }
   check(!result && result.error() == std::errc::connection_refused);
   history(report, first);
@@ -117,8 +118,9 @@ int main()
     check(job.has_value());
     jobs.push_back(std::move(*job));
   }
-  for (auto &job : jobs)
+  for (auto &job : jobs) {
     check(std::move(job).get().has_value());
+  }
 #endif
   check(next == ports.size());
   std::printf("PASS refusal: %u checks\n", checks.load());

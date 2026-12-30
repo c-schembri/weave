@@ -39,8 +39,9 @@ static bool wait_for(P predicate)
 {
   const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(20);
   while (!predicate()) {
-    if (std::chrono::steady_clock::now() >= end)
+    if (std::chrono::steady_clock::now() >= end) {
       return false;
+    }
     std::this_thread::sleep_for(std::chrono::milliseconds{1});
   }
   return true;
@@ -69,35 +70,42 @@ static weave::Task<void> exchange(
   } else {
     co_await socket.write_all(tx);
     co_await socket.read_exactly(rx);
-    if (!std::equal(tx.begin(), tx.end(), rx.begin()))
+    if (!std::equal(tx.begin(), tx.end(), rx.begin())) {
       co_await weave::fail(std::errc::bad_message);
+    }
     ++session.exchanges;
-    if (fail)
+    if (fail) {
       co_await weave::fail(std::errc::permission_denied);
+    }
   }
-  if (fail)
+  if (fail) {
     session.resumed_after_failure = true;
+  }
 }
 
 static weave::Task<void> echo_session(weave::Context &ctx, weave::u16 port, unsigned id, Session &session, Gate &gate)
 {
   Guard guard{session};
   auto socket = co_await weave::tcp::connect(ctx, "127.0.0.1", port);
-  if (auto status = socket.no_delay(); !status)
+  if (auto status = socket.no_delay(); !status) {
     co_await weave::fail(status.error());
+  }
   std::array<std::byte, 2048> tx{}, rx{};
-  for (std::size_t i = 0; i < tx.size(); ++i)
+  for (std::size_t i = 0; i < tx.size(); ++i) {
     tx[i] = static_cast<std::byte>((id * 31 + i * 17) & 255);
+  }
   ++gate.ready;
-  while (!gate.open.load())
+  while (!gate.open.load()) {
     co_await ctx.yield();
+  }
   for (unsigned i = 0; i < 8; ++i) {
     const bool fail = i % 3 == 0;
     auto result = co_await weave::as_result(exchange(socket, tx, rx, session, fail, 3));
     CHECK(session.live == 1);
     if (fail) {
-      if (result || result.error() != std::errc::permission_denied)
+      if (result || result.error() != std::errc::permission_denied) {
         co_await weave::fail(std::errc::bad_message);
+      }
       ++session.recovered;
     } else if (!result) {
       co_await weave::fail(result.error());
@@ -105,8 +113,9 @@ static weave::Task<void> echo_session(weave::Context &ctx, weave::u16 port, unsi
     co_await ctx.yield();
   }
   ++gate.exchanged;
-  if ((co_await socket.read(rx)) != 0)
+  if ((co_await socket.read(rx)) != 0) {
     co_await weave::fail(std::errc::bad_message);
+  }
 }
 
 static weave::Task<void> pending_read(weave::TcpStream &socket, std::span<std::byte> buffer, Session &session)
@@ -118,10 +127,12 @@ static weave::Task<void> pending_read(weave::TcpStream &socket, std::span<std::b
 
 static weave::Task<void> cancel_sibling(weave::Context &ctx, weave::TcpStream &socket)
 {
-  for (int i = 0; i < 3; ++i)
+  for (int i = 0; i < 3; ++i) {
     co_await ctx.yield();
-  if (auto status = socket.cancel(); !status)
+  }
+  if (auto status = socket.cancel(); !status) {
     co_await weave::fail(status.error());
+  }
   co_await weave::fail(std::errc::io_error);
 }
 
@@ -136,10 +147,11 @@ static weave::Task<void> cancelled_session(
   auto socket = co_await weave::tcp::connect(ctx, "127.0.0.1", port);
   std::array<std::byte, 8192> buffer{};
   ++gate.ready;
-  if (sibling)
+  if (sibling) {
     co_await weave::when_all(pending_read(socket, buffer, session), cancel_sibling(ctx, socket));
-  else
+  } else {
     co_await pending_read(socket, buffer, session);
+  }
   session.resumed_after_failure = true;
 }
 
@@ -166,15 +178,17 @@ TEST_CASE_TEMPLATE("1024 live connections recover nested failures under both sch
     }) &&
       gate.ready == count;
     gate.open = true;
-    if (!ready)
+    if (!ready) {
       runtime->request_stop();
+    }
     const bool exchanged = ready && wait_for([&] {
       return gate.exchanged == count || gate.finished != 0;
     }) &&
       gate.exchanged == count;
     peer.stop();
-    for (auto &job : jobs)
+    for (auto &job : jobs) {
       REQUIRE(std::move(job).get());
+    }
     runtime->join();
     REQUIRE(ready);
     REQUIRE(exchanged);
@@ -218,8 +232,9 @@ TEST_CASE_TEMPLATE(
         REQUIRE(job);
         jobs.push_back(std::move(*job));
       }
-      for (auto &job : jobs)
+      for (auto &job : jobs) {
         REQUIRE(std::move(job).get());
+      }
       runtime->join();
       CHECK(gate.finished == count);
       for (const auto &session : sessions) {
@@ -254,8 +269,9 @@ TEST_CASE_TEMPLATE(
       std::vector<weave::JoinHandle<void>> inspectors;
       for (unsigned i = 0; i < metrics.size(); ++i) {
         auto inspect = runtime->spawn_on(i, [&, i](weave::Context &ctx) -> weave::Task<void> {
-          while (gate.finished != count)
+          while (gate.finished != count) {
             co_await ctx.yield();
+          }
           metrics[i] = {ctx.metrics().submitted, ctx.metrics().completed};
         });
         REQUIRE(inspect);
@@ -267,16 +283,18 @@ TEST_CASE_TEMPLATE(
           return observe(cancelled_session(ctx, peer.port(i), sessions[i], gate, false), sessions[i], gate);
         });
         REQUIRE(job);
-        if (i % 2)
+        if (i % 2) {
           jobs.push_back(std::move(*job));
+        }
       }
       const bool ready = wait_for([&] {
         return gate.ready == count || gate.finished != 0;
       }) &&
         gate.ready == count;
       runtime->shutdown();
-      for (auto &job : jobs)
+      for (auto &job : jobs) {
         REQUIRE(std::move(job).get());
+      }
       REQUIRE(ready);
       CHECK(gate.finished == count);
       for (const auto &session : sessions) {
@@ -286,10 +304,12 @@ TEST_CASE_TEMPLATE(
         CHECK(session.destroyed == 2);
         CHECK_FALSE(session.resumed_after_failure);
       }
-      for (auto &inspector : inspectors)
+      for (auto &inspector : inspectors) {
         REQUIRE(std::move(inspector).get());
-      for (const auto &metric : metrics)
+      }
+      for (const auto &metric : metrics) {
         CHECK(metric[0] == metric[1]);
+      }
       CHECK(peer.wait_idle());
       CHECK_FALSE(peer.error());
     }

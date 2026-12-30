@@ -15,8 +15,9 @@ static_assert(std::atomic<int>::is_always_lock_free);
 void interrupt(int) noexcept
 {
   const int saved = errno;
-  if (int fd = sender.exchange(-1); fd >= 0)
+  if (int fd = sender.exchange(-1); fd >= 0) {
     ::close(fd);
+  }
   errno = saved;
 }
 
@@ -29,8 +30,9 @@ struct Registration {
   Result<void> start()
   {
     int ends[2];
-    if (::socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, ends) < 0)
+    if (::socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, ends) < 0) {
       return std::unexpected(Error{errno, std::generic_category()});
+    }
     receiver = ends[0];
     sender.store(ends[1]);
 
@@ -39,8 +41,9 @@ struct Registration {
     action.sa_flags = SA_RESTART;
     sigemptyset(&action.sa_mask);
     for (int signal : signals) {
-      if (::sigaction(signal, &action, &previous[installed]) < 0)
+      if (::sigaction(signal, &action, &previous[installed]) < 0) {
         return std::unexpected(Error{errno, std::generic_category()});
+      }
       ++installed;
     }
     return {};
@@ -53,8 +56,9 @@ struct Registration {
       detail::require(::sigaction(signals[installed], &previous[installed], nullptr) == 0);
     }
     interrupt(0);
-    if (receiver >= 0)
+    if (receiver >= 0) {
       ::close(receiver);
+    }
     waiting.clear();
   }
 };
@@ -64,19 +68,22 @@ struct Registration {
 Task<void> wait_for_interrupt()
 {
   detail::require(detail::current_context != nullptr);
-  if (waiting.test_and_set())
+  if (waiting.test_and_set()) {
     co_await fail(std::errc::device_or_resource_busy);
+  }
   Registration registration;
-  if (auto started = registration.start(); !started)
+  if (auto started = registration.start(); !started) {
     co_await fail(started.error());
+  }
 
   std::byte byte;
   detail::SocketIoAwaiter receive{detail::SocketIoAwaiter::receive, *detail::current_context, registration.receiver};
   receive.buffer = &byte;
   receive.size = 1;
   auto result = co_await receive;
-  if (!result)
+  if (!result) {
     co_await fail(result.error());
+  }
 }
 
 } // namespace weave

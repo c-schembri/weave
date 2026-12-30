@@ -28,8 +28,9 @@ static weave::Task<wire::Bytes> startup(weave::TcpStream &socket)
   co_await socket.read_exactly(header);
   wire::Reader reader{header};
   auto size = reader.integer();
-  if (size < 8 || size > 1024)
+  if (size < 8 || size > 1024) {
     co_await weave::fail(std::errc::bad_message);
+  }
 
   wire::Bytes body(size - 4);
   co_await socket.read_exactly(body);
@@ -43,8 +44,9 @@ static weave::Task<char> request(weave::TcpStream &socket)
   wire::Reader reader{header};
   auto kind = static_cast<char>(reader.integer(1));
   auto size = reader.integer();
-  if (size < 4 || size > 1024)
+  if (size < 4 || size > 1024) {
     co_await weave::fail(std::errc::bad_message);
+  }
 
   wire::Bytes body(size - 4);
   co_await socket.read_exactly(body);
@@ -123,8 +125,9 @@ static weave::Task<void> backend(weave::TcpListener &listener, Backend mode)
       invalid.message('D', empty_columns);
     } else {
       invalid.message('T', empty_columns);
-      if (mode == Backend::duplicate_description)
+      if (mode == Backend::duplicate_description) {
         invalid.message('T', empty_columns);
+      }
     }
 
     invalid.raw(ready().bytes);
@@ -133,10 +136,12 @@ static weave::Task<void> backend(weave::TcpListener &listener, Backend mode)
     wire::Writer invalid;
     wire::Writer value;
     value.integer(mode == Backend::function_truncated ? 4 : 0);
-    if (mode != Backend::function_missing)
+    if (mode != Backend::function_missing) {
       invalid.message('V', value);
-    if (mode == Backend::function_duplicate)
+    }
+    if (mode == Backend::function_duplicate) {
       invalid.message('V', value);
+    }
 
     invalid.raw(ready().bytes);
     co_await socket.write_all(invalid.bytes);
@@ -158,8 +163,9 @@ static weave::Task<void> backend(weave::TcpListener &listener, Backend mode)
     failed.message('E', error);
     failed.raw(ready().bytes);
     // Fragment the error and ReadyForQuery across independent native completions.
-    for (auto byte : failed.bytes)
+    for (auto byte : failed.bytes) {
       co_await socket.write_all(std::span{&byte, 1});
+    }
 
     CHECK(co_await request(socket) == 'Q');
     co_await socket.write_all(answer().bytes);
@@ -239,8 +245,9 @@ TEST_CASE("PostgreSQL SQL errors drain but malformed oversized and cancelled exc
 static weave::Task<void> reject_startup(weave::TcpListener &listener, bool tls, unsigned *visits = nullptr)
 {
   auto socket = co_await listener.accept();
-  if (visits)
+  if (visits) {
     ++*visits;
+  }
   auto greeting = co_await startup(socket);
   wire::Reader reader{greeting};
   CHECK(reader.integer() == (tls ? 80877103u : 196610u));
@@ -267,8 +274,9 @@ static weave::Task<void> observe_fallback(weave::TcpListener &listener, bool &vi
 {
   auto socket = co_await weave::as_result(weave::timeout(100ms, listener.accept()));
   visited = socket.has_value();
-  if (!socket)
+  if (!socket) {
     CHECK(socket.error() == std::errc::timed_out);
+  }
 }
 
 static weave::Task<void> rejected_connection(
@@ -304,8 +312,9 @@ TEST_CASE("PostgreSQL authentication and TLS rejection never fall through to ano
       // Trust-store setup is synchronous and is not part of the rejection deadline.
       auto identity = weave::TlsContext::client();
       REQUIRE(identity);
-      if (!identity)
+      if (!identity) {
         return;
+      }
       credentials.emplace(std::move(*identity));
     }
 
@@ -332,8 +341,9 @@ static weave::Task<void> startup_peer(
   unsigned *visits = nullptr)
 {
   auto socket = co_await listener.accept();
-  if (visits)
+  if (visits) {
     ++*visits;
+  }
   static_cast<void>(co_await startup(socket));
   if (stall) {
     std::array<std::byte, 1> bytes;
@@ -410,8 +420,9 @@ static weave::Task<void> balanced_peer(weave::TcpListener &listener, BalancedPee
   auto task = reject ? reject_startup(listener, mode == BalancedPeer::tls, &visits)
                      : startup_peer(listener, mode != BalancedPeer::success, false, &visits);
   auto result = co_await weave::as_result(weave::timeout(250ms, std::move(task)));
-  if (!result && result.error() != std::errc::timed_out)
+  if (!result && result.error() != std::errc::timed_out) {
     co_await weave::fail(result.error());
+  }
 }
 
 static weave::Task<void> balanced_client(weave::u16 first, weave::u16 second, BalancedPeer mode)
@@ -428,14 +439,16 @@ static weave::Task<void> balanced_client(weave::u16 first, weave::u16 second, Ba
   auto result = co_await weave::as_result(std::move(task));
   if (mode == BalancedPeer::success) {
     REQUIRE(result);
-    if (result)
+    if (result) {
       co_await result->disconnect();
+    }
     co_return;
   }
 
   REQUIRE_FALSE(result);
-  if (result)
+  if (result) {
     co_return;
+  }
   if (mode == BalancedPeer::authentication) {
     CHECK(pg::sqlstate(result.error()) == "28P01");
     CHECK(diagnostic.sqlstate() == "28P01");
@@ -457,14 +470,16 @@ TEST_CASE("PostgreSQL random ordering preserves security stops, cancellation and
   for (auto mode : modes) {
     auto ctx = weave::Context::create();
     REQUIRE(ctx);
-    if (!ctx)
+    if (!ctx) {
       return;
+    }
     auto first = weave::tcp::listen(*ctx, "127.0.0.1", 0);
     auto second = weave::tcp::listen(*ctx, "127.0.0.1", 0);
     REQUIRE(first);
     REQUIRE(second);
-    if (!first || !second)
+    if (!first || !second) {
       return;
+    }
 
     unsigned visits = 0;
     auto result = ctx->run(
@@ -482,8 +497,9 @@ static weave::Task<void> balanced_address_peer(weave::TcpListener &listener, uns
   for (unsigned iteration = 0; iteration < 8; ++iteration) {
     auto result = co_await weave::as_result(weave::timeout(250ms, startup_peer(listener, false, false, &visits)));
     if (!result) {
-      if (result.error() != std::errc::timed_out)
+      if (result.error() != std::errc::timed_out) {
         co_await weave::fail(result.error());
+      }
       co_return;
     }
   }
@@ -507,16 +523,19 @@ TEST_CASE("PostgreSQL random single-host selection resolves native localhost add
 {
   auto ctx = weave::Context::create();
   REQUIRE(ctx);
-  if (!ctx)
+  if (!ctx) {
     return;
+  }
   auto v4 = weave::tcp::listen(*ctx, "127.0.0.1", 0);
   REQUIRE(v4);
-  if (!v4)
+  if (!v4) {
     return;
+  }
   auto v6 = weave::tcp::listen(*ctx, "::1", v4->local_port());
   REQUIRE(v6);
-  if (!v6)
+  if (!v6) {
     return;
+  }
 
   unsigned visits = 0;
   auto result = ctx->run(
@@ -549,8 +568,9 @@ TEST_CASE("PostgreSQL invalid host and startup policies fail before network setu
     options.host_balance = balance;
     auto result = ctx->run(pg::connect(options));
     REQUIRE_FALSE(result);
-    if (!result)
+    if (!result) {
       CHECK(result.error() == std::errc::invalid_argument);
+    }
   }
   options.host_balance = pg::HostBalance::ordered;
   options.hosts.resize(65);

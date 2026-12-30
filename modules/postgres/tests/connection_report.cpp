@@ -126,20 +126,22 @@ static void verify(const pg::ConnectionReport &report, std::string_view mode, st
   } else {
     check(report.attempts.size() == (mode == "refused" || mode == "target_reject" ? 2u : 1u));
     auto expected = pg::ConnectionStage::startup;
-    if (mode == "refused")
+    if (mode == "refused") {
       expected = pg::ConnectionStage::transport;
-    else if (mode == "gss" || mode == "gss_native")
+    } else if (mode == "gss" || mode == "gss_native") {
       expected = pg::ConnectionStage::gss;
-    else if (mode == "tls")
+    } else if (mode == "tls") {
       expected = pg::ConnectionStage::tls;
-    else if (mode == "password")
+    } else if (mode == "password") {
       expected = pg::ConnectionStage::authentication;
-    else if (mode.starts_with("target"))
+    } else if (mode.starts_with("target")) {
       expected = pg::ConnectionStage::target_session;
-    else if (mode == "busy")
+    } else if (mode == "busy") {
       expected = pg::ConnectionStage::validation;
-    for (const auto &attempt : report.attempts)
+    }
+    for (const auto &attempt : report.attempts) {
       check(attempt.stage == expected);
+    }
     if (mode == "sql" || mode == "target_sql" || mode == "target_protocol" || mode == "target_cancel_after_sql") {
       check(report.attempts.back().diagnostic.sqlstate() == (mode == "sql" ? "28000" : "42501"));
       check(report.attempts.back().diagnostic.message() == "denied");
@@ -148,18 +150,19 @@ static void verify(const pg::ConnectionReport &report, std::string_view mode, st
     } else {
       check(report.attempts.back().diagnostic.fields.empty());
     }
-    if (mode == "deadline")
+    if (mode == "deadline") {
       check(error == std::errc::timed_out);
-    else if (mode == "cancel" || mode == "target_cancel_after_sql")
+    } else if (mode == "cancel" || mode == "target_cancel_after_sql") {
       check(error == std::errc::operation_canceled);
-    else if (mode == "busy")
+    } else if (mode == "busy") {
       check(error == pg::Error::busy);
-    else if (mode == "target_reject")
+    } else if (mode == "target_reject") {
       check(error == pg::Error::target_session);
-    else if (mode == "eof" || mode == "target_eof")
+    } else if (mode == "eof" || mode == "target_eof") {
       check(error == std::errc::connection_reset);
-    else if (mode == "malformed" || mode == "target_protocol")
+    } else if (mode == "malformed" || mode == "target_protocol") {
       check(error == pg::Error::protocol);
+    }
   }
   check(report.truncated == (mode == "huge"));
   auto text = report.format();
@@ -176,13 +179,15 @@ static weave::Task<void> exercise(weave::Context &ctx, pg::Options options, std:
   check(!report.completed && report.truncated && report.error == std::errc::permission_denied);
 
   std::vector<weave::Endpoint> resolved;
-  if (mode == "addresses_refused")
+  if (mode == "addresses_refused") {
     resolved = co_await weave::resolve(options.host, options.port);
+  }
 
   weave::CancelSource cancellation;
   auto operation = pg::connect(options, report, [&](const pg::Diagnostic &notice) noexcept {
-    if (notice.message() == "CANCEL")
+    if (notice.message() == "CANCEL") {
       cancellation.cancel();
+    }
   });
   std::optional<weave::JoinHandle<pg::Connection>> job;
   if (mode == "cancel" || mode == "target_cancel_after_sql") {
@@ -192,10 +197,11 @@ static weave::Task<void> exercise(weave::Context &ctx, pg::Options options, std:
   }
   // GCC 15 runs both arms of a conditional expression when each contains co_await.
   std::optional<weave::Result<pg::Connection>> outcome;
-  if (job)
+  if (job) {
     outcome.emplace(co_await weave::as_result(std::move(*job)));
-  else
+  } else {
     outcome.emplace(co_await weave::as_result(std::move(operation)));
+  }
   auto &connection = *outcome;
   if (mode == "addresses_refused") {
     check(report.attempts.size() == resolved.size());
@@ -205,8 +211,9 @@ static weave::Task<void> exercise(weave::Context &ctx, pg::Options options, std:
     check(!report.attempts.empty());
 #endif
     resolved_endpoints += static_cast<unsigned>(resolved.size());
-    for (std::size_t index = 0; index < resolved.size(); ++index)
+    for (std::size_t index = 0; index < resolved.size(); ++index) {
       check(report.attempts[index].endpoint == resolved[index]);
+    }
   }
   if (mode.starts_with("reset") || mode == "busy") {
     check(connection.has_value());
@@ -215,8 +222,9 @@ static weave::Task<void> exercise(weave::Context &ctx, pg::Options options, std:
     check(before.has_value() && before->user == options.user);
     auto reset_options = options;
     reset_options.application_name = "new-reset-configuration";
-    if (mode == "reset_fail")
+    if (mode == "reset_fail") {
       reset_options.user = "fail";
+    }
     auto reset_report = sentinel();
     {
       auto dropped = connection->reset(reset_options, reset_report);
@@ -239,13 +247,15 @@ static weave::Task<void> exercise(weave::Context &ctx, pg::Options options, std:
       check(before->application_name == options.application_name);
       check(connection->last_failure()->error == (reset ? std::error_code{} : reset.error()));
     }
-    if (connection->open())
+    if (connection->open()) {
       co_await connection->disconnect();
+    }
     co_return;
   }
   verify(report, mode, connection ? std::error_code{} : connection.error());
-  if (connection)
+  if (connection) {
     co_await connection->disconnect();
+  }
 }
 
 int main(int argc, char **argv)
@@ -265,11 +275,11 @@ int main(int argc, char **argv)
     if (mode == "addresses_refused") {
       options.host = "localhost";
       options.port = *refused;
-    } else if (mode == "refused")
+    } else if (mode == "refused") {
       options.hosts = {{"127.0.0.1", *refused}, {"127.0.0.1", *refused}};
-    else if (mode == "fallback")
+    } else if (mode == "fallback") {
       options.hosts = {{"127.0.0.1", *refused}, {"127.0.0.1", *port}};
-    else if (mode.starts_with("target") || mode == "prefer") {
+    } else if (mode.starts_with("target") || mode == "prefer") {
       options.hosts = {{"127.0.0.1", *port}, {"127.0.0.1", *port}};
       options.target_session = mode == "prefer" ? pg::TargetSession::prefer_standby : pg::TargetSession::read_only;
     } else if (mode == "gss" || mode == "gss_native") {
@@ -289,10 +299,11 @@ int main(int argc, char **argv)
       auto credentials = weave::TlsContext::client();
       check(credentials.has_value());
       options.tls = std::move(*credentials);
-    } else if (mode == "invalid")
+    } else if (mode == "invalid") {
       options.user.clear();
-    else if (mode == "deadline")
+    } else if (mode == "deadline") {
       options.connect_timeout = 1s;
+    }
 
     if (engine == "blocking") {
       auto report = sentinel();
@@ -303,8 +314,9 @@ int main(int argc, char **argv)
         check(before.has_value() && before->user == options.user);
         auto reset_options = options;
         reset_options.application_name = "new-reset-configuration";
-        if (mode == "reset_fail")
+        if (mode == "reset_fail") {
           reset_options.user = "fail";
+        }
         auto reset = connection->reset(std::move(reset_options), report);
         verify(report, mode == "reset_fail" ? "sql" : "reset_success", reset ? std::error_code{} : reset.error());
         auto after = connection->configuration();
@@ -316,14 +328,16 @@ int main(int argc, char **argv)
       } else {
         verify(report, mode, connection ? std::error_code{} : connection.error());
       }
-      if (connection && connection->open())
+      if (connection && connection->open()) {
         check(connection->disconnect().has_value());
+      }
     } else if (engine == "context") {
       auto ctx = weave::Context::create();
       check(ctx.has_value());
       auto result = ctx->run(exercise(*ctx, options, mode));
-      if (!result)
+      if (!result) {
         return weave::report_error(result.error());
+      }
     }
 #if defined(WEAVE_POSTGRES_TEST_RUNTIME)
     else {
@@ -331,8 +345,9 @@ int main(int argc, char **argv)
         .workers = 4,
         .scheduler = engine == "affine" ? weave::Scheduler::worker_affine : weave::Scheduler::work_stealing};
 #if defined(_WIN32)
-      if (engine == "shared")
+      if (engine == "shared") {
         configuration.io_layout = weave::IoLayout::shared;
+      }
 #endif
       auto runtime = weave::Runtime::create(configuration);
       check(runtime.has_value());
@@ -344,8 +359,9 @@ int main(int argc, char **argv)
         check(job.has_value());
         owned.push_back(std::move(*job));
       }
-      for (auto &job : owned)
+      for (auto &job : owned) {
         check(std::move(job).get().has_value());
+      }
     }
 #endif
 #if !defined(WEAVE_POSTGRES_TEST_RUNTIME)

@@ -882,8 +882,9 @@ class Connection {
 
       ~Cleanup()
       {
-        if (!completed)
+        if (!completed) {
           static_cast<void>(connection.close());
+        }
       }
     } cleanup{connection};
 

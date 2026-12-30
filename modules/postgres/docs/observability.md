@@ -57,8 +57,9 @@ For many rows, look up the columns once:
 
 ```cpp
 auto decoder = result.decoder<Shipment>();
-if (!decoder)
+if (!decoder) {
   co_await weave::fail(decoder.error());
+}
 for (const auto &row : result.rows) {
   auto shipment = decoder->decode(row);
 }

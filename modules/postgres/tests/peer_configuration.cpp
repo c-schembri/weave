@@ -27,12 +27,15 @@ extern "C" int __wrap_getpwnam_r(const char *, passwd *record, char *, std::size
   ++calls;
   largest_buffer = std::max(largest_buffer, size);
   *found = nullptr;
-  if (lookup == Lookup::missing)
+  if (lookup == Lookup::missing) {
     return 0;
-  if (lookup == Lookup::error)
+  }
+  if (lookup == Lookup::error) {
     return EIO;
-  if (lookup == Lookup::exhausted || (lookup == Lookup::large && size < 16384))
+  }
+  if (lookup == Lookup::exhausted || (lookup == Lookup::large && size < 16384)) {
     return ERANGE;
+  }
 
   *record = {};
   record->pw_uid = 12345;
@@ -45,10 +48,12 @@ extern "C" int __wrap_getpwuid_r(uid_t user, passwd *record, char *, std::size_t
 {
   ++calls;
   *found = nullptr;
-  if (lookup == Lookup::reverse_missing)
+  if (lookup == Lookup::reverse_missing) {
     return 0;
-  if (lookup == Lookup::reverse_error)
+  }
+  if (lookup == Lookup::reverse_error) {
     return EIO;
+  }
 
   *record = {};
   record->pw_uid = user;
@@ -74,8 +79,9 @@ TEST_CASE("PostgreSQL peer-name configuration snapshots canonical UID with bound
     REQUIRE(options);
     CHECK(options->required_peer_user == 12345);
     CHECK(calls >= 2);
-    if (scenario == Lookup::large)
+    if (scenario == Lookup::large) {
       CHECK(largest_buffer == 16384);
+    }
   }
 }
 

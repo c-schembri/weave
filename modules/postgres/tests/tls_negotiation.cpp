@@ -179,16 +179,18 @@ int main(int argc, char **argv)
           jobs.push_back(std::move(*job));
         }
 
-        for (auto &job : jobs)
+        for (auto &job : jobs) {
           check(std::move(job).get().has_value());
+        }
         sessions += 8;
       }
     }
   }
 #endif
 
-  if (oauth)
+  if (oauth) {
     check(callbacks == (mode == "oauth" ? sessions * 2 : 2u));
+  }
 
   std::printf("Direct TLS negotiation %s: %u checks, %u callbacks\n", mode.c_str(), checks.load(), callbacks.load());
 }

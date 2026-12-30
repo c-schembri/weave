@@ -18,8 +18,9 @@ Result<T> decode_record(const Row &row, const Selectors &selectors)
     auto &member = std::get<Index>(members);
     using Member = std::remove_cvref_t<decltype(member)>;
 
-    if (!status)
+    if (!status) {
       return;
+    }
 
     auto decoded = row[selectors[Index]].template as<Member>();
     if (!decoded) {
@@ -33,8 +34,9 @@ Result<T> decode_record(const Row &row, const Selectors &selectors)
     (decode.template operator()<Index>(), ...);
   }(std::make_index_sequence<Shape::names.size()>{});
 
-  if (!status)
+  if (!status) {
     return std::unexpected(status.error());
+  }
   return value;
 }
 

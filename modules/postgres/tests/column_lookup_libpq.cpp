@@ -51,8 +51,9 @@ int main()
 
   pg::ResultSet result;
   const std::array names{"name", "Mixed", "a\"b", "with space", "", "name", "_x1$", "dot.name"};
-  for (auto name : names)
+  for (auto name : names) {
     result.columns.push_back({.name = name});
+  }
   auto handle = native(result);
 
   struct Lookup {
@@ -144,8 +145,9 @@ int main()
     check(info.has_value());
     std::string character{"\xc0"};
     for (const auto &[candidate, text] : samples) {
-      if (candidate == encoding)
+      if (candidate == encoding) {
         character = text;
+      }
     }
     check(pg::validate_text(character, encoding).has_value());
     pg::ResultSet legacy;

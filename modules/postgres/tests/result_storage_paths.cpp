@@ -35,8 +35,9 @@ struct Rows {
   {
     memory_test::own_row(row);
     const auto arena = row.get_allocator().arena();
-    for (const auto &previous : arenas)
+    for (const auto &previous : arenas) {
       check(previous.identity() != arena.identity());
+    }
     arenas.push_back(arena);
     values.push_back(std::move(row));
   }
@@ -74,8 +75,9 @@ static weave::Task<void> row_session(pg::Options options)
     auto connection = co_await pg::connect(options);
     co_await connection.start_rows(std::string(row_query));
     while (auto row = co_await connection.read_row()) {
-      if (!retained.column)
+      if (!retained.column) {
         retained.column = connection.row_columns()[1].name;
+      }
       retained.accept(std::move(*row));
     }
     check(connection.open());
@@ -98,10 +100,12 @@ static void row_blocking(pg::Options options)
     for (;;) {
       auto next = connection->read_row();
       check(next.has_value());
-      if (!*next)
+      if (!*next) {
         break;
-      if (!retained.column)
+      }
+      if (!retained.column) {
         retained.column = connection->row_columns()[1].name;
+      }
       retained.accept(std::move(**next));
     }
     check(connection->open());
@@ -269,8 +273,9 @@ int main()
   check(ctx.has_value());
   for (const auto &profile : profiles) {
     auto result = ctx->run(weave::timeout(30s, session(profile)));
-    if (!result)
+    if (!result) {
       return weave::report_error(result.error());
+    }
     row_blocking(profile);
     replication_blocking(profile);
   }
@@ -293,8 +298,9 @@ int main()
       }
       for (auto &job : jobs) {
         auto result = std::move(job).get();
-        if (!result)
+        if (!result) {
           return weave::report_error(result.error());
+        }
       }
     }
   }

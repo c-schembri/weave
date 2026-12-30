@@ -20,15 +20,17 @@ bool token_character(unsigned char character) noexcept
 
 bool valid_token(std::string_view token) noexcept
 {
-  if (token.empty() || token.size() > maximum_oauth_field)
+  if (token.empty() || token.size() > maximum_oauth_field) {
     return false;
+  }
 
   bool padding = false;
   for (std::size_t index = 0; index < token.size(); ++index) {
     auto character = static_cast<unsigned char>(token[index]);
     if (character == '=') {
-      if (!index)
+      if (!index) {
         return false;
+      }
       padding = true;
     } else if (padding || !token_character(character)) {
       return false;
@@ -90,8 +92,9 @@ OAuthClientSecret::~OAuthClientSecret() = default;
 
 Result<OAuthClientSecret> OAuthClientSecret::parse(std::string_view secret)
 {
-  if (secret.empty() || secret.size() > maximum_oauth_field || !validate_text(secret))
+  if (secret.empty() || secret.size() > maximum_oauth_field || !validate_text(secret)) {
     return std::unexpected(std::make_error_code(std::errc::invalid_argument));
+  }
   return OAuthClientSecret{std::make_shared<Impl>(secret)};
 }
 
@@ -102,16 +105,18 @@ std::string_view OAuthClientSecret::value() const noexcept
 
 Result<OAuthToken> OAuthToken::parse(std::string_view token)
 {
-  if (!valid_token(token))
+  if (!valid_token(token)) {
     return std::unexpected(std::make_error_code(std::errc::invalid_argument));
+  }
 
   return OAuthToken{std::make_unique<Impl>(token)};
 }
 
 std::string_view OAuthToken::value() const noexcept
 {
-  if (!impl_)
+  if (!impl_) {
     return {};
+  }
 
   return {impl_->token.data(), impl_->token.size()};
 }
@@ -131,8 +136,9 @@ OAuthProvider::OAuthProvider(std::shared_ptr<const Impl> impl) noexcept : impl_(
 
 Result<OAuthProvider> OAuthProvider::create(Factory factory, CacheLookup cached)
 {
-  if (!factory)
+  if (!factory) {
     return std::unexpected(std::make_error_code(std::errc::invalid_argument));
+  }
 
   return OAuthProvider{std::make_shared<Impl>(std::move(factory), std::move(cached))};
 }
@@ -141,22 +147,26 @@ Result<std::optional<OAuthToken>> OAuthProvider::cached_token(const OAuthRequest
 {
   auto impl = impl_;
   weave::detail::require(impl != nullptr);
-  if (!valid_request(request))
+  if (!valid_request(request)) {
     return std::unexpected(std::make_error_code(std::errc::invalid_argument));
-  if (!impl->cached)
+  }
+  if (!impl->cached) {
     return std::optional<OAuthToken>{};
+  }
 
   auto token = impl->cached(request);
-  if (token && *token && (*token)->value().empty())
+  if (token && *token && (*token)->value().empty()) {
     return std::unexpected(make_error_code(Error::authentication));
+  }
   return token;
 }
 
 Task<OAuthToken> OAuthProvider::acquire(std::shared_ptr<const Impl> impl, OAuthRequest request)
 {
   co_await cancellation_point();
-  if (!valid_request(request))
+  if (!valid_request(request)) {
     co_await fail(std::errc::invalid_argument);
+  }
 
   // The parameter owner retains even a coroutine-lambda factory until its child drains.
   co_return co_await impl->factory(std::move(request));

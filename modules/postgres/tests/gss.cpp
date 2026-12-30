@@ -11,8 +11,9 @@ TEST_CASE("GSS targets preserve host/service boundaries and bound provider input
   const std::array hosts{"localhost", "database.example", "127.0.0.1", "::1", "2001:db8::1"};
   const std::array services{"postgres", "POSTGRES", "postgres_18", "database-service", "service.name"};
   for (auto host : hosts) {
-    for (auto service : services)
+    for (auto service : services) {
       CHECK(native::valid_gss_target(host, service));
+    }
   }
 
   const std::array invalid_hosts{
@@ -25,10 +26,12 @@ TEST_CASE("GSS targets preserve host/service boundaries and bound provider input
     "host\nname",
     "host\x7f"};
   const std::array invalid_services{"", "service/instance", "service@realm", "service name", "service:port"};
-  for (auto host : invalid_hosts)
+  for (auto host : invalid_hosts) {
     CHECK_FALSE(native::valid_gss_target(host, "postgres"));
-  for (auto service : invalid_services)
+  }
+  for (auto service : invalid_services) {
     CHECK_FALSE(native::valid_gss_target("localhost", service));
+  }
   CHECK_FALSE(native::valid_gss_target(std::string_view{"host\0suffix", 11}, "postgres"));
   CHECK_FALSE(native::valid_gss_target("localhost", std::string_view{"service\0suffix", 14}));
 

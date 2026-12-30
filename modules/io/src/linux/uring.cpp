@@ -49,8 +49,9 @@ void flush(Context &context) noexcept
   auto &state = detail::IoAccess::state(context);
   for (;;) {
     const auto result = io_uring_submit(&state.ring_);
-    if (result == -EINTR)
+    if (result == -EINTR) {
       continue;
+    }
     if (result != -EBUSY) {
       detail::require(result >= 0 && io_uring_sq_ready(&state.ring_) == 0);
       return;
@@ -74,8 +75,9 @@ void flush(Context &context) noexcept
 bool buffered(Context &context, u64 &key, int &result, unsigned &flags) noexcept
 {
   auto &state = detail::IoAccess::state(context);
-  if (state.next_completion_ == state.buffered_completions_.size())
+  if (state.next_completion_ == state.buffered_completions_.size()) {
     return false;
+  }
   const auto completion = state.buffered_completions_[state.next_completion_++];
   key = completion.key;
   result = completion.result;
@@ -122,12 +124,14 @@ constexpr unsigned receive_group_id = 1;
 bool acquire_group(detail::Operation &operation) noexcept
 {
   auto &state = detail::IoAccess::state(*operation.context);
-  if (state.multishot_unavailable_)
+  if (state.multishot_unavailable_) {
     return false;
+  }
   if (!state.receive_group_) {
     std::unique_ptr<ReceiveGroup> group{new (std::nothrow) ReceiveGroup};
-    if (!group)
+    if (!group) {
       return false;
+    }
     int error{};
     group->ring = io_uring_setup_buf_ring(&state.ring_, ReceiveGroup::depth, receive_group_id, 0, &error);
     if (!group->ring) {
@@ -136,13 +140,15 @@ bool acquire_group(detail::Operation &operation) noexcept
     }
     group->header.msg_namelen = sizeof(sockaddr_storage);
     group->count = ReceiveGroup::depth;
-    for (unsigned i = 0; i < group->count; ++i)
+    for (unsigned i = 0; i < group->count; ++i) {
       group->entries[i].id = i;
+    }
     state.receive_group_ = std::move(group);
   }
   auto &group = *state.receive_group_;
-  if (group.leased.exchange(true, std::memory_order_acquire))
+  if (group.leased.exchange(true, std::memory_order_acquire)) {
     return false;
+  }
   // Only consumed buffers need replenishing. No previous request or user
   // can still be referencing them when the lease becomes available.
   for (unsigned i = 0; i < group.count; ++i) {
@@ -188,10 +194,12 @@ void submit_native(void *address) noexcept
     } else {
 #if defined(WEAVE_PROFILE_RUNTIME)
       const auto started = std::chrono::steady_clock::now();
-      if (operation.kind == detail::Operation::Kind::receive || multi)
+      if (operation.kind == detail::Operation::Kind::receive || multi) {
         detail::IoAccess::count(*operation.context, state.metrics_.read_calls);
-      if (operation.kind == detail::Operation::Kind::send)
+      }
+      if (operation.kind == detail::Operation::Kind::send) {
         detail::IoAccess::count(*operation.context, state.metrics_.write_calls);
+      }
 #endif
       auto *entry = next_entry(*operation.context);
       operation.prepare(entry, operation);
@@ -203,15 +211,18 @@ void submit_native(void *address) noexcept
       const auto elapsed = std::chrono::steady_clock::now() - started;
       const auto nanoseconds = std::chrono::duration_cast<std::chrono::nanoseconds>(elapsed).count();
       detail::IoAccess::count(*operation.context, state.metrics_.submission_ns, nanoseconds);
-      if (operation.kind == detail::Operation::Kind::receive || multi)
+      if (operation.kind == detail::Operation::Kind::receive || multi) {
         detail::IoAccess::count(*operation.context, state.metrics_.read_submission_ns, nanoseconds);
-      if (operation.kind == detail::Operation::Kind::send)
+      }
+      if (operation.kind == detail::Operation::Kind::send) {
         detail::IoAccess::count(*operation.context, state.metrics_.write_submission_ns, nanoseconds);
+      }
 #endif
     }
   }
-  if (immediate)
+  if (immediate) {
     finish(operation);
+  }
 }
 
 void cancel_native(void *address) noexcept
@@ -231,8 +242,9 @@ void cancel_native(void *address) noexcept
       flush(*operation.context);
     }
   }
-  if (done)
+  if (done) {
     finish(operation);
+  }
 }
 
 #if defined(WEAVE_HAS_MULTISHOT_RECVMSG)
@@ -261,8 +273,9 @@ bool accumulate(detail::Operation &operation, int &result, unsigned flags) noexc
   }
   // Only our own stop is success. A caller's cancellation still belongs
   // in BatchResult::error alongside any packets that won the race.
-  if (group.count && ((result == -ECANCELED && !operation.cancelled) || result == -ENOBUFS || result >= 0))
+  if (group.count && ((result == -ECANCELED && !operation.cancelled) || result == -ENOBUFS || result >= 0)) {
     result = 0;
+  }
   return false;
 }
 #endif
@@ -280,8 +293,9 @@ void complete(Context &context, u64 key, int result, unsigned flags) noexcept
       operation.cancel_pending = false;
     } else {
 #if defined(WEAVE_HAS_MULTISHOT_RECVMSG)
-      if (operation.kind == detail::Operation::Kind::multishot && accumulate(operation, result, flags))
+      if (operation.kind == detail::Operation::Kind::multishot && accumulate(operation, result, flags)) {
         return;
+      }
 #endif
       operation.result = result;
       operation.native_done = true;
@@ -291,8 +305,9 @@ void complete(Context &context, u64 key, int result, unsigned flags) noexcept
     }
     done = operation.native_done && !operation.cancel_pending;
   }
-  if (done)
+  if (done) {
     finish(operation, true);
+  }
 }
 
 } // namespace
@@ -308,20 +323,23 @@ void detail::TimerQueue::repair(std::size_t index) noexcept
 {
   while (index > 0) {
     const auto parent = (index - 1) / 2;
-    if (heap[parent]->deadline <= heap[index]->deadline)
+    if (heap[parent]->deadline <= heap[index]->deadline) {
       break;
+    }
     swap(parent, index);
     index = parent;
   }
   for (;;) {
     const auto left = index * 2 + 1;
-    if (left >= heap.size())
+    if (left >= heap.size()) {
       break;
+    }
     const auto right = left + 1;
     const bool use_right = right < heap.size() && heap[right]->deadline < heap[left]->deadline;
     const auto child = use_right ? right : left;
-    if (heap[index]->deadline <= heap[child]->deadline)
+    if (heap[index]->deadline <= heap[child]->deadline) {
       break;
+    }
     swap(index, child);
     index = child;
   }
@@ -341,15 +359,17 @@ void detail::TimerQueue::remove(TimerRecord &timer) noexcept
   swap(index, heap.size() - 1);
   heap.pop_back();
   timer.index = std::numeric_limits<std::size_t>::max();
-  if (index < heap.size())
+  if (index < heap.size()) {
     repair(index);
+  }
 }
 
 std::chrono::nanoseconds detail::TimerQueue::wait_time() noexcept
 {
   std::lock_guard lock(mutex);
-  if (heap.empty())
+  if (heap.empty()) {
     return std::chrono::nanoseconds::max();
+  }
   const auto remaining = heap.front()->deadline - std::chrono::steady_clock::now();
   return std::max(std::chrono::nanoseconds::zero(), std::chrono::ceil<std::chrono::nanoseconds>(remaining));
 }
@@ -362,8 +382,9 @@ bool detail::TimerQueue::dispatch_due() noexcept
     Context *context;
     {
       std::lock_guard lock(mutex);
-      if (heap.empty() || heap.front()->deadline > std::chrono::steady_clock::now())
+      if (heap.empty() || heap.front()->deadline > std::chrono::steady_clock::now()) {
         break;
+      }
       auto *timer = heap.front();
       event = &timer->event;
       context = timer->context;
@@ -385,8 +406,9 @@ void detail::IoAccess::start_timer(TimerRecord &timer)
     earliest = queue.heap.empty() || timer.deadline < queue.heap.front()->deadline;
     queue.insert(timer);
   }
-  if (earliest)
+  if (earliest) {
     ContextAccess::wake(*timer.context);
+  }
 }
 
 void detail::IoAccess::cancel_timer(TimerRecord &timer) noexcept
@@ -396,8 +418,9 @@ void detail::IoAccess::cancel_timer(TimerRecord &timer) noexcept
   Context *context;
   {
     std::lock_guard lock(queue.mutex);
-    if (timer.index == std::numeric_limits<std::size_t>::max())
+    if (timer.index == std::numeric_limits<std::size_t>::max()) {
       return;
+    }
     queue.remove(timer);
     timer.error = std::make_error_code(std::errc::operation_canceled);
     event = &timer.event;
@@ -413,8 +436,9 @@ Result<std::shared_ptr<detail::IoDomain>> detail::ContextAccess::create_domain(s
 
 Result<Context> detail::ContextAccess::create(ContextOptions options, const std::shared_ptr<IoDomain> &domain) noexcept
 {
-  if (domain)
+  if (domain) {
     return std::unexpected(std::make_error_code(std::errc::operation_not_supported));
+  }
   return IoAccess::create_context(options);
 }
 
@@ -442,8 +466,9 @@ Result<Context> detail::IoAccess::create_context(ContextOptions options, unsigne
     parameters = {};
     created = io_uring_queue_init_params(entries, &impl->ring_, &parameters);
   }
-  if (created < 0)
+  if (created < 0) {
     return std::unexpected(native_error(-created));
+  }
 
   constexpr unsigned required = IORING_FEAT_EXT_ARG | IORING_FEAT_NODROP;
   if ((parameters.features & required) != required) {
@@ -498,8 +523,9 @@ Context::~Context()
     }
     io_uring_cqe *completion;
     const auto result = io_uring_wait_cqe(&impl_->ring_, &completion);
-    if (result == -EINTR)
+    if (result == -EINTR) {
       continue;
+    }
     detail::require(result == 0);
     detail::require(completion->user_data == wake_key || completion->user_data == wake_cancel_key);
     io_uring_cqe_seen(&impl_->ring_, completion);
@@ -533,8 +559,9 @@ bool Context::stop_requested() const noexcept
 void Context::run()
 {
   enter(nullptr);
-  while (!stop_requested() || impl_->active_.load(std::memory_order_acquire) != 0)
+  while (!stop_requested() || impl_->active_.load(std::memory_order_acquire) != 0) {
     poll();
+  }
   leave();
 }
 
@@ -549,12 +576,14 @@ void Context::request_stop() noexcept
   if (wake) {
     // The registry pins native storage until completion and also covers shielded tasks.
     std::lock_guard lock(impl_->io_mutex_);
-    for (auto *operation : impl_->operations_)
+    for (auto *operation : impl_->operations_) {
       detail::IoAccess::cancel(*operation);
+    }
   }
   impl_->stop_source_.cancel();
-  if (wake)
+  if (wake) {
     detail::ContextAccess::wake(*this);
+  }
 }
 
 void Context::shutdown()
@@ -562,15 +591,17 @@ void Context::shutdown()
   check_thread();
   detail::require(!impl_->running_);
   request_stop();
-  if (impl_->active_.load(std::memory_order_acquire) != 0)
+  if (impl_->active_.load(std::memory_order_acquire) != 0) {
     run();
+  }
 }
 
 Result<void> Context::submit(detail::SpawnBase &task)
 {
   std::lock_guard lock(impl_->submissions_);
-  if (impl_->closing_)
+  if (impl_->closing_) {
     return std::unexpected(std::make_error_code(std::errc::operation_canceled));
+  }
 
   task.context = this;
   task.on_finish = [](detail::SpawnBase *task) noexcept {
@@ -578,8 +609,9 @@ Result<void> Context::submit(detail::SpawnBase &task)
     task->release_scheduled(task);
   };
   impl_->active_.fetch_add(1, std::memory_order_relaxed);
-  if (impl_->observer_.spawned)
+  if (impl_->observer_.spawned) {
     impl_->observer_.spawned(impl_->observer_.state);
+  }
   post(task.event);
   return {};
 }
@@ -588,8 +620,9 @@ void Context::finished() noexcept
 {
   const auto previous = impl_->active_.fetch_sub(1, std::memory_order_acq_rel);
   detail::require(previous != 0);
-  if (impl_->observer_.finished)
+  if (impl_->observer_.finished) {
     impl_->observer_.finished(impl_->observer_.state);
+  }
 }
 
 void Context::close_submissions() noexcept
@@ -640,16 +673,18 @@ void detail::ContextAccess::check_execution(const Context &context) noexcept
 
 void Context::count(u64 &counter, u64 amount) noexcept
 {
-  if (impl_->scheduler_group_)
+  if (impl_->scheduler_group_) {
     std::atomic_ref<u64>(counter).fetch_add(amount, std::memory_order_relaxed);
-  else
+  } else {
     counter += amount;
+  }
 }
 
 Context::Metrics Context::metrics() const noexcept
 {
-  if (!impl_->scheduler_group_)
+  if (!impl_->scheduler_group_) {
     return impl_->metrics_;
+  }
 
   Metrics result;
   constexpr std::array fields{
@@ -679,8 +714,9 @@ Result<bool> detail::IoAccess::attach(Context &context, std::uintptr_t handle, b
   check_thread(context);
   auto &state = *context.impl_;
   std::lock_guard lock(state.io_mutex_);
-  if (state.stopping_)
+  if (state.stopping_) {
     return std::unexpected(std::make_error_code(std::errc::operation_canceled));
+  }
   ++state.handles_;
   state.registered_handles_.push_back(handle);
   return false;
@@ -694,8 +730,9 @@ Result<void> detail::IoAccess::close(
   check_thread(context);
   auto &state = *context.impl_;
   std::lock_guard lock(state.io_mutex_);
-  if (auto error = close_native(handle))
+  if (auto error = close_native(handle)) {
     return std::unexpected(error);
+  }
   const auto found = std::find(state.registered_handles_.begin(), state.registered_handles_.end(), handle);
   require(found != state.registered_handles_.end());
   *found = state.registered_handles_.back();
@@ -744,8 +781,9 @@ void detail::IoAccess::cancel_socket(Context &context, int socket) noexcept
   auto &state = *context.impl_;
   std::lock_guard lock(state.io_mutex_);
   for (auto *operation : state.operations_) {
-    if (operation->socket == socket)
+    if (operation->socket == socket) {
       cancel(*operation);
+    }
   }
 }
 
@@ -765,14 +803,16 @@ void Context::post(detail::Posted &message) noexcept
     std::lock_guard lock(impl_->ready_mutex_);
     wake = impl_->ready_first_ == nullptr;
     message.next = nullptr;
-    if (impl_->ready_last_)
+    if (impl_->ready_last_) {
       impl_->ready_last_->next = &message;
-    else
+    } else {
       impl_->ready_first_ = &message;
+    }
     impl_->ready_last_ = &message;
   }
-  if (wake && impl_->owner_ != std::this_thread::get_id())
+  if (wake && impl_->owner_ != std::this_thread::get_id()) {
     detail::ContextAccess::wake(*this);
+  }
 }
 
 void Context::Yield::await_suspend(std::coroutine_handle<> continuation) noexcept
@@ -795,11 +835,13 @@ void Context::poll(bool wait)
     {
       std::lock_guard lock(impl_->ready_mutex_);
       message = impl_->ready_first_;
-      if (!message)
+      if (!message) {
         break;
+      }
       impl_->ready_first_ = message->next;
-      if (!impl_->ready_first_)
+      if (!impl_->ready_first_) {
         impl_->ready_last_ = nullptr;
+      }
     }
     dispatched = true;
     const auto invoke = message->invoke;
@@ -813,8 +855,9 @@ void Context::poll(bool wait)
       u64 key;
       int bytes;
       unsigned flags;
-      if (!buffered(*this, key, bytes, flags))
+      if (!buffered(*this, key, bytes, flags)) {
         break;
+      }
       if (key == wake_key) {
         detail::require(bytes == sizeof(impl_->wake_value_));
         arm_wake(*this);
@@ -843,8 +886,9 @@ void Context::poll(bool wait)
   const auto elapsed = std::chrono::steady_clock::now() - dequeue_started;
   count(impl_->metrics_.dequeue_ns, std::chrono::duration_cast<std::chrono::nanoseconds>(elapsed).count());
 #endif
-  if (result == -EAGAIN || result == -ETIME || result == -EINTR)
+  if (result == -EAGAIN || result == -ETIME || result == -EINTR) {
     return;
+  }
   detail::require(result == 0);
 
   for (unsigned n = 0; n < 64; ++n) {
@@ -860,11 +904,13 @@ void Context::poll(bool wait)
     }
     // A nested submission can move CQEs into the overflow buffer. Do not
     // overtake earlier shots with a terminal CQE from the live ring.
-    if (!impl_->buffered_completions_.empty())
+    if (!impl_->buffered_completions_.empty()) {
       break;
+    }
     result = io_uring_peek_cqe(&impl_->ring_, &completion);
-    if (result == -EAGAIN)
+    if (result == -EAGAIN) {
       break;
+    }
     detail::require(result == 0);
   }
 }

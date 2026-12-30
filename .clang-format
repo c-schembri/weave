@@ -6,6 +6,7 @@ PointerAlignment: Right
 SortIncludes: false
 AlwaysBreakTemplateDeclarations: true
 AllowShortEnumsOnASingleLine: false
+InsertBraces: true
 AlignConsecutiveAssignments: false
 AlignConsecutiveDeclarations: false
 AlignOperands: DontAlign

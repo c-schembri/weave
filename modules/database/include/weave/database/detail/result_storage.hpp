@@ -28,17 +28,19 @@ struct ResultHeap {
 
   static void *reserve(void *, std::size_t size, std::size_t alignment) noexcept
   {
-    if (alignment <= __STDCPP_DEFAULT_NEW_ALIGNMENT__)
+    if (alignment <= __STDCPP_DEFAULT_NEW_ALIGNMENT__) {
       return ::operator new(size, std::nothrow);
+    }
     return ::operator new(size, std::align_val_t{alignment}, std::nothrow);
   }
 
   static void release(void *, void *data, std::size_t, std::size_t alignment) noexcept
   {
-    if (alignment <= __STDCPP_DEFAULT_NEW_ALIGNMENT__)
+    if (alignment <= __STDCPP_DEFAULT_NEW_ALIGNMENT__) {
       ::operator delete(data);
-    else
+    } else {
       ::operator delete(data, std::align_val_t{alignment});
+    }
   }
 
   static ResultHeap standard() noexcept
@@ -120,19 +122,22 @@ class ResultStorage {
   {
     block->owner = this;
     block->next = blocks_;
-    if (blocks_)
+    if (blocks_) {
       blocks_->previous = block;
+    }
     blocks_ = block;
   }
 
   void unlink(Block *block) noexcept
   {
-    if (block->previous)
+    if (block->previous) {
       block->previous->next = block->next;
-    else
+    } else {
       blocks_ = block->next;
-    if (block->next)
+    }
+    if (block->next) {
       block->next->previous = block->previous;
+    }
   }
 
   Block *reserve_block(std::size_t size, std::size_t alignment)
@@ -162,10 +167,12 @@ class ResultStorage {
   // While a pool is small, a larger request gets an exact block instead of leaving a new chunk mostly empty.
   bool shareable(std::size_t size, std::size_t alignment) const noexcept
   {
-    if (size > largest_shared || alignment > largest_shared)
+    if (size > largest_shared || alignment > largest_shared) {
       return false;
-    if (size <= next_chunk_ / 4)
+    }
+    if (size <= next_chunk_ / 4) {
       return true;
+    }
     const auto start = aligned_size(cursor_ + sizeof(Block *), alignment);
     return chunk_ && start <= limit_ && size <= limit_ - start;
   }
@@ -246,8 +253,9 @@ public:
   {
     auto count = references_.fetch_sub(1, std::memory_order_acq_rel);
     require(count != 0);
-    if (count != 1)
+    if (count != 1) {
       return;
+    }
 
     const auto heap = heap_;
     auto size = sizeof(ResultStorage);
@@ -294,8 +302,9 @@ public:
   char *allocate_pooled(std::size_t size)
   {
     std::lock_guard lock{mutex_};
-    if (shareable(size, 1))
+    if (shareable(size, 1)) {
       return static_cast<char *>(allocate_shared(size, 1));
+    }
     return static_cast<char *>(allocate_dedicated(size, alignof(Block)));
   }
 
@@ -353,8 +362,9 @@ public:
 
   ResultArena(const ResultArena &other) noexcept : storage_(other.storage_)
   {
-    if (storage_)
+    if (storage_) {
       storage_->retain();
+    }
   }
 
   ResultArena(ResultArena &&other) noexcept : storage_(std::exchange(other.storage_, nullptr))
@@ -379,8 +389,9 @@ public:
 
   ~ResultArena()
   {
-    if (storage_)
+    if (storage_) {
       storage_->release();
+    }
   }
 
   void swap(ResultArena &other) noexcept
@@ -405,8 +416,9 @@ public:
 
   ResultArena fresh() const
   {
-    if (!storage_)
+    if (!storage_) {
       return {};
+    }
 
     const auto heap = storage_->heap();
     const bool standard = heap.state == nullptr && heap.allocate == ResultHeap::reserve &&
@@ -469,8 +481,9 @@ public:
 #if defined(_ITERATOR_DEBUG_LEVEL) && _ITERATOR_DEBUG_LEVEL > 0
     // MSVC's empty containers allocate iterator proxies through a rebound copy.
     // Establish shared storage before that copy so its requests remain visible.
-    if (!arena_.identity())
+    if (!arena_.identity()) {
       arena_ = ResultArena::create();
+    }
 #endif
   }
 

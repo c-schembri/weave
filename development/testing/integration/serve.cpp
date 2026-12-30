@@ -58,10 +58,12 @@ struct ServeEchoHandler {
     std::array<std::byte, 4096> buffer;
     for (;;) {
       auto received = co_await client.read(buffer);
-      if (received == 0)
+      if (received == 0) {
         co_return;
-      if (buffer[0] == std::byte{255})
+      }
+      if (buffer[0] == std::byte{255}) {
         co_await weave::fail(std::errc::io_error);
+      }
       co_await client.write_all(std::span{buffer}.first(received));
     }
   }
@@ -75,9 +77,9 @@ static weave::Task<void> serve_until_cancelled(weave::TcpListener &listener, Ser
       {.no_delay = true},
       ServeEchoHandler{state, std::make_unique<ServeHandlerLifetime>(state)},
       [&](weave::Error error) noexcept {
-        if (error == std::errc::operation_canceled)
+        if (error == std::errc::operation_canceled) {
           ++state.cancelled;
-        else {
+        } else {
           CHECK(error == std::errc::io_error);
           ++state.failed;
         }
@@ -93,13 +95,16 @@ static weave::Task<void> serve_roundtrip(weave::u16 port, int index, ServeState 
   auto client = co_await weave::tcp::connect("127.0.0.1", port);
   bool failing = index % 16 == 0;
   std::array<std::byte, 8193> sent{}, received{};
-  for (std::size_t i = 0; i < sent.size(); ++i)
+  for (std::size_t i = 0; i < sent.size(); ++i) {
     sent[i] = static_cast<std::byte>(i % 251);
-  if (failing)
+  }
+  if (failing) {
     sent[0] = std::byte{255};
+  }
   co_await client.write_all(failing ? std::span{sent}.first(1) : std::span{sent});
-  if (auto status = client.shutdown_send(); !status)
+  if (auto status = client.shutdown_send(); !status) {
     co_await weave::fail(status.error());
+  }
   if (failing) {
     // Closing with unread input may produce either EOF or a reset on Windows.
     auto result = co_await weave::as_result(client.read(received));
@@ -128,21 +133,25 @@ TEST_CASE_TEMPLATE(
       auto body = [&](weave::TaskScope &children) -> weave::Task<void> {
         auto listener = co_await weave::tcp::listen("127.0.0.1", 0, 512);
         auto server = children.spawn(serve_until_cancelled(listener, state));
-        if (!server)
+        if (!server) {
           co_await weave::fail(server.error());
+        }
 
         auto idle = co_await weave::tcp::connect("127.0.0.1", listener.local_port());
         std::vector<weave::JoinHandle<void>> clients;
         for (int i = 0; i < 64; ++i) {
           auto client = children.spawn(serve_roundtrip(listener.local_port(), i, state));
-          if (!client)
+          if (!client) {
             co_await weave::fail(client.error());
+          }
           clients.push_back(std::move(*client));
         }
-        for (auto &client : clients)
+        for (auto &client : clients) {
           co_await std::move(client);
-        while (state.entered != 65)
+        }
+        while (state.entered != 65) {
           co_await weave::sleep_for(1ms);
+        }
 
         CHECK(state.completed == 64);
         server->cancel();
@@ -166,28 +175,34 @@ static weave::Task<void> burst_client(
   ServeState &state)
 {
   auto client = co_await weave::tcp::connect("127.0.0.1", port);
-  if (auto status = client.no_delay(); !status)
+  if (auto status = client.no_delay(); !status) {
     co_await weave::fail(status.error());
+  }
   std::array<std::byte, 1024> sent{}, received{};
-  for (std::size_t i = 0; i < sent.size(); ++i)
+  for (std::size_t i = 0; i < sent.size(); ++i) {
     sent[i] = static_cast<std::byte>((index * 31 + i * 17) % 251);
+  }
 
   for (unsigned round = 0; round < 8; ++round) {
     co_await client.write_all(sent);
     co_await client.read_exactly(received);
-    if (sent != received)
+    if (sent != received) {
       co_await weave::fail(std::errc::bad_message);
+    }
   }
   ++warmed;
-  while (!release.load())
+  while (!release.load()) {
     co_await weave::sleep_for(1ms);
+  }
 
   co_await client.write_all(sent);
-  if (auto status = client.shutdown_send(); !status)
+  if (auto status = client.shutdown_send(); !status) {
     co_await weave::fail(status.error());
+  }
   co_await client.read_exactly(received);
-  if (sent != received || co_await client.read(received) != 0)
+  if (sent != received || co_await client.read(received) != 0) {
     co_await weave::fail(std::errc::bad_message);
+  }
   ++state.completed;
 }
 
@@ -203,16 +218,19 @@ TEST_CASE_TEMPLATE(
   std::mutex failure_mutex;
   weave::Error first_failure;
   auto observe_failure = [&](weave::Error error) noexcept {
-    if (error == std::errc::operation_canceled)
+    if (error == std::errc::operation_canceled) {
       return;
+    }
     std::lock_guard lock(failure_mutex);
-    if (!first_failure)
+    if (!first_failure) {
       first_failure = error;
+    }
   };
   auto client_status = [&]() -> weave::Result<void> {
     std::lock_guard lock(failure_mutex);
-    if (first_failure)
+    if (first_failure) {
       return std::unexpected(first_failure);
+    }
     return {};
   };
   auto runtime = support::create_runtime<Layout>({.workers = 4, .scheduler = weave::Scheduler::work_stealing});
@@ -221,29 +239,34 @@ TEST_CASE_TEMPLATE(
   auto body = [&](weave::TaskScope &children) -> weave::Task<void> {
     auto listener = co_await weave::tcp::listen("127.0.0.1", 0, 8192);
     auto server = children.spawn(serve_until_cancelled(listener, state));
-    if (!server)
+    if (!server) {
       co_await weave::fail(server.error());
+    }
     std::vector<weave::JoinHandle<void>> clients;
     clients.reserve(count);
     for (unsigned i = 0; i < count; ++i) {
       auto client = children.spawn(
         burst_client(listener.local_port(), i, warmed, release, state).on_error(observe_failure));
-      if (!client)
+      if (!client) {
         co_await weave::fail(client.error());
+      }
       clients.push_back(std::move(*client));
     }
     while (warmed != count) {
-      if (auto status = client_status(); !status)
+      if (auto status = client_status(); !status) {
         co_await weave::fail(status.error());
-      if (server->ready())
+      }
+      if (server->ready()) {
         co_await weave::fail(std::errc::io_error);
+      }
       co_await weave::sleep_for(1ms);
     }
     CHECK(state.entered == count);
     CHECK(state.active == count);
     release = true;
-    for (auto &client : clients)
+    for (auto &client : clients) {
       co_await std::move(client);
+    }
 
     server->cancel();
     co_await std::move(*server);
@@ -291,8 +314,9 @@ struct ServeDataEchoHandler {
       co_await weave::sleep_for(1h);
       FAIL("Cancelled multicore data callback resumed its body");
     }
-    if (data.front() == std::byte{255})
+    if (data.front() == std::byte{255}) {
       co_await weave::fail(std::errc::io_error);
+    }
     co_await weave::sleep_for(1ms);
     co_await client.write_all(data);
   }
@@ -306,9 +330,9 @@ static weave::Task<void> serve_data_until_cancelled(weave::TcpListener &listener
       {.no_delay = true},
       weave::tcp::on_data(ServeDataEchoHandler{state, std::make_unique<ServeHandlerLifetime>(state)}),
       [&](weave::Error error) noexcept {
-        if (error == std::errc::operation_canceled)
+        if (error == std::errc::operation_canceled) {
           ++state.cancelled;
-        else {
+        } else {
           CHECK(error == std::errc::io_error);
           ++state.failed;
         }
@@ -335,25 +359,30 @@ TEST_CASE_TEMPLATE(
       auto body = [&](weave::TaskScope &children) -> weave::Task<void> {
         auto listener = co_await weave::tcp::listen("127.0.0.1", 0, 512);
         auto server = children.spawn(serve_data_until_cancelled(listener, state));
-        if (!server)
+        if (!server) {
           co_await weave::fail(server.error());
+        }
         auto held = co_await weave::tcp::connect("127.0.0.1", listener.local_port());
         std::array marker{std::byte{254}};
         co_await held.write_all(marker);
-        while (state.active == 0)
+        while (state.active == 0) {
           co_await weave::sleep_for(1ms);
+        }
 
         std::vector<weave::JoinHandle<void>> clients;
         for (int i = 0; i < 64; ++i) {
           auto client = children.spawn(serve_roundtrip(listener.local_port(), i, state));
-          if (!client)
+          if (!client) {
             co_await weave::fail(client.error());
+          }
           clients.push_back(std::move(*client));
         }
-        for (auto &client : clients)
+        for (auto &client : clients) {
           co_await std::move(client);
-        while (state.failed != 4)
+        }
+        while (state.failed != 4) {
           co_await weave::sleep_for(1ms);
+        }
         CHECK(state.completed == 64);
         CHECK(state.active == 1);
         server->cancel();

@@ -66,15 +66,19 @@ Task<T> timeout_at(std::chrono::steady_clock::time_point deadline, Task<T> opera
   co_await std::move(cleanup);
 
   // Never return while a native operation can still access its frame or borrowed buffers.
-  if (state.winner == detail::TimeoutWinner::deadline)
+  if (state.winner == detail::TimeoutWinner::deadline) {
     co_await fail(std::errc::timed_out);
-  if (state.winner == detail::TimeoutWinner::cancelled)
+  }
+  if (state.winner == detail::TimeoutWinner::cancelled) {
     co_await fail(std::errc::operation_canceled);
+  }
   detail::require(state.result.has_value());
-  if (!*state.result)
+  if (!*state.result) {
     co_await fail(state.result->error());
-  if constexpr (!std::is_void_v<T>)
+  }
+  if constexpr (!std::is_void_v<T>) {
     co_return std::move(**state.result);
+  }
 }
 
 /// Relative timeout starting when this lazy Task executes; owns the operation and drains it on timeout/cancellation.
@@ -83,12 +87,14 @@ template <class Rep, class Period, class T>
 Task<T> timeout(std::chrono::duration<Rep, Period> duration, Task<T> operation)
 {
   auto deadline = detail::deadline_after(duration);
-  if (!deadline)
+  if (!deadline) {
     co_await fail(deadline.error());
-  if constexpr (std::is_void_v<T>)
+  }
+  if constexpr (std::is_void_v<T>) {
     co_await timeout_at(*deadline, std::move(operation));
-  else
+  } else {
     co_return co_await timeout_at(*deadline, std::move(operation));
+  }
 }
 
 } // namespace weave

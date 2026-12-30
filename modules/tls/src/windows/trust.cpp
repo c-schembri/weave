@@ -9,8 +9,9 @@ namespace weave {
 bool detail::system_roots(X509_STORE *store) noexcept
 {
   auto roots = CertOpenSystemStoreW(0, L"ROOT");
-  if (!roots)
+  if (!roots) {
     return false;
+  }
 
   PCCERT_CONTEXT certificate = nullptr;
   bool added = false;

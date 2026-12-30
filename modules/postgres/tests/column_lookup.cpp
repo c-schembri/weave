@@ -10,8 +10,9 @@ TEST_CASE("PostgreSQL column lookup folds identifiers and preserves quoted names
 {
   pg::ResultSet result;
   const std::array names{"name", "Mixed", "a\"b", "with space", "", "name", "_x1$", "dot.name"};
-  for (auto name : names)
+  for (auto name : names) {
     result.columns.push_back({.name = name});
+  }
 
   struct Lookup {
     std::string_view identifier;
@@ -136,8 +137,9 @@ TEST_CASE("PostgreSQL column lookup preserves complete characters in all client 
     auto encoding = static_cast<pg::Encoding>(value);
     std::string character{"\xc0"};
     for (const auto &[candidate, text] : samples) {
-      if (candidate == encoding)
+      if (candidate == encoding) {
         character = text;
+      }
     }
     CAPTURE(value);
     REQUIRE(pg::validate_text(character, encoding));

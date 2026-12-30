@@ -26,8 +26,9 @@ TEST_CASE("Borrowed PostgreSQL parameters preserve owning Bind encoding and vali
     wire::Writer request;
     auto result = wire::bind(request, "", parameters, pg::Format::text, limit);
     CHECK_FALSE(result);
-    if (!result)
+    if (!result) {
       CHECK(result.error() == expected);
+    }
   };
   auto invalid = borrowed;
   invalid.back().format = pg::Format::text;
@@ -54,8 +55,9 @@ static weave::Task<char> consume_frame(weave::TcpStream &stream, bool startup = 
   wire::Reader reader{header};
   char kind = startup ? char{} : static_cast<char>(reader.integer(1));
   auto size = reader.integer();
-  if (size < 4 || size > 4096)
+  if (size < 4 || size > 4096) {
     co_await weave::fail(std::errc::bad_message);
+  }
   wire::Bytes body(size - 4);
   co_await stream.read_exactly(body);
   co_return kind;
@@ -78,8 +80,9 @@ static weave::Task<void> buffer_backend(weave::TcpListener &listener, BufferBack
   startup.message('R', authenticated);
   startup.raw(ready_message().bytes);
   co_await stream.write_all(startup.bytes);
-  if (co_await consume_frame(stream) != 'Q')
+  if (co_await consume_frame(stream) != 'Q') {
     co_await weave::fail(std::errc::bad_message);
+  }
 
   wire::Writer copying, format;
   format.integer(0, 1);
@@ -98,8 +101,9 @@ static weave::Task<void> buffer_backend(weave::TcpListener &listener, BufferBack
     wire::Writer body;
     body.raw("abcdefgh");
     response.message('d', body);
-    if (mode == BufferBackend::normal)
+    if (mode == BufferBackend::normal) {
       response.message('d');
+    }
   }
   co_await stream.write_all(response.bytes);
 
@@ -108,10 +112,12 @@ static weave::Task<void> buffer_backend(weave::TcpListener &listener, BufferBack
     static_cast<void>(co_await stream.read(byte));
     co_return;
   }
-  if (mode == BufferBackend::truncated)
+  if (mode == BufferBackend::truncated) {
     co_return;
-  if (mode == BufferBackend::duplex && co_await consume_frame(stream) != 'c')
+  }
+  if (mode == BufferBackend::duplex && co_await consume_frame(stream) != 'c') {
     co_await weave::fail(std::errc::bad_message);
+  }
 
   wire::Writer terminal;
   if (mode == BufferBackend::sql_failure) {
@@ -132,10 +138,12 @@ static weave::Task<void> buffer_backend(weave::TcpListener &listener, BufferBack
   }
   terminal.raw(ready_message().bytes);
   co_await stream.write_all(terminal.bytes);
-  if (mode == BufferBackend::duplex)
+  if (mode == BufferBackend::duplex) {
     co_return;
-  if (co_await consume_frame(stream) != 'X')
+  }
+  if (co_await consume_frame(stream) != 'X') {
     co_await weave::fail(std::errc::bad_message);
+  }
 }
 
 static weave::Task<void> buffer_client(weave::u16 port, BufferBackend mode)
@@ -157,8 +165,9 @@ static weave::Task<void> buffer_client(weave::u16 port, BufferBackend mode)
       result = co_await weave::as_result(database.read_copy(buffer));
     }
     CHECK_FALSE(result);
-    if (result)
+    if (result) {
       co_return;
+    }
     auto expected = mode == BufferBackend::malformed ? pg::make_error_code(pg::Error::protocol)
       : mode == BufferBackend::excessive             ? pg::make_error_code(pg::Error::resource_limit)
                                                      : std::make_error_code(std::errc::connection_reset);
@@ -171,8 +180,9 @@ static weave::Task<void> buffer_client(weave::u16 port, BufferBackend mode)
     CHECK((first && first->size == 3 && !first->end_of_message));
     auto result = co_await weave::as_result(weave::timeout(std::chrono::milliseconds{20}, database.read_copy(buffer)));
     CHECK_FALSE(result);
-    if (result)
+    if (result) {
       co_return;
+    }
     CHECK(result.error() == std::errc::timed_out);
     CHECK_FALSE(database.open());
     co_return;
@@ -196,8 +206,9 @@ static weave::Task<void> buffer_client(weave::u16 port, BufferBackend mode)
       CHECK(database.open());
       break;
     }
-    if (!*result)
+    if (!*result) {
       break;
+    }
     auto read = **result;
     message.append(reinterpret_cast<const char *>(buffer.data()), read.size);
     if (read.end_of_message) {
@@ -213,11 +224,13 @@ static weave::Task<void> buffer_client(weave::u16 port, BufferBackend mode)
 static weave::Task<void> exercise_buffers(weave::Context &ctx, BufferBackend mode)
 {
   auto listener = weave::tcp::listen(ctx, "127.0.0.1", 0);
-  if (!listener)
+  if (!listener) {
     co_await weave::fail(listener.error());
+  }
   auto server = ctx.spawn(buffer_backend(*listener, mode));
-  if (!server)
+  if (!server) {
     co_await weave::fail(server.error());
+  }
   co_await buffer_client(listener->local_port(), mode);
   co_await std::move(*server);
 }
@@ -235,8 +248,9 @@ TEST_CASE("PostgreSQL caller COPY buffers retain framing, recovery and cancellat
   for (auto mode : modes) {
     auto ctx = weave::Context::create();
     REQUIRE(ctx);
-    if (!ctx)
+    if (!ctx) {
       continue;
+    }
     CHECK(ctx->run(weave::timeout(std::chrono::seconds{5}, exercise_buffers(*ctx, mode))));
   }
 }

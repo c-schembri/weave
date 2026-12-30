@@ -19,16 +19,18 @@ static bool current_user_owns_file(const std::filesystem::path &path)
 {
   HANDLE token = nullptr;
   if (!OpenThreadToken(GetCurrentThread(), TOKEN_QUERY, TRUE, &token)) {
-    if (GetLastError() != ERROR_NO_TOKEN || !OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token))
+    if (GetLastError() != ERROR_NO_TOKEN || !OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token)) {
       return false;
+    }
   }
   DWORD size = 0;
   GetTokenInformation(token, TokenUser, nullptr, 0, &size);
   std::vector<std::byte> data(size);
   const bool read = size && GetTokenInformation(token, TokenUser, data.data(), size, &size);
   CloseHandle(token);
-  if (!read)
+  if (!read) {
     return false;
+  }
 
   auto wide = path.wstring();
   PSID owner = nullptr;
@@ -55,12 +57,15 @@ static bool transfer(weave::detail::TlsEngine &from, weave::detail::TlsEngine &t
   std::array<std::byte, 32768> buffer;
   for (;;) {
     auto count = from.output(buffer);
-    if (!count)
+    if (!count) {
       return false;
-    if (!*count)
+    }
+    if (!*count) {
       return true;
-    if (!to.input(std::span{buffer}.first(*count)))
+    }
+    if (!to.input(std::span{buffer}.first(*count))) {
       return false;
+    }
   }
 }
 
@@ -71,22 +76,27 @@ static bool handshake(weave::detail::TlsEngine &client, weave::detail::TlsEngine
   for (int index = 0; index < 100; ++index) {
     if (!connected) {
       auto step = client.handshake();
-      if (step.action == weave::detail::TlsAction::failed)
+      if (step.action == weave::detail::TlsAction::failed) {
         return false;
+      }
       connected = step.action == weave::detail::TlsAction::ready;
     }
-    if (!transfer(client, server))
+    if (!transfer(client, server)) {
       return false;
+    }
     if (!accepted) {
       auto step = server.handshake();
-      if (step.action == weave::detail::TlsAction::failed)
+      if (step.action == weave::detail::TlsAction::failed) {
         return false;
+      }
       accepted = step.action == weave::detail::TlsAction::ready;
     }
-    if (!transfer(server, client))
+    if (!transfer(server, client)) {
       return false;
-    if (connected && accepted)
+    }
+    if (connected && accepted) {
       return true;
+    }
   }
   return false;
 }
@@ -114,8 +124,9 @@ TEST_CASE("TLS verification is explicit and unverified certificates are not auth
       options.verification = policy;
       auto context = weave::TlsContext::client(options);
       REQUIRE(context);
-      if (!context)
+      if (!context) {
         continue;
+      }
       CHECK(context->verification() == policy);
       auto server = weave::TlsContext::server(
         {.certificate_file = files.leaf,
@@ -123,21 +134,24 @@ TEST_CASE("TLS verification is explicit and unverified certificates are not auth
           .min_version = version,
           .max_version = version});
       REQUIRE(server);
-      if (!server)
+      if (!server) {
         continue;
+      }
       auto client = weave::detail::TlsEngine::create(*context, false, "wrong.invalid");
       auto peer = weave::detail::TlsEngine::create(*server, true, "");
       REQUIRE(client);
       REQUIRE(peer);
-      if (!client || !peer)
+      if (!client || !peer) {
         continue;
+      }
       const bool ready = handshake(*client, *peer);
       CHECK(ready == (policy != weave::TlsVerification::hostname));
       if (ready) {
         auto info = client->info();
         REQUIRE(info);
-        if (!info)
+        if (!info) {
           continue;
+        }
         CHECK_FALSE(info->hostname_verified);
         CHECK(info->certificate_verified == (policy != weave::TlsVerification::none));
         CHECK(info->peer.has_value() == (policy != weave::TlsVerification::none));
@@ -153,8 +167,9 @@ TEST_CASE("TLS trust failures remain errors in certificate-only and hostname mod
   fixture::Certificates files;
   auto server = weave::TlsContext::server({.certificate_file = files.leaf, .private_key_file = files.private_key});
   REQUIRE(server);
-  if (!server)
+  if (!server) {
     return;
+  }
   CHECK(server->verification() == weave::TlsVerification::none);
   auto authenticated = weave::TlsContext::server(
     {.certificate_file = files.leaf,
@@ -162,21 +177,24 @@ TEST_CASE("TLS trust failures remain errors in certificate-only and hostname mod
       .client_auth = weave::TlsClientAuth::required,
       .ca_file = files.ca});
   REQUIRE(authenticated);
-  if (!authenticated)
+  if (!authenticated) {
     return;
+  }
   CHECK(authenticated->verification() == weave::TlsVerification::certificate);
   const std::array policies{weave::TlsVerification::certificate, weave::TlsVerification::hostname};
   for (auto policy : policies) {
     auto context = weave::TlsContext::client({.ca_file = files.untrusted, .verification = policy});
     REQUIRE(context);
-    if (!context)
+    if (!context) {
       continue;
+    }
     auto client = weave::detail::TlsEngine::create(*context, false, "localhost");
     auto peer = weave::detail::TlsEngine::create(*server, true, "");
     REQUIRE(client);
     REQUIRE(peer);
-    if (!client || !peer)
+    if (!client || !peer) {
       continue;
+    }
     CHECK_FALSE(handshake(*client, *peer));
     CHECK(client->handshake().error == weave::TlsError::certificate_verification);
   }
@@ -207,25 +225,29 @@ TEST_CASE("TLS traffic keys are opt-in private append-only NSS records across co
       INFO("Server key-log setup: " << (server ? "OK" : server.error().message()));
       REQUIRE(client);
       REQUIRE(server);
-      if (!client || !server)
+      if (!client || !server) {
         return;
+      }
       auto second = weave::TlsContext::client(
         {.ca_file = files.ca, .min_version = version, .max_version = version, .key_log_file = path});
       REQUIRE(second);
-      if (!second)
+      if (!second) {
         return;
+      }
       std::atomic<unsigned> completed{0};
       std::vector<std::thread> threads;
       for (int index = 0; index < 8; ++index) {
         threads.emplace_back([&, index] {
           auto connection = weave::detail::TlsEngine::create(index % 2 ? *client : *second, false, "localhost");
           auto peer = weave::detail::TlsEngine::create(*server, true, "");
-          if (connection && peer && handshake(*connection, *peer))
+          if (connection && peer && handshake(*connection, *peer)) {
             ++completed;
+          }
         });
       }
-      for (auto &thread : threads)
+      for (auto &thread : threads) {
         thread.join();
+      }
       CHECK(completed == 8);
     }
     const std::array paths{path, server_path};
@@ -235,8 +257,9 @@ TEST_CASE("TLS traffic keys are opt-in private append-only NSS records across co
 #endif
       std::ifstream input(file);
       REQUIRE(input);
-      if (!input)
+      if (!input) {
         continue;
+      }
       unsigned records = 0;
       std::string line;
       while (std::getline(input, line)) {
@@ -244,8 +267,9 @@ TEST_CASE("TLS traffic keys are opt-in private append-only NSS records across co
         std::string label, random, secret, extra;
         const bool parsed = static_cast<bool>(record >> label >> random >> secret);
         REQUIRE(parsed);
-        if (!parsed)
+        if (!parsed) {
           break;
+        }
         CHECK_FALSE(static_cast<bool>(record >> extra));
         CHECK(
           (version == weave::TlsVersion::tls12 ? label == "CLIENT_RANDOM" : label.find("SECRET") != std::string::npos));
@@ -274,8 +298,9 @@ TEST_CASE("TLS traffic keys are opt-in private append-only NSS records across co
       std::filesystem::perm_options::replace,
       error);
     REQUIRE_FALSE(error);
-    if (error)
+    if (error) {
       return;
+    }
     CHECK_FALSE(weave::TlsContext::client({.key_log_file = unsafe.string()}));
     CHECK(std::filesystem::remove(unsafe, error));
     CHECK_FALSE(error);

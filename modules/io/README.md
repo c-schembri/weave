@@ -19,8 +19,9 @@ weave::Task<void> echo(weave::TcpStream client)
 {
   std::array<std::byte, 4096> buffer;
 
-  while (auto received = co_await client.read(buffer))
+  while (auto received = co_await client.read(buffer)) {
     co_await client.write_all(std::span{buffer}.first(received));
+  }
 }
 ```
 
@@ -29,8 +30,9 @@ handle an error yourself, use `as_result`:
 
 ```cpp
 auto result = co_await weave::as_result(operation());
-if (!result)
+if (!result) {
   WEAVE_LOG_ERROR("Operation: %s", result.error().message().c_str());
+}
 ```
 
 Synchronous functions return `Result<T>`, which is `std::expected<T, std::error_code>`. **You can't await
@@ -44,12 +46,14 @@ A Context runs tasks on the thread that created it. Include `<weave/io.hpp>` and
 
 ```cpp
 auto ctx = weave::Context::create();
-if (!ctx)
+if (!ctx) {
   return weave::report_error(ctx.error());
+}
 
 auto result = ctx->run(operation());
-if (!result)
+if (!result) {
   return weave::report_error(result.error());
+}
 ```
 
 - `run(task)` returns when that task finishes. Other tasks you started may still be unfinished.
@@ -66,8 +70,9 @@ auto runtime = weave::Runtime::create({
   .workers = 4,
   .scheduler = weave::Scheduler::work_stealing,
 });
-if (!runtime)
+if (!runtime) {
   return weave::report_error(runtime.error());
+}
 
 auto result = runtime->run(operation());
 ```
@@ -103,8 +108,9 @@ Linux doesn't support it.
 
 ```cpp
 auto job = ctx->spawn(operation());
-if (!job)
+if (!job) {
   co_await weave::fail(job.error());
+}
 auto value = co_await std::move(*job);
 ```
 
@@ -142,8 +148,9 @@ For a varying number of children, use a scope. It waits for all of them before r
 co_await weave::scope([&](weave::TaskScope &tasks) -> weave::Task<void> {
   for (auto &item : items) {
     auto job = tasks.spawn(process(item));
-    if (!job)
+    if (!job) {
       co_await weave::fail(job.error());
+    }
   }
 });
 ```
@@ -159,8 +166,9 @@ co_await weave::scope([&](weave::TaskScope &tasks) -> weave::Task<void> {
 ```cpp
 weave::CancelSource stop;
 auto job = runtime->spawn(operation(), {.cancel = stop.token()});
-if (!job)
+if (!job) {
   return weave::report_error(job.error());
+}
 
 stop.cancel();
 auto result = std::move(*job).get();

@@ -56,10 +56,11 @@ using ExchangeResults = std::conditional_t<RetainErrors, std::vector<Outcome>, R
 template <bool RetainErrors>
 void append_result(ExchangeResults<RetainErrors> &results, ResultSet &&result)
 {
-  if constexpr (RetainErrors)
+  if constexpr (RetainErrors) {
     results.push_back({.result = std::move(result)});
-  else
+  } else {
     results.push_back(std::move(result));
+  }
 }
 
 using PasswordCleanup = detail::OptionsCleanup;
@@ -70,36 +71,45 @@ u32 server_version_number(std::string_view text) noexcept
   std::size_t count = 0;
   for (auto &component : components) {
     auto start = text.find_first_not_of(" \t\n\r\f\v");
-    if (start == std::string_view::npos)
+    if (start == std::string_view::npos) {
       break;
+    }
     text.remove_prefix(start);
-    if (text.front() == '-')
+    if (text.front() == '-') {
       return 0;
-    if (text.front() == '+')
+    }
+    if (text.front() == '+') {
       text.remove_prefix(1);
+    }
 
     auto parsed = std::from_chars(text.data(), text.data() + text.size(), component);
-    if (parsed.ec == std::errc::result_out_of_range)
+    if (parsed.ec == std::errc::result_out_of_range) {
       return 0;
-    if (parsed.ec != std::errc{})
+    }
+    if (parsed.ec != std::errc{}) {
       break;
+    }
 
     ++count;
     text.remove_prefix(static_cast<std::size_t>(parsed.ptr - text.data()));
-    if (text.empty() || text.front() != '.')
+    if (text.empty() || text.front() != '.') {
       break;
+    }
     text.remove_prefix(1);
   }
-  if (!count)
+  if (!count) {
     return 0;
+  }
 
   u64 number = static_cast<u64>(components[0]) * 10000;
-  if (count == 3)
+  if (count == 3) {
     number += static_cast<u64>(components[1]) * 100 + components[2];
-  else if (count == 2)
+  } else if (count == 2) {
     number += static_cast<u64>(components[1]) * (components[0] >= 10 ? 1 : 100);
-  if (number > static_cast<u64>(std::numeric_limits<i32>::max()))
+  }
+  if (number > static_cast<u64>(std::numeric_limits<i32>::max())) {
     return 0;
+  }
   return static_cast<u32>(number);
 }
 
@@ -141,8 +151,9 @@ public:
     current_.port = port;
     current_.endpoint = endpoint;
     oversized_ = host.size() > ConnectionReport::max_bytes;
-    if (!oversized_)
+    if (!oversized_) {
       current_.host = host;
+    }
     recorded_.reset();
     finished_ = false;
     report_.current = current_;
@@ -180,8 +191,9 @@ public:
     // Keep one entry for that attempt, using the owner's final error rather than a duplicate.
     if (finished_) {
       if (current_.error == std::errc::operation_canceled && error == std::errc::timed_out) {
-        if (recorded_)
+        if (recorded_) {
           report_.attempts[*recorded_].error = error;
+        }
         report_.current.error = error;
       }
       return;
@@ -269,29 +281,35 @@ bool valid_protocol(ProtocolVersion version)
 
 bool allows_authentication(const AuthenticationPolicy &policy, Authentication method)
 {
-  if (policy.methods.empty())
+  if (policy.methods.empty()) {
     return true;
+  }
   bool listed = std::ranges::find(policy.methods, method) != policy.methods.end();
   return listed != policy.exclude;
 }
 
 bool password_requested(Authentication method, std::span<const std::byte> payload) noexcept
 {
-  if (method == Authentication::password)
+  if (method == Authentication::password) {
     return payload.empty();
-  if (method == Authentication::md5)
+  }
+  if (method == Authentication::md5) {
     return payload.size() == 4;
-  if (method != Authentication::scram_sha256)
+  }
+  if (method != Authentication::scram_sha256) {
     return false;
+  }
 
   bool offered = false;
   while (!payload.empty()) {
     auto terminator = std::ranges::find(payload, std::byte{});
-    if (terminator == payload.end())
+    if (terminator == payload.end()) {
       return false;
+    }
     auto size = static_cast<std::size_t>(terminator - payload.begin());
-    if (!size)
+    if (!size) {
       return payload.size() == 1 && offered;
+    }
 
     std::string_view name{reinterpret_cast<const char *>(payload.data()), size};
     offered |= name == "SCRAM-SHA-256" || name == "SCRAM-SHA-256-PLUS";
@@ -303,27 +321,32 @@ bool password_requested(Authentication method, std::span<const std::byte> payloa
 Result<void> probe_authentication(u32 method, detail::Reader &reader)
 {
   if (method == 0 || method == 3 || method == 7 || method == 9) {
-    if (reader.empty())
+    if (reader.empty()) {
       return {};
+    }
   } else if (method == 5) {
-    if (reader.rest().size() == 4)
+    if (reader.rest().size() == 4) {
       return {};
+    }
   } else if (method == 10) {
     bool advertised = false;
     for (;;) {
       auto mechanism = reader.string();
-      if (!reader.valid())
+      if (!reader.valid()) {
         break;
+      }
       if (mechanism.empty()) {
-        if (advertised && reader.empty())
+        if (advertised && reader.empty()) {
           return {};
+        }
         break;
       }
       const auto valid_character = [](unsigned char value) {
         return (value >= 'A' && value <= 'Z') || (value >= '0' && value <= '9') || value == '-' || value == '_';
       };
-      if (mechanism.size() > 20 || !std::ranges::all_of(mechanism, valid_character))
+      if (mechanism.size() > 20 || !std::ranges::all_of(mechanism, valid_character)) {
         break;
+      }
       advertised = true;
     }
   } else if (method != 8 && method != 11 && method != 12) {
@@ -336,25 +359,32 @@ Result<void> probe_authentication(u32 method, detail::Reader &reader)
 Result<void> valid_transport(const Options &options, std::string_view host, u16 port, bool numeric_address)
 {
   if (!detail::local_host(host)) {
-    if (options.required_peer_user)
+    if (options.required_peer_user) {
       return std::unexpected(std::make_error_code(std::errc::invalid_argument));
+    }
     return {};
   }
-  if (numeric_address)
+  if (numeric_address) {
     return std::unexpected(std::make_error_code(std::errc::invalid_argument));
-  if (auto path = detail::local_socket_path(host, port); !path)
+  }
+  if (auto path = detail::local_socket_path(host, port); !path) {
     return std::unexpected(path.error());
-  if (!options.plaintext && options.tls_mode != TlsMode::disable)
+  }
+  if (!options.plaintext && options.tls_mode != TlsMode::disable) {
     return std::unexpected(std::make_error_code(std::errc::operation_not_supported));
-  if (options.gss_encryption != GssEncryption::disable)
+  }
+  if (options.gss_encryption != GssEncryption::disable) {
     return std::unexpected(std::make_error_code(std::errc::operation_not_supported));
-  if (options.oauth)
+  }
+  if (options.oauth) {
     return std::unexpected(std::make_error_code(std::errc::operation_not_supported));
+  }
 
   bool tcp_controls = options.keep_alive.idle.count() != 0 || options.keep_alive.interval.count() != 0 ||
     options.keep_alive.probes != 0 || options.tcp_user_timeout.count() != 0;
-  if (tcp_controls)
+  if (tcp_controls) {
     return std::unexpected(std::make_error_code(std::errc::operation_not_supported));
+  }
   return {};
 }
 
@@ -401,64 +431,80 @@ Result<void> valid_options(const Options &options)
   if (invalid_host || invalid_identity || oversized_identity || invalid_limits || invalid_policy ||
     invalid_socket_options || options.hosts.size() > 64 || options.password.size() > 65536 ||
     options.settings.size() > 64 || options.connect_timeout <= std::chrono::milliseconds{0} ||
-    options.connect_timeout > std::chrono::hours{24})
+    options.connect_timeout > std::chrono::hours{24}) {
     return std::unexpected(std::make_error_code(std::errc::invalid_argument));
+  }
 
-  if (auto policy = detail::valid_authentication_policy(options.authentication); !policy)
+  if (auto policy = detail::valid_authentication_policy(options.authentication); !policy) {
     return policy;
+  }
   if (options.oauth) {
-    if (auto valid = detail::valid_oauth_options(*options.oauth); !valid)
+    if (auto valid = detail::valid_oauth_options(*options.oauth); !valid) {
       return valid;
-    if (!options.oauth->provider)
+    }
+    if (!options.oauth->provider) {
       return std::unexpected(std::make_error_code(std::errc::operation_not_supported));
-    if (options.plaintext && options.gss_encryption == GssEncryption::disable)
+    }
+    if (options.plaintext && options.gss_encryption == GssEncryption::disable) {
       return std::unexpected(std::make_error_code(std::errc::invalid_argument));
+    }
   }
   if (!options.authentication.exclude && !options.oauth &&
-    std::ranges::find(options.authentication.methods, Authentication::oauth) != options.authentication.methods.end())
+    std::ranges::find(options.authentication.methods, Authentication::oauth) != options.authentication.methods.end()) {
     return std::unexpected(std::make_error_code(std::errc::operation_not_supported));
-  if (!detail::valid_gss_target("localhost", options.gss_service) || (options.plaintext && !options.gss_mutual))
+  }
+  if (!detail::valid_gss_target("localhost", options.gss_service) || (options.plaintext && !options.gss_mutual)) {
     return std::unexpected(std::make_error_code(std::errc::invalid_argument));
-  if (!options.gss && (options.gss_delegation || !options.gss_mutual || options.gss_service != "postgres"))
+  }
+  if (!options.gss && (options.gss_delegation || !options.gss_mutual || options.gss_service != "postgres")) {
     return std::unexpected(std::make_error_code(std::errc::invalid_argument));
-  if (options.gss_encryption != GssEncryption::disable && !options.gss)
+  }
+  if (options.gss_encryption != GssEncryption::disable && !options.gss) {
     return std::unexpected(std::make_error_code(std::errc::operation_not_supported));
+  }
   if (!options.authentication.exclude && !options.gss) {
     const auto native = [](Authentication method) {
       return method == Authentication::gss || method == Authentication::sspi;
     };
-    if (std::ranges::any_of(options.authentication.methods, native))
+    if (std::ranges::any_of(options.authentication.methods, native)) {
       return std::unexpected(std::make_error_code(std::errc::operation_not_supported));
+    }
   }
 
 #if defined(_WIN32)
-  if (options.tcp_user_timeout.count() != 0 || options.required_peer_user)
+  if (options.tcp_user_timeout.count() != 0 || options.required_peer_user) {
     return std::unexpected(std::make_error_code(std::errc::operation_not_supported));
+  }
 #else
-  if (options.required_peer_user && *options.required_peer_user > std::numeric_limits<u32>::max())
+  if (options.required_peer_user && *options.required_peer_user > std::numeric_limits<u32>::max()) {
     return std::unexpected(std::make_error_code(std::errc::invalid_argument));
+  }
 #endif
 
   if (options.hosts.empty()) {
-    if (auto valid = valid_transport(options, options.host, options.port, false); !valid)
+    if (auto valid = valid_transport(options, options.host, options.port, false); !valid) {
       return valid;
+    }
   }
 
   for (const auto &host : options.hosts) {
     bool invalid_password = host.password && (host.password->size() > 65536 || !detail::cstring_valid(*host.password));
     if (host.name.empty() || host.name.size() > 65536 || !detail::cstring_valid(host.name) || !host.port ||
-      invalid_password)
+      invalid_password) {
       return std::unexpected(std::make_error_code(std::errc::invalid_argument));
-    if (auto valid = valid_transport(options, host.name, host.port, host.address.has_value()); !valid)
+    }
+    if (auto valid = valid_transport(options, host.name, host.port, host.address.has_value()); !valid) {
       return valid;
+    }
   }
 
   const std::array reserved{"user", "database", "application_name", "client_encoding", "options", "replication"};
   for (const auto &[name, value] : options.settings) {
     bool reserved_name = std::ranges::find(reserved, name) != reserved.end() || name.starts_with("_pq_.");
     if (name.empty() || name.size() > 65536 || value.size() > 65536 || !detail::cstring_valid(name) ||
-      !detail::cstring_valid(value) || reserved_name)
+      !detail::cstring_valid(value) || reserved_name) {
       return std::unexpected(std::make_error_code(std::errc::invalid_argument));
+    }
   }
 
   return {};
@@ -466,12 +512,14 @@ Result<void> valid_options(const Options &options)
 
 Result<std::unique_ptr<std::mt19937>> host_randomizer(HostBalance policy)
 {
-  if (policy == HostBalance::ordered)
+  if (policy == HostBalance::ordered) {
     return std::unique_ptr<std::mt19937>{};
+  }
 
   std::array<u32, 8> entropy;
-  if (RAND_bytes(reinterpret_cast<unsigned char *>(entropy.data()), static_cast<int>(sizeof(entropy))) != 1)
+  if (RAND_bytes(reinterpret_cast<unsigned char *>(entropy.data()), static_cast<int>(sizeof(entropy))) != 1) {
     return std::unexpected(std::make_error_code(std::errc::io_error));
+  }
 
   std::seed_seq seed(entropy.begin(), entropy.end());
   return std::make_unique<std::mt19937>(seed);
@@ -479,12 +527,15 @@ Result<std::unique_ptr<std::mt19937>> host_randomizer(HostBalance policy)
 
 Result<void> configure_socket(TcpStream &socket, const Options &options)
 {
-  if (auto result = socket.no_delay(); !result)
+  if (auto result = socket.no_delay(); !result) {
     return result;
-  if (auto result = socket.keep_alive(options.keep_alive); !result)
+  }
+  if (auto result = socket.keep_alive(options.keep_alive); !result) {
     return result;
-  if (options.tcp_user_timeout.count() != 0)
+  }
+  if (options.tcp_user_timeout.count() != 0) {
     return socket.user_timeout(options.tcp_user_timeout);
+  }
 
   return {};
 }
@@ -498,10 +549,12 @@ Task<TcpStream> connect_balanced(std::string host, u16 port, std::mt19937 &rando
 
 Task<TcpStream> connect_tcp(const Options &options, std::optional<IpAddress> address, std::mt19937 *random)
 {
-  if (address)
+  if (address) {
     return tcp::connect(Endpoint{*address, options.port});
-  if (random)
+  }
+  if (random) {
     return connect_balanced(options.host, options.port, *random);
+  }
   return tcp::connect(options.host, options.port);
 }
 
@@ -514,16 +567,19 @@ Task<TcpStream> connect_tcp_reported(
   history.stage(ConnectionStage::resolution);
   std::vector<Endpoint> endpoints;
   auto numeric = Endpoint::parse(options.host, options.port);
-  if (address)
+  if (address) {
     endpoints.push_back({*address, options.port});
-  else if (numeric && !random)
+  } else if (numeric && !random) {
     endpoints.push_back(*numeric);
-  else
+  } else {
     endpoints = co_await resolve(options.host, options.port);
-  if (random)
+  }
+  if (random) {
     std::shuffle(endpoints.begin(), endpoints.end(), *random);
-  if (endpoints.empty())
+  }
+  if (endpoints.empty()) {
     co_await fail(std::errc::invalid_argument);
+  }
 
   std::error_code failure;
   for (auto endpoint : endpoints) {
@@ -531,13 +587,15 @@ Task<TcpStream> connect_tcp_reported(
     history.stage(ConnectionStage::transport);
     co_await cancellation_point();
     auto stream = co_await as_result(tcp::connect(endpoint));
-    if (stream)
+    if (stream) {
       co_return std::move(*stream);
+    }
 
     failure = stream.error();
     history.fail(failure);
-    if (failure == std::errc::operation_canceled)
+    if (failure == std::errc::operation_canceled) {
       co_await fail(failure);
+    }
   }
   co_await fail(failure);
 }
@@ -549,11 +607,13 @@ Task<Transport> connect_transport(
   ConnectionHistory *history = nullptr)
 {
   if (detail::local_host(options.host)) {
-    if (history)
+    if (history) {
       history->stage(ConnectionStage::transport);
+    }
     auto path = detail::local_socket_path(options.host, options.port);
-    if (!path)
+    if (!path) {
       co_await fail(path.error());
+    }
     auto stream = co_await local::connect(std::move(*path));
     co_return Transport{std::move(stream)};
   }
@@ -566,15 +626,17 @@ Task<Transport> connect_transport(
 template <class Types>
 Result<detail::Writer> parse(std::string_view name, std::string_view sql, const Types &types)
 {
-  if (!detail::cstring_valid(name) || !detail::cstring_valid(sql) || types.size() > 65535)
+  if (!detail::cstring_valid(name) || !detail::cstring_valid(sql) || types.size() > 65535) {
     return std::unexpected(std::make_error_code(std::errc::invalid_argument));
+  }
 
   detail::Writer body;
   body.string(name);
   body.string(sql);
   body.integer(static_cast<u32>(types.size()), 2);
-  for (auto type : types)
+  for (auto type : types) {
     body.integer(type);
+  }
 
   detail::Writer request;
   request.message('P', body);
@@ -661,8 +723,9 @@ struct PipelineState {
     results.close();
     for (;;) {
       auto delivery = results.try_receive();
-      if (!delivery || !*delivery)
+      if (!delivery || !*delivery) {
         break;
+      }
     }
     weave::detail::require(retained == 0);
   }
@@ -670,8 +733,9 @@ struct PipelineState {
   void stop(std::error_code error) noexcept
   {
     std::lock_guard lock(mutex);
-    if (!failure && !detached)
+    if (!failure && !detached) {
       failure = error;
+    }
 
     terminal = true;
     results.close();
@@ -681,11 +745,14 @@ struct PipelineState {
   Result<u64> enqueue(detail::Writer message, PipelineKind kind, PipelineStep step, RowOptions rows = {})
   {
     std::lock_guard lock(mutex);
-    if (terminal)
+    if (terminal) {
       return std::unexpected(failure ? failure : make_error_code(Error::closed));
+    }
     if (outstanding >= limits.pipeline_commands || sequence == UINT64_MAX ||
-      message.bytes.size() > limits.message_bytes || message.bytes.size() > limits.result_bytes - request.bytes.size())
+      message.bytes.size() > limits.message_bytes ||
+      message.bytes.size() > limits.result_bytes - request.bytes.size()) {
       return std::unexpected(make_error_code(Error::resource_limit));
+    }
 
     const auto id = ++sequence;
     request.raw(message.bytes);
@@ -697,13 +764,15 @@ struct PipelineState {
   Result<void> request_flush()
   {
     std::lock_guard lock(mutex);
-    if (terminal)
+    if (terminal) {
       return std::unexpected(failure ? failure : make_error_code(Error::closed));
+    }
 
     constexpr std::size_t message_size = 5;
     if (message_size > limits.message_bytes || request.bytes.size() > limits.result_bytes ||
-      message_size > limits.result_bytes - request.bytes.size())
+      message_size > limits.result_bytes - request.bytes.size()) {
       return std::unexpected(make_error_code(Error::resource_limit));
+    }
 
     request.message('H');
     return {};
@@ -712,32 +781,37 @@ struct PipelineState {
   Task<void> reserve(std::size_t bytes, std::size_t &entry_bytes, std::size_t staging, bool streaming)
   {
     // Waiting cannot reclaim the reader's own staging storage.
-    if (staging > limits.result_bytes || bytes > limits.result_bytes - staging)
+    if (staging > limits.result_bytes || bytes > limits.result_bytes - staging) {
       co_await fail(Error::resource_limit);
+    }
 
     for (;;) {
       std::error_code error;
       bool available = false;
       {
         std::lock_guard lock(mutex);
-        if (terminal)
+        if (terminal) {
           error = failure ? failure : make_error_code(Error::closed);
-        else if (bytes <= limits.result_bytes - retained) {
+        } else if (bytes <= limits.result_bytes - retained) {
           retained += bytes;
           entry_bytes += bytes;
           available = true;
         }
       }
-      if (error)
+      if (error) {
         co_await fail(error);
-      if (available)
+      }
+      if (available) {
         co_return;
-      if (!streaming)
+      }
+      if (!streaming) {
         co_await fail(Error::resource_limit);
+      }
 
       auto released = co_await space.receive();
-      if (!released)
+      if (!released) {
         co_await fail(Error::closed);
+      }
     }
   }
 
@@ -754,14 +828,17 @@ struct PipelineState {
 
   Task<void> publish(PipelineDelivery delivery, bool streaming)
   {
-    if (events && delivery.result.outcome.result)
+    if (events && delivery.result.outcome.result) {
       events->create(*delivery.result.outcome.result);
+    }
 
     auto sent = results.try_send(delivery);
-    if (sent)
+    if (sent) {
       co_return;
-    if (!streaming || sent.error() != std::errc::resource_unavailable_try_again)
+    }
+    if (!streaming || sent.error() != std::errc::resource_unavailable_try_again) {
       co_await fail(sent.error());
+    }
 
     co_await results.send(std::move(delivery));
   }
@@ -771,8 +848,9 @@ struct PipelineState {
     {
       std::lock_guard lock(mutex);
       weave::detail::require(outstanding != 0);
-      if (delivery.result.complete)
+      if (delivery.result.complete) {
         --outstanding;
+      }
     }
     return std::move(delivery.result);
   }
@@ -787,8 +865,9 @@ PipelineDelivery::PipelineDelivery(PipelineDelivery &&other) noexcept
 PipelineDelivery &PipelineDelivery::operator=(PipelineDelivery &&other) noexcept
 {
   if (this != &other) {
-    if (owner)
+    if (owner) {
       owner->release(retained);
+    }
     owner = std::exchange(other.owner, nullptr);
     result = std::move(other.result);
     retained = std::exchange(other.retained, 0);
@@ -798,8 +877,9 @@ PipelineDelivery &PipelineDelivery::operator=(PipelineDelivery &&other) noexcept
 
 PipelineDelivery::~PipelineDelivery()
 {
-  if (owner)
+  if (owner) {
     owner->release(retained);
+  }
 }
 
 struct PipelineBuffer {
@@ -829,8 +909,9 @@ struct PipelineBuffer {
       delivery.result.outcome.result->kind = ResultKind::acknowledgment;
       if (with_schema) {
         delivery.result.outcome.result->columns = schema;
-        if (!schema.empty())
+        if (!schema.empty()) {
           static_cast<void>(detail::ResultAccess::row_schema(*delivery.result.outcome.result));
+        }
       }
     }
   }
@@ -849,8 +930,9 @@ struct PipelineBuffer {
     auto staged = delivery.retained + schema_bytes;
     bool oversized = staged > state.limits.result_bytes || bytes > state.limits.result_bytes - staged;
     auto &result = delivery.result.outcome.result;
-    if (entry.chunk_rows && oversized && result && !result->rows.empty())
+    if (entry.chunk_rows && oversized && result && !result->rows.empty()) {
       co_await emit();
+    }
 
     co_await state.reserve(bytes, delivery.retained, delivery.retained + schema_bytes, streaming);
   }
@@ -866,8 +948,9 @@ struct PipelineBuffer {
 
 Task<void> cancel_request(Result<CancelHandle> cancellation)
 {
-  if (!cancellation)
+  if (!cancellation) {
     co_await fail(cancellation.error());
+  }
 
   co_await cancellation->request();
 }
@@ -880,21 +963,24 @@ Result<CopyFormat> copy_format(const detail::Message &message)
   auto count = reader.integer(2);
   for (u32 index = 0; index < count && reader.valid(); ++index) {
     auto column = static_cast<Format>(reader.integer(2));
-    if (column != Format::text && column != Format::binary)
+    if (column != Format::text && column != Format::binary) {
       return std::unexpected(make_error_code(Error::protocol));
+    }
     format.columns.push_back(column);
   }
-  if (!reader.empty() || (format.format != Format::text && format.format != Format::binary))
+  if (!reader.empty() || (format.format != Format::text && format.format != Format::binary)) {
     return std::unexpected(make_error_code(Error::protocol));
+  }
 
-  if (message.kind == 'G')
+  if (message.kind == 'G') {
     format.direction = CopyDirection::input;
-  else if (message.kind == 'H')
+  } else if (message.kind == 'H') {
     format.direction = CopyDirection::output;
-  else if (message.kind == 'W')
+  } else if (message.kind == 'W') {
     format.direction = CopyDirection::both;
-  else
+  } else {
     return std::unexpected(make_error_code(Error::protocol));
+  }
   return format;
 }
 
@@ -932,11 +1018,13 @@ struct CancelHandle::Impl {
   static Task<void> send_gss(detail::GssStream &socket, std::span<const std::byte> request)
   {
     co_await socket.write_all(request);
-    if (auto result = socket.shutdown_send(); !result)
+    if (auto result = socket.shutdown_send(); !result) {
       co_await fail(result.error());
+    }
     std::array<std::byte, 1> response;
-    if (co_await socket.read(response))
+    if (co_await socket.read(response)) {
       co_await fail(Error::protocol);
+    }
   }
 
   static Task<void> send(std::shared_ptr<const Impl> state)
@@ -960,17 +1048,21 @@ struct CancelHandle::Impl {
       auto socket = co_await local::connect(state->local_address);
       if (state->peer_user) {
         auto peer = socket.peer_credentials();
-        if (!peer)
+        if (!peer) {
           co_await fail(peer.error());
-        if (peer->user != *state->peer_user)
+        }
+        if (peer->user != *state->peer_user) {
           co_await fail(Error::authentication);
+        }
       }
       co_await socket.write_all(request.bytes);
-      if (auto result = socket.shutdown_send(); !result)
+      if (auto result = socket.shutdown_send(); !result) {
         co_await fail(result.error());
+      }
       std::array<std::byte, 1> response;
-      if (co_await socket.read(response))
+      if (co_await socket.read(response)) {
         co_await fail(Error::protocol);
+      }
       co_return;
     }
 
@@ -991,8 +1083,9 @@ struct CancelHandle::Impl {
       auto &secured = std::get<detail::GssStream>(transport);
       auto result = co_await as_result(send_gss(secured, request.bytes));
       co_await secured.finish();
-      if (!result)
+      if (!result) {
         co_await fail(result.error());
+      }
       co_return;
     }
     if (state->plaintext) {
@@ -1000,25 +1093,31 @@ struct CancelHandle::Impl {
       auto result = socket.shutdown_send();
 #if defined(_WIN32)
       // CancelRequest has no acknowledgement; PostgreSQL may reset after the full send.
-      if (!result && result.error() == std::errc::connection_reset)
+      if (!result && result.error() == std::errc::connection_reset) {
         co_return;
+      }
 #endif
-      if (!result)
+      if (!result) {
         co_await fail(result.error());
+      }
 
       std::array<std::byte, 1> response;
       auto ended = co_await as_result(socket.read(response));
 #if defined(_WIN32)
-      if (!ended && ended.error() == std::errc::connection_reset)
+      if (!ended && ended.error() == std::errc::connection_reset) {
         co_return;
+      }
 #endif
-      if (!ended)
+      if (!ended) {
         co_await fail(ended.error());
-      if (*ended)
+      }
+      if (*ended) {
         co_await fail(Error::protocol);
+      }
     } else {
-      if (!state->tls)
+      if (!state->tls) {
         co_await fail(Error::authentication);
+      }
       if (state->tls_negotiation == TlsNegotiation::postgres) {
         detail::Writer ssl;
         ssl.integer(8);
@@ -1026,26 +1125,30 @@ struct CancelHandle::Impl {
         co_await socket.write_all(ssl.bytes);
         std::array<std::byte, 1> response;
         co_await socket.read_exactly(response);
-        if (response[0] != std::byte{'S'})
+        if (response[0] != std::byte{'S'}) {
           co_await fail(Error::authentication);
+        }
       }
       TlsHandshakeOptions handshake;
       handshake.timeout = state->deadline;
       handshake.server_name_indication = state->server_name_indication;
       handshake.client_certificate = state->client_certificate;
-      if (state->tls_negotiation == TlsNegotiation::direct)
+      if (state->tls_negotiation == TlsNegotiation::direct) {
         handshake.required_protocol = "postgresql";
+      }
 
       auto secured = co_await tls::client(std::move(socket), *state->tls, state->host, std::move(handshake));
       co_await secured.write_all(request.bytes);
       auto shutdown = co_await as_result(secured.shutdown_send());
 #if defined(_WIN32)
       // After the full request is sent, PostgreSQL may close before our TLS close_notify.
-      if (!shutdown && shutdown.error() == std::errc::connection_reset)
+      if (!shutdown && shutdown.error() == std::errc::connection_reset) {
         co_return;
+      }
 #endif
-      if (!shutdown)
+      if (!shutdown) {
         co_await fail(shutdown.error());
+      }
       std::array<std::byte, 1> response;
       // CancelRequest has no acknowledgement; PostgreSQL may omit close_notify here.
       auto ended = co_await as_result(secured.read(response));
@@ -1054,8 +1157,9 @@ struct CancelHandle::Impl {
       // Windows can report the server's CancelRequest closure as reset instead of EOF.
       expected_eof = expected_eof || (!ended && ended.error() == std::errc::connection_reset);
 #endif
-      if ((!ended && !expected_eof) || (ended && *ended != 0))
+      if ((!ended && !expected_eof) || (ended && *ended != 0)) {
         co_await fail(ended ? make_error_code(Error::protocol) : ended.error());
+      }
     }
   }
 };
@@ -1074,8 +1178,9 @@ Result<void> CancelHandle::request_blocking() const
 {
   weave::detail::require(impl_ != nullptr && !weave::detail::current_context);
   auto ctx = Context::create();
-  if (!ctx)
+  if (!ctx) {
     return std::unexpected(ctx.error());
+  }
 
   return ctx->run(request());
 }
@@ -1125,8 +1230,9 @@ struct Connection::TraceReceiver {
 
   void deliver(TraceDirection direction, char kind, u32 length, std::span<const std::byte> body, bool ready)
   {
-    if (!configuration.handler)
+    if (!configuration.handler) {
       return;
+    }
 
     static thread_local TraceReceiver *active = nullptr;
     weave::detail::require(active != this);
@@ -1208,8 +1314,9 @@ struct Connection::Impl {
     weave::detail::require(
       !busy.load(std::memory_order_acquire) && !copy_writing.load(std::memory_order_acquire) &&
       borrowers.load(std::memory_order_acquire) == 0);
-    if (events)
+    if (events) {
       events->destroy();
+    }
     detail::clear_passwords(options);
     OPENSSL_cleanse(cancel_key.data(), cancel_key.size());
   }
@@ -1249,32 +1356,38 @@ struct Connection::Impl {
 
     Result<void> acquire()
     {
-      if (connection.events && connection.events->invoking())
+      if (connection.events && connection.events->invoking()) {
         return std::unexpected(make_error_code(Error::busy));
+      }
       auto &active = sender ? connection.copy_writing : connection.busy;
-      if (active.exchange(true, std::memory_order_acq_rel))
+      if (active.exchange(true, std::memory_order_acq_rel)) {
         return std::unexpected(make_error_code(Error::busy));
+      }
 
       acquired = true;
-      if (!connection.connected)
+      if (!connection.connected) {
         return std::unexpected(make_error_code(Error::closed));
+      }
 
       return {};
     }
 
     ~Guard()
     {
-      if (!acquired)
+      if (!acquired) {
         return;
+      }
 
       // Failed chains are reclaimed inside-out. This guard dies before its own
       // promise, so its bound error slot still contains the propagated cause.
-      if (failure && *failure)
+      if (failure && *failure) {
         connection.record_failure(*failure);
+      }
 
       // A failed or cancelled protocol exchange cannot be reused without a drain.
-      if (!completed)
+      if (!completed) {
         static_cast<void>(connection.close_transport());
+      }
 
       auto &active = sender ? connection.copy_writing : connection.busy;
       active.store(false, std::memory_order_release);
@@ -1286,14 +1399,16 @@ struct Connection::Impl {
     // Keep a terminal cause when a sibling drains with cancellation or a later
     // call observes the already-closed transport. SQL errors remain recoverable.
     bool sql = &operation_error.category() == &sql_error("XX000").category();
-    if (!operation_error || sql || operation_error == std::errc::operation_canceled)
+    if (!operation_error || sql || operation_error == std::errc::operation_canceled) {
       operation_error = failure;
+    }
   }
 
   void observe_result(ResultSet &result)
   {
-    if (events)
+    if (events) {
       events->create(result);
+    }
   }
 
   Task<std::size_t> read(std::span<std::byte> buffer)
@@ -1348,8 +1463,9 @@ struct Connection::Impl {
 
   Result<void> close_transport() noexcept
   {
-    if (pipeline)
+    if (pipeline) {
       pipeline->stop(make_error_code(Error::closed));
+    }
     connected = false;
     return std::visit(
       [](auto &stream) {
@@ -1360,20 +1476,23 @@ struct Connection::Impl {
 
   Task<void> fill()
   {
-    if (begin != end)
+    if (begin != end) {
       co_await fail(Error::protocol);
+    }
 
     begin = 0;
     end = co_await read(input);
-    if (!end)
+    if (!end) {
       co_await fail(std::errc::connection_reset);
+    }
   }
 
   Task<void> read_exactly(std::span<std::byte> bytes)
   {
     while (!bytes.empty()) {
-      if (begin == end)
+      if (begin == end) {
         co_await fill();
+      }
 
       auto size = (std::min)(bytes.size(), end - begin);
       std::memcpy(bytes.data(), input.data() + begin, size);
@@ -1394,10 +1513,12 @@ struct Connection::Impl {
       detail::Reader reader{header};
       message.kind = static_cast<char>(reader.integer(1));
       auto size = reader.integer();
-      if (size < 4)
+      if (size < 4) {
         co_await fail(Error::protocol);
-      if (size - 4 > options.limits.message_bytes)
+      }
+      if (size - 4 > options.limits.message_bytes) {
         co_await fail(Error::resource_limit);
+      }
 
       if (message.kind == 'd' && !copy_buffer.empty()) {
         copy_length = size;
@@ -1406,8 +1527,9 @@ struct Connection::Impl {
       } else {
         message.body.resize(size - 4);
         co_await read_exactly(message.body);
-        if (trace_receiver)
+        if (trace_receiver) {
           trace_receiver->deliver(TraceDirection::backend, message.kind, size, message.body, trace_ready && !sensitive);
+        }
         co_return message;
       }
     }
@@ -1424,8 +1546,9 @@ struct Connection::Impl {
         auto retained = (std::min)(chunk.size(), trace.payload_bytes - copy_trace.size());
         copy_trace.insert(copy_trace.end(), chunk.begin(), chunk.begin() + retained);
       }
-      if (copy_remaining == 0)
+      if (copy_remaining == 0) {
         trace_receiver->deliver(TraceDirection::backend, 'd', copy_length, copy_trace, trace_ready);
+      }
     }
 
     co_return message;
@@ -1437,15 +1560,17 @@ struct Connection::Impl {
       detail::Reader reader{message.body};
       auto name = reader.string();
       auto value = reader.string();
-      if (!reader.empty() || name.empty())
+      if (!reader.empty() || name.empty()) {
         return std::unexpected(make_error_code(Error::protocol));
+      }
 
       auto previous = server_parameters.find(name);
       auto old_size = previous == server_parameters.end() ? 0 : previous->first.size() + previous->second.size();
       auto new_size = name.size() + value.size();
       if (new_size > options.limits.result_bytes - (parameter_bytes - old_size) ||
-        (previous == server_parameters.end() && server_parameters.size() >= 1024))
+        (previous == server_parameters.end() && server_parameters.size() >= 1024)) {
         return std::unexpected(make_error_code(Error::resource_limit));
+      }
 
       parameter_bytes = parameter_bytes - old_size + new_size;
       server_parameters.insert_or_assign(std::move(name), std::move(value));
@@ -1454,15 +1579,17 @@ struct Connection::Impl {
 
     if (message.kind == 'N') {
       auto notice = detail::diagnostic(message.body);
-      if (!notice)
+      if (!notice) {
         return std::unexpected(notice.error());
+      }
       if (notice_receiver) {
         notice_receiver->deliver(*notice);
         return true;
       }
       if (notices.size() >= options.limits.queued_notifications ||
-        message.body.size() > options.limits.result_bytes - notice_bytes)
+        message.body.size() > options.limits.result_bytes - notice_bytes) {
         return std::unexpected(make_error_code(Error::resource_limit));
+      }
 
       notice_bytes += message.body.size();
       notices.push_back(std::move(*notice));
@@ -1471,15 +1598,17 @@ struct Connection::Impl {
 
     if (message.kind == 'A') {
       auto notification = detail::notification(message.body);
-      if (!notification)
+      if (!notification) {
         return std::unexpected(notification.error());
+      }
       if (notification_receiver) {
         notification_receiver->deliver(*notification);
         return true;
       }
       if (notifications.size() >= options.limits.queued_notifications ||
-        message.body.size() > options.limits.result_bytes - notification_bytes)
+        message.body.size() > options.limits.result_bytes - notification_bytes) {
         return std::unexpected(make_error_code(Error::resource_limit));
+      }
 
       notification_bytes += message.body.size();
       notifications.push_back(std::move(*notification));
@@ -1491,8 +1620,9 @@ struct Connection::Impl {
 
   Result<void> ready(const detail::Message &message)
   {
-    if (message.body.size() != 1)
+    if (message.body.size() != 1) {
       return std::unexpected(make_error_code(Error::protocol));
+    }
 
     switch (std::to_integer<char>(message.body[0])) {
     case 'I':
@@ -1526,14 +1656,16 @@ struct Connection::Impl {
       ~Capture()
       {
         connection.authentication_info.method = connection.authentication;
-        if (history)
+        if (history) {
           history->authentication(connection.authentication_info);
+        }
       }
     } capture{*this, history};
 
     if (options.gss_encryption != GssEncryption::disable) {
-      if (history)
+      if (history) {
         history->stage(ConnectionStage::gss);
+      }
       detail::GssOptions policy;
       policy.service = options.gss_service;
       policy.delegate = options.gss_delegation;
@@ -1560,8 +1692,9 @@ struct Connection::Impl {
     const auto mode = tls_mode(options);
     const bool plaintext_first = mode == TlsMode::allow;
     if (mode != TlsMode::disable && !plaintext_first && !encrypted) {
-      if (history)
+      if (history) {
         history->stage(ConnectionStage::tls);
+      }
       if (options.client_certificate == TlsCertificateMode::disable && options.tls_options) {
         auto &identity = *options.tls_options;
         detail::clear_tls_credentials(identity);
@@ -1603,11 +1736,13 @@ struct Connection::Impl {
         // on a fresh socket, pinned to the endpoint that declined GSS.
         attempt.direct_tls_pending = true;
         auto &socket = std::get<TcpStream>(transport);
-        if (auto closed = socket.close(); !closed)
+        if (auto closed = socket.close(); !closed) {
           co_await fail(closed.error());
+        }
         auto fresh = co_await tcp::connect(endpoint);
-        if (auto configured = configure_socket(fresh, options); !configured)
+        if (auto configured = configure_socket(fresh, options); !configured) {
           co_await fail(configured.error());
+        }
         transport.emplace<TcpStream>(std::move(fresh));
       }
 
@@ -1624,8 +1759,9 @@ struct Connection::Impl {
           options.client_certificate != TlsCertificateMode::require) {
           options.plaintext = true;
           options.tls.reset();
-        } else if (response[0] != std::byte{'S'})
+        } else if (response[0] != std::byte{'S'}) {
           co_await fail(Error::authentication);
+        }
       }
       if (!options.plaintext) {
         TlsHandshakeOptions handshake;
@@ -1650,15 +1786,17 @@ struct Connection::Impl {
 
     const bool required_identity = options.client_certificate == TlsCertificateMode::require;
     if (required_identity && !std::holds_alternative<TlsStream<TcpStream>>(transport)) {
-      if (history)
+      if (history) {
         history->stage(ConnectionStage::tls);
+      }
       co_await fail(TlsError::client_certificate_required);
     }
     const bool verified_tls = options.tls && options.tls->verification() == TlsVerification::hostname &&
       std::holds_alternative<TlsStream<TcpStream>>(transport);
 
-    if (history)
+    if (history) {
       history->stage(ConnectionStage::startup);
+    }
     detail::Writer startup;
     auto requested_protocol = static_cast<u32>(options.max_protocol);
     protocol_minor = requested_protocol & 0xffff;
@@ -1684,8 +1822,9 @@ struct Connection::Impl {
       startup.string(value);
     }
     startup.integer(0, 1);
-    if (startup.bytes.size() + 4 > options.limits.message_bytes)
+    if (startup.bytes.size() + 4 > options.limits.message_bytes) {
       co_await fail(Error::resource_limit);
+    }
     detail::Writer request;
     request.integer(static_cast<u32>(startup.bytes.size() + 4));
     request.raw(startup.bytes);
@@ -1698,59 +1837,71 @@ struct Connection::Impl {
     std::vector<std::byte> binding;
     if (auto *secured = std::get_if<TlsStream<TcpStream>>(&transport)) {
       auto result = secured->channel_binding();
-      if (result)
+      if (result) {
         binding = std::move(*result);
-      else if (options.channel_binding == ChannelBinding::require)
+      } else if (options.channel_binding == ChannelBinding::require) {
         co_await fail(result.error());
+      }
     }
 
     for (;;) {
       auto message = co_await receive();
       auto handled = administrative(message);
-      if (!handled)
+      if (!handled) {
         co_await fail(handled.error());
-      if (*handled)
+      }
+      if (*handled) {
         continue;
+      }
 
       detail::Reader reader{message.body};
       if (message.kind == 'R') {
-        if (authenticated)
+        if (authenticated) {
           co_await fail(Error::protocol);
+        }
 
         auto method = reader.integer();
-        if (!reader.valid())
+        if (!reader.valid()) {
           co_await fail(Error::protocol);
+        }
 
         if (probe) {
-          if (auto valid = probe_authentication(method, reader); !valid)
+          if (auto valid = probe_authentication(method, reader); !valid) {
             co_await fail(valid.error());
+          }
           co_await cancellation_point();
           co_return;
         }
 
-        if (history)
+        if (history) {
           history->stage(ConnectionStage::authentication);
+        }
         detail::SecretWriter response;
         if (method == 0) {
-          if (oauth && oauth->token && !challenged)
+          if (oauth && oauth->token && !challenged) {
             co_await fail(Error::authentication);
+          }
           const bool native = authentication == Authentication::gss || authentication == Authentication::sspi;
           if (!reader.empty() || (scram.started() && !scram.verified()) || (native && (!gss || !gss->complete())) ||
-            (!scram.verified() && options.channel_binding == ChannelBinding::require))
+            (!scram.verified() && options.channel_binding == ChannelBinding::require)) {
             co_await fail(Error::authentication);
+          }
 
           if (authentication == Authentication::oauth) {
-            if (!oauth || !oauth->token)
+            if (!oauth || !oauth->token) {
               co_await fail(Error::authentication);
-            if (auto accepted = oauth_exchange.accept(); !accepted)
+            }
+            if (auto accepted = oauth_exchange.accept(); !accepted) {
               co_await fail(accepted.error());
+            }
           }
 
           if (!challenged && encrypted) {
             // Native GSS encryption can authenticate the login without a second GSS exchange.
             if (!allows_authentication(options.authentication, Authentication::none) &&
-              !allows_authentication(options.authentication, Authentication::gss))
+              !allows_authentication(options.authentication, Authentication::gss)) {
               co_await fail(Error::authentication);
+            }
             authentication = Authentication::gss;
           } else if (!allows_authentication(options.authentication, authentication)) {
             co_await fail(Error::authentication);
@@ -1758,65 +1909,78 @@ struct Connection::Impl {
 
           authenticated = true;
           authentication_info.complete = true;
-          if (history)
+          if (history) {
             history->stage(ConnectionStage::startup);
+          }
           continue;
         }
 
         if (method != 8 && method != 11 && method != 12) {
-          if (challenged)
+          if (challenged) {
             co_await fail(Error::protocol);
-          if (oauth && oauth->token && method != 10)
+          }
+          if (oauth && oauth->token && method != 10) {
             co_await fail(Error::authentication);
+          }
 
           challenged = true;
-          if (method == 3)
+          if (method == 3) {
             authentication = Authentication::password;
-          else if (method == 5)
+          } else if (method == 5) {
             authentication = Authentication::md5;
-          else if (method == 10) {
+          } else if (method == 10) {
             authentication = Authentication::scram_sha256;
             if (options.oauth && allows_authentication(options.authentication, Authentication::oauth)) {
               auto advertised = detail::oauth_offered(std::span{message.body}.subspan(4));
-              if (!advertised)
+              if (!advertised) {
                 co_await fail(advertised.error());
-              if (*advertised)
+              }
+              if (*advertised) {
                 authentication = Authentication::oauth;
+              }
             }
-          } else if (method == 7)
+          } else if (method == 7) {
             authentication = Authentication::gss;
-          else if (method == 9)
+          } else if (method == 9) {
             authentication = Authentication::sspi;
-          else
+          } else {
             co_await fail(Error::unsupported_authentication);
+          }
 
           authentication_info.password_requested = password_requested(
             authentication,
             std::span{message.body}.subspan(4));
           authentication_info.password_missing = authentication_info.password_requested && options.password.empty();
 
-          if (!allows_authentication(options.authentication, authentication))
+          if (!allows_authentication(options.authentication, authentication)) {
             co_await fail(Error::authentication);
-          if (oauth && oauth->token && authentication != Authentication::oauth)
+          }
+          if (oauth && oauth->token && authentication != Authentication::oauth) {
             co_await fail(Error::authentication);
+          }
         } else if (method == 8) {
           const bool native = authentication == Authentication::gss || authentication == Authentication::sspi;
-          if (!challenged || !native || !gss || gss->complete() || reader.empty())
+          if (!challenged || !native || !gss || gss->complete() || reader.empty()) {
             co_await fail(Error::protocol);
+          }
         } else if (!challenged ||
           (authentication != Authentication::scram_sha256 && authentication != Authentication::oauth)) {
           co_await fail(Error::protocol);
         }
 
         if (method == 7 || method == 9 || method == 8) {
-          if (!gss || !options.gss)
+          if (!gss || !options.gss) {
             co_await fail(Error::unsupported_authentication);
-          if (options.channel_binding == ChannelBinding::require)
+          }
+          if (options.channel_binding == ChannelBinding::require) {
             co_await fail(Error::authentication);
-          if (!options.gss_mutual && !verified_tls)
+          }
+          if (!options.gss_mutual && !verified_tls) {
             co_await fail(Error::authentication);
-          if (method != 8 && !reader.empty())
+          }
+          if (method != 8 && !reader.empty()) {
             co_await fail(Error::protocol);
+          }
 
           auto host = detail::local_host(options.host) ? std::string{"localhost"} : options.host;
           detail::GssOptions policy;
@@ -1828,24 +1992,28 @@ struct Connection::Impl {
           auto token = co_await as_result(std::move(step));
           if (!token) {
             auto text = gss->diagnostic();
-            if (!text.empty())
+            if (!text.empty()) {
               error.fields.emplace_back('M', std::move(text));
+            }
             co_await fail(token.error());
           }
-          if (token->bytes.empty())
+          if (token->bytes.empty()) {
             continue;
+          }
           response.raw(token->bytes);
         } else if (authentication == Authentication::oauth) {
           bool protected_transport = encrypted ||
             (verified_tls && std::holds_alternative<TlsStream<TcpStream>>(transport));
-          if (!oauth || !options.oauth || !protected_transport || options.channel_binding == ChannelBinding::require)
+          if (!oauth || !options.oauth || !protected_transport || options.channel_binding == ChannelBinding::require) {
             co_await fail(Error::authentication);
+          }
           if (method == 10) {
             if (!oauth->token) {
               auto &policy = *options.oauth;
               auto identity = detail::oauth_identity(policy.issuer);
-              if (!identity)
+              if (!identity) {
                 co_await fail(identity.error());
+              }
               if (identity->openid_configuration) {
                 co_await cancellation_point();
                 OAuthRequest cached_request{
@@ -1860,25 +2028,30 @@ struct Connection::Impl {
                   .client_secret = policy.client_secret,
                   .scope_explicit = policy.scope.has_value()};
                 auto cached = policy.provider->cached_token(cached_request);
-                if (!cached)
+                if (!cached) {
                   co_await fail(cached.error());
+                }
                 co_await cancellation_point();
-                if (*cached)
+                if (*cached) {
                   oauth->token.emplace(std::move(**cached));
+                }
               }
             }
             auto result = oauth->token ? oauth_exchange.start(reader.rest(), *oauth->token)
                                        : oauth_exchange.discover(reader.rest());
-            if (!result)
+            if (!result) {
               co_await fail(result.error());
+            }
             response = std::move(*result);
           } else if (method == 11) {
             auto discovery = detail::oauth_discovery(reader.rest(), *options.oauth);
-            if (!discovery)
+            if (!discovery) {
               co_await fail(discovery.error());
+            }
             auto result = oauth_exchange.reject();
-            if (!result)
+            if (!result) {
               co_await fail(result.error());
+            }
             response = std::move(*result);
             oauth->discovery.emplace(std::move(*discovery));
           } else {
@@ -1886,20 +2059,23 @@ struct Connection::Impl {
           }
         } else if (method == 10) {
           auto result = scram.start(options, reader.rest(), binding);
-          if (!result)
+          if (!result) {
             co_await fail(result.error());
+          }
 
           response = std::move(*result);
         } else if (method == 11) {
           auto result = scram.challenge(reader.rest(), options.limits.scram_iterations);
-          if (!result)
+          if (!result) {
             co_await fail(result.error());
+          }
 
           response = std::move(*result);
         } else if (method == 12) {
           auto result = scram.verify(reader.rest());
-          if (!result)
+          if (!result) {
             co_await fail(result.error());
+          }
 
           continue;
         } else if (method == 3 && options.allow_cleartext_password &&
@@ -1911,8 +2087,9 @@ struct Connection::Impl {
         } else if (method == 5 && options.allow_md5_password && !scram.started() &&
           options.channel_binding != ChannelBinding::require) {
           auto result = detail::md5_password(options.user, options.password, reader.rest());
-          if (!result)
+          if (!result) {
             co_await fail(result.error());
+          }
 
           response.string({result->data(), result->size()});
         } else {
@@ -1924,46 +2101,55 @@ struct Connection::Impl {
         auto sent = co_await as_result(write(password.bytes));
         OPENSSL_cleanse(response.bytes.data(), response.bytes.size());
         OPENSSL_cleanse(password.bytes.data(), password.bytes.size());
-        if (!sent)
+        if (!sent) {
           co_await fail(sent.error());
+        }
       } else if (message.kind == 'K') {
-        if (!authenticated || !cancel_key.empty())
+        if (!authenticated || !cancel_key.empty()) {
           co_await fail(Error::protocol);
+        }
 
         process = reader.integer();
         auto key = reader.rest();
-        if (!reader.valid() || key.size() < 4 || key.size() > 256 || (protocol_minor < 2 && key.size() != 4))
+        if (!reader.valid() || key.size() < 4 || key.size() > 256 || (protocol_minor < 2 && key.size() != 4)) {
           co_await fail(Error::protocol);
+        }
 
         cancel_key.assign(key.begin(), key.end());
       } else if (message.kind == 'v') {
         auto minor = reader.integer();
         auto unsupported = reader.integer();
         bool invalid_minor = (minor != 0 && minor != 2) || minor > protocol_minor;
-        if (!reader.empty() || invalid_minor || unsupported != 0 || authenticated || challenged || negotiated)
+        if (!reader.empty() || invalid_minor || unsupported != 0 || authenticated || challenged || negotiated) {
           co_await fail(Error::protocol);
+        }
 
-        if (minor + 196608 < static_cast<u32>(options.min_protocol))
+        if (minor + 196608 < static_cast<u32>(options.min_protocol)) {
           co_await fail(std::errc::protocol_not_supported);
+        }
 
         protocol_minor = minor;
         negotiated = true;
       } else if (message.kind == 'E') {
         auto diagnostic = detail::diagnostic(message.body);
-        if (!diagnostic)
+        if (!diagnostic) {
           co_await fail(diagnostic.error());
+        }
 
         error = std::move(*diagnostic);
-        if (authentication == Authentication::oauth && oauth && oauth->discovery && !oauth->token)
+        if (authentication == Authentication::oauth && oauth && oauth->discovery && !oauth->token) {
           co_return;
+        }
         co_await fail(sql_error(error.sqlstate()));
       } else if (message.kind == 'Z') {
-        if (!authenticated)
+        if (!authenticated) {
           co_await fail(Error::protocol);
+        }
 
         auto result = ready(message);
-        if (!result)
+        if (!result) {
           co_await fail(result.error());
+        }
 
         connected = true;
         trace_ready = true;
@@ -1985,11 +2171,13 @@ struct Connection::Impl {
     auto result = co_await as_result(startup_impl(&gss, oauth, probe, history, attempt));
     co_await gss.close();
     if (probe || !result) {
-      if (auto *secured = std::get_if<detail::GssStream>(&transport))
+      if (auto *secured = std::get_if<detail::GssStream>(&transport)) {
         co_await secured->finish();
+      }
     }
-    if (!result)
+    if (!result) {
       co_await fail(result.error());
+    }
   }
 
   Task<void> startup(OAuthAttempt *oauth, bool probe, ConnectionHistory *history, ConnectProgress &attempt)
@@ -2015,10 +2203,12 @@ struct Connection::Impl {
   {
     auto &configuration = pending.value;
     PasswordCleanup cleanup{configuration};
-    if (history)
+    if (history) {
       history->begin(configuration.host, configuration.port);
-    if (history && diagnostic)
+    }
+    if (history && diagnostic) {
       *diagnostic = {};
+    }
     auto stream = co_await connect_transport(configuration, address, random, history);
     attempt.transport_connected = true;
 
@@ -2026,32 +2216,41 @@ struct Connection::Impl {
     std::string local_address;
     std::optional<u64> peer_user;
     if (auto *socket = std::get_if<TcpStream>(&stream)) {
-      if (history)
+      if (history) {
         history->stage(ConnectionStage::socket_options);
-      if (auto configured = configure_socket(*socket, configuration); !configured)
+      }
+      if (auto configured = configure_socket(*socket, configuration); !configured) {
         co_await fail(configured.error());
+      }
       auto destination = socket->peer_endpoint();
-      if (!destination)
+      if (!destination) {
         co_await fail(destination.error());
+      }
       endpoint = *destination;
-      if (history)
+      if (history) {
         history->endpoint(endpoint);
+      }
     } else {
-      if (history)
+      if (history) {
         history->stage(ConnectionStage::peer_identity);
+      }
       auto &local = std::get<LocalStream>(stream);
       auto destination = local.peer_address();
-      if (!destination)
+      if (!destination) {
         co_await fail(destination.error());
-      if (destination->empty())
+      }
+      if (destination->empty()) {
         co_await fail(Error::protocol);
+      }
       local_address = std::move(*destination);
 #if !defined(_WIN32)
       auto peer = local.peer_credentials();
-      if (!peer)
+      if (!peer) {
         co_await fail(peer.error());
-      if (configuration.required_peer_user && peer->user != *configuration.required_peer_user)
+      }
+      if (configuration.required_peer_user && peer->user != *configuration.required_peer_user) {
         co_await fail(Error::authentication);
+      }
       peer_user = peer->user;
 #endif
     }
@@ -2065,8 +2264,9 @@ struct Connection::Impl {
     connection->notification_receiver = std::move(notifications);
     auto startup = co_await as_result(connection->startup(oauth, probe, history, attempt));
     if (!startup) {
-      if (diagnostic)
+      if (diagnostic) {
         *diagnostic = connection->error;
+      }
 
       const auto mode = tls_mode(connection->options);
       const auto failure = startup.error();
@@ -2086,8 +2286,9 @@ struct Connection::Impl {
         connection->options.channel_binding != ChannelBinding::require &&
         connection->options.client_certificate != TlsCertificateMode::require;
       if (fallback_allowed && (prefer_retry || allow_retry)) {
-        if (history)
+        if (history) {
           history->fail(failure, &connection->error);
+        }
         detail::OwnedOptions retry{std::move(connection->options)};
         retry.value.tls_mode = prefer_retry ? TlsMode::disable : TlsMode::require;
         retry.value.plaintext = prefer_retry;
@@ -2098,15 +2299,17 @@ struct Connection::Impl {
             retry.value.tls_options.reset();
           }
         }
-        if (auto closed = connection->close_transport(); !closed)
+        if (auto closed = connection->close_transport(); !closed) {
           co_await fail(closed.error());
+        }
         notices = std::move(connection->notice_receiver);
         trace = std::move(connection->trace_receiver);
         notifications = std::move(connection->notification_receiver);
         connection.reset();
         attempt = {};
-        if (diagnostic)
+        if (diagnostic) {
           *diagnostic = {};
+        }
         co_return co_await establish_once(
           std::move(retry),
           endpoint.address,
@@ -2125,24 +2328,29 @@ struct Connection::Impl {
       co_await fail(startup.error());
     }
     if (probe) {
-      if (auto closed = connection->close_transport(); !closed)
+      if (auto closed = connection->close_transport(); !closed) {
         co_await fail(closed.error());
+      }
     }
     if (connection->connected && target != TargetSession::any) {
-      if (history)
+      if (history) {
         history->stage(ConnectionStage::target_session);
+      }
       auto accepted = co_await as_result(connection->accepts(target));
       if (!accepted) {
-        if (diagnostic)
+        if (diagnostic) {
           *diagnostic = connection->error;
+        }
         co_await fail(accepted.error());
       }
-      if (!*accepted)
+      if (!*accepted) {
         co_await fail(Error::target_session);
+      }
     }
 
-    if (history)
+    if (history) {
       history->complete();
+    }
     co_return connection;
   }
 
@@ -2175,8 +2383,9 @@ struct Connection::Impl {
         &oauth,
         false,
         history));
-    if (!oauth.discovery)
+    if (!oauth.discovery) {
       co_return discovery;
+    }
 
     detail::OwnedOptions reconnect{Options{discovery->options}};
     auto endpoint = discovery->endpoint;
@@ -2187,16 +2396,19 @@ struct Connection::Impl {
     } else {
       reconnect.value.gss_encryption = GssEncryption::disable;
     }
-    if (auto closed = discovery->close_transport(); !closed)
+    if (auto closed = discovery->close_transport(); !closed) {
       co_await fail(closed.error());
+    }
     discovery.reset();
 
-    if (history)
+    if (history) {
       history->stage(ConnectionStage::oauth);
+    }
     auto &policy = *reconnect.value.oauth;
     auto identity = detail::oauth_identity(policy.issuer);
-    if (!identity)
+    if (!identity) {
       co_await fail(identity.error());
+    }
     OAuthRequest request{
       .issuer = std::move(identity->issuer),
       .client_id = policy.client_id,
@@ -2209,12 +2421,14 @@ struct Connection::Impl {
       .client_secret = policy.client_secret,
       .scope_explicit = policy.scope.has_value()};
     auto token = co_await timeout(policy.acquisition_timeout, policy.provider->request(std::move(request)));
-    if (token.value().empty())
+    if (token.value().empty()) {
       co_await fail(Error::authentication);
+    }
     oauth.token.emplace(std::move(token));
     oauth.discovery.reset();
-    if (diagnostic)
+    if (diagnostic) {
       *diagnostic = {};
+    }
 
     auto connected = co_await timeout(
       deadline,
@@ -2232,8 +2446,9 @@ struct Connection::Impl {
         false,
         history));
     // A different method on the pinned reconnect must not silently replace OAuth.
-    if (connected->authentication != Authentication::oauth || !connected->connected)
+    if (connected->authentication != Authentication::oauth || !connected->connected) {
       co_await fail(Error::authentication);
+    }
     co_return connected;
   }
 
@@ -2251,7 +2466,7 @@ struct Connection::Impl {
     ConnectionHistory *history = nullptr)
   {
     auto operation = [&]() {
-      if (pending.value.oauth && !probe)
+      if (pending.value.oauth && !probe) {
         return establish_oauth(
           std::move(pending),
           address,
@@ -2263,6 +2478,7 @@ struct Connection::Impl {
           trace,
           notifications,
           history);
+      }
       auto deadline = pending.value.connect_timeout;
       return timeout(
         deadline,
@@ -2290,20 +2506,23 @@ struct Connection::Impl {
 
   Task<bool> accepts(TargetSession target)
   {
-    if (target == TargetSession::any)
+    if (target == TargetSession::any) {
       co_return true;
+    }
 
     auto results = co_await query(
       "SELECT pg_catalog.current_setting('default_transaction_read_only'), pg_catalog.pg_is_in_recovery()");
     if (results.size() != 1 || results.front().rows.size() != 1 || results.front().rows.front().size() != 2 ||
-      transaction != Transaction::idle)
+      transaction != Transaction::idle) {
       co_await fail(Error::protocol);
+    }
 
     const auto &row = results.front().rows.front();
     bool valid_read_only = !row[0].is_null() && (row[0].bytes() == "on" || row[0].bytes() == "off");
     bool valid_recovery = !row[1].is_null() && (row[1].bytes() == "t" || row[1].bytes() == "f");
-    if (!valid_read_only || !valid_recovery)
+    if (!valid_read_only || !valid_recovery) {
       co_await fail(Error::protocol);
+    }
 
     bool standby = row[1].bytes() == "t";
     bool read_only = standby || row[0].bytes() == "on";
@@ -2331,13 +2550,16 @@ struct Connection::Impl {
     bool sensitive = false)
   {
     co_await cancellation_point();
-    if (copy != CopyMode::none)
+    if (copy != CopyMode::none) {
       co_await fail(Error::busy);
+    }
     bool simple_query = !request.bytes.empty() && request.bytes.front() == std::byte{'Q'};
-    if (options.replication != Replication::disabled && !simple_query)
+    if (options.replication != Replication::disabled && !simple_query) {
       co_await fail(std::errc::operation_not_supported);
-    if (request.bytes.size() > options.limits.message_bytes)
+    }
+    if (request.bytes.size() > options.limits.message_bytes) {
       co_await fail(Error::resource_limit);
+    }
 
     Guard guard{*this};
     if (lease) {
@@ -2360,29 +2582,36 @@ struct Connection::Impl {
     for (;;) {
       auto message = co_await receive(sensitive);
       auto handled = administrative(message);
-      if (!handled)
+      if (!handled) {
         co_await fail(handled.error());
-      if (*handled)
+      }
+      if (*handled) {
         continue;
+      }
 
       if (message.kind == 'E') {
-        if (failure)
+        if (failure) {
           co_await fail(Error::protocol);
+        }
         auto diagnostic = detail::diagnostic(message.body);
-        if (!diagnostic)
+        if (!diagnostic) {
           co_await fail(diagnostic.error());
+        }
 
         error = std::move(*diagnostic);
         failure = sql_error(error.sqlstate());
-        if (failure == make_error_code(Error::protocol))
+        if (failure == make_error_code(Error::protocol)) {
           co_await fail(Error::protocol);
+        }
         if constexpr (RetainErrors) {
-          if (expected && results.size() >= *expected)
+          if (expected && results.size() >= *expected) {
             co_await fail(Error::protocol);
+          }
           const auto bytes = message.body.size() + sizeof(Outcome) +
             error.fields.size() * sizeof(std::pair<char, std::string>);
-          if (bytes > options.limits.result_bytes - retained)
+          if (bytes > options.limits.result_bytes - retained) {
             co_await fail(Error::resource_limit);
+          }
           retained += bytes;
           results.push_back({.error = error});
         }
@@ -2392,58 +2621,69 @@ struct Connection::Impl {
       }
 
       if (message.kind == 'Z') {
-        if (auto result = ready(message); !result)
+        if (auto result = ready(message); !result) {
           co_await fail(result.error());
+        }
         if (current && !failure) {
-          if (kind != ExchangeKind::description && kind != ExchangeKind::portal_description)
+          if (kind != ExchangeKind::description && kind != ExchangeKind::portal_description) {
             co_await fail(Error::protocol);
+          }
 
           current->kind = ResultKind::description;
           observe_result(*current);
           append_result<RetainErrors>(results, std::move(*current));
         }
-        if (!failure && expected && results.size() != *expected)
+        if (!failure && expected && results.size() != *expected) {
           co_await fail(Error::protocol);
+        }
         if constexpr (RetainErrors) {
-          if (results.empty())
+          if (results.empty()) {
             co_await fail(Error::protocol);
+          }
         }
 
         if (!failure && requested_encoding) {
           auto parameter = server_parameters.find("client_encoding");
-          if (parameter == server_parameters.end())
+          if (parameter == server_parameters.end()) {
             co_await fail(Error::protocol);
+          }
           auto actual = parse_encoding(parameter->second);
-          if (!actual || *actual != *requested_encoding)
+          if (!actual || *actual != *requested_encoding) {
             co_await fail(Error::protocol);
+          }
         }
 
         active_guard.completed = true;
         if constexpr (!RetainErrors) {
-          if (failure)
+          if (failure) {
             co_await fail(failure);
+          }
         }
 
         co_return results;
       }
 
-      if (failure)
+      if (failure) {
         co_await fail(Error::protocol);
+      }
 
       retained += message.body.size() + sizeof(std::conditional_t<RetainErrors, Outcome, ResultSet>);
-      if (retained > options.limits.result_bytes)
+      if (retained > options.limits.result_bytes) {
         co_await fail(Error::resource_limit);
+      }
 
       if (kind == ExchangeKind::portal_description) {
-        if (current || (message.kind != 'T' && message.kind != 'n'))
+        if (current || (message.kind != 'T' && message.kind != 'n')) {
           co_await fail(Error::protocol);
+        }
 
         current.emplace();
         current->kind = ResultKind::description;
         if (message.kind == 'T') {
           auto columns = detail::columns(message.body, detail::ResultAccess::schema(*current));
-          if (!columns)
+          if (!columns) {
             co_await fail(columns.error());
+          }
           current->columns = std::move(*columns);
           static_cast<void>(detail::ResultAccess::row_schema(*current));
         } else if (!message.body.empty()) {
@@ -2453,44 +2693,52 @@ struct Connection::Impl {
       }
 
       if (message.kind == 'T') {
-        if (description)
+        if (description) {
           co_await fail(Error::protocol);
-        if (!current)
+        }
+        if (!current) {
           current.emplace();
+        }
 
         auto columns = detail::columns(message.body, detail::ResultAccess::schema(*current));
-        if (!columns)
+        if (!columns) {
           co_await fail(columns.error());
+        }
 
         current->columns = std::move(*columns);
         static_cast<void>(detail::ResultAccess::row_schema(*current));
         current->kind = ResultKind::tuples;
         description = true;
       } else if (message.kind == 'D') {
-        if (!current || !description)
+        if (!current || !description) {
           co_await fail(Error::protocol);
+        }
 
         auto row = detail::row(
           message.body,
           current->columns,
           detail::ResultAccess::rows(*current),
           detail::ResultAccess::row_schema(*current));
-        if (!row)
+        if (!row) {
           co_await fail(row.error());
+        }
 
         retained += sizeof(Row) + row->size() * sizeof(Value);
-        if (retained > options.limits.result_bytes)
+        if (retained > options.limits.result_bytes) {
           co_await fail(Error::resource_limit);
+        }
 
         current->rows.push_back(std::move(*row));
       } else if (message.kind == 'C') {
-        if (!current)
+        if (!current) {
           current.emplace();
+        }
 
         detail::Reader reader{message.body};
         current->command = reader.string();
-        if (!reader.empty())
+        if (!reader.empty()) {
           co_await fail(Error::protocol);
+        }
 
         current->kind = description ? ResultKind::tuples : ResultKind::command;
         observe_result(*current);
@@ -2498,8 +2746,9 @@ struct Connection::Impl {
         current.reset();
         description = false;
       } else if (message.kind == 's') {
-        if (!message.body.empty() || !current || kind != ExchangeKind::fetch)
+        if (!message.body.empty() || !current || kind != ExchangeKind::fetch) {
           co_await fail(Error::protocol);
+        }
 
         current->suspended = true;
         current->kind = ResultKind::row_chunk;
@@ -2508,29 +2757,35 @@ struct Connection::Impl {
         current.reset();
         description = false;
       } else if (message.kind == 'I') {
-        if (!message.body.empty() || current)
+        if (!message.body.empty() || current) {
           co_await fail(Error::protocol);
+        }
 
         ResultSet empty;
         empty.kind = ResultKind::empty_query;
         observe_result(empty);
         append_result<RetainErrors>(results, std::move(empty));
       } else if (message.kind == 't') {
-        if (kind != ExchangeKind::description)
+        if (kind != ExchangeKind::description) {
           co_await fail(Error::protocol);
-        if (!current)
+        }
+        if (!current) {
           current.emplace();
+        }
         current->kind = ResultKind::description;
 
         detail::Reader reader{message.body};
         auto count = reader.integer(2);
-        for (u32 index = 0; index < count && reader.valid(); ++index)
+        for (u32 index = 0; index < count && reader.valid(); ++index) {
           current->parameter_types.push_back(reader.integer());
-        if (!reader.empty())
+        }
+        if (!reader.empty()) {
           co_await fail(Error::protocol);
+        }
       } else if (message.kind == 'n' || message.kind == '1' || message.kind == '2' || message.kind == '3') {
-        if (!message.body.empty())
+        if (!message.body.empty()) {
           co_await fail(Error::protocol);
+        }
         if (message.kind == 'n' && kind == ExchangeKind::description && !current) {
           current.emplace();
           current->kind = ResultKind::description;
@@ -2546,10 +2801,12 @@ struct Connection::Impl {
   template <bool RetainErrors = false>
   Task<ExchangeResults<RetainErrors>> query(std::string sql, [[maybe_unused]] Borrow borrow = {})
   {
-    if (sql.size() > options.limits.message_bytes - 1)
+    if (sql.size() > options.limits.message_bytes - 1) {
       co_await fail(Error::resource_limit);
-    if (!detail::cstring_valid(sql))
+    }
+    if (!detail::cstring_valid(sql)) {
       co_await fail(std::errc::invalid_argument);
+    }
 
     detail::Writer body;
     body.string(sql);
@@ -2561,8 +2818,9 @@ struct Connection::Impl {
   Task<void> set_encoding(Encoding encoding, [[maybe_unused]] Borrow borrow)
   {
     auto info = encoding_info(encoding);
-    if (!info)
+    if (!info) {
       co_await fail(info.error());
+    }
 
     detail::Writer body;
     body.string("SET client_encoding TO '" + std::string{info->name} + "'");
@@ -2579,21 +2837,26 @@ struct Connection::Impl {
     [[maybe_unused]] Borrow borrow)
   {
     co_await cancellation_point();
-    if (!password)
+    if (!password) {
       co_await fail(password.error());
+    }
     if (user.size() > 65536 || !detail::cstring_valid(user) || configuration.iterations == 0 ||
-      configuration.iterations > 1000000)
+      configuration.iterations > 1000000) {
       co_await fail(std::errc::invalid_argument);
+    }
     if (configuration.algorithm && *configuration.algorithm != PasswordAlgorithm::scram_sha256 &&
-      *configuration.algorithm != PasswordAlgorithm::md5)
+      *configuration.algorithm != PasswordAlgorithm::md5) {
       co_await fail(std::errc::invalid_argument);
+    }
 
     Guard guard{*this};
-    if (auto acquired = guard.acquire(); !acquired)
+    if (auto acquired = guard.acquire(); !acquired) {
       co_await fail(acquired.error());
+    }
     guard.completed = true;
-    if (copy != CopyMode::none)
+    if (copy != CopyMode::none) {
       co_await fail(Error::busy);
+    }
     co_await guard.capture();
 
     auto algorithm = configuration.algorithm;
@@ -2611,35 +2874,41 @@ struct Connection::Impl {
         co_await fail(Error::protocol);
       }
       auto value = policy.front().rows.front().front().bytes();
-      if (value == "scram-sha-256")
+      if (value == "scram-sha-256") {
         algorithm = PasswordAlgorithm::scram_sha256;
-      else if (value == "md5" || value == "on" || value == "off")
+      } else if (value == "md5" || value == "on" || value == "off") {
         algorithm = PasswordAlgorithm::md5;
-      else
+      } else {
         co_await fail(std::errc::operation_not_supported);
-      if (*algorithm == PasswordAlgorithm::md5 && !configuration.allow_md5)
+      }
+      if (*algorithm == PasswordAlgorithm::md5 && !configuration.allow_md5) {
         co_await fail(std::errc::operation_not_supported);
+      }
     }
 
     std::string quoted_user;
     if constexpr (Change) {
       // The policy exchange may have delivered a new client_encoding ParameterStatus.
       auto parameter = server_parameters.find("client_encoding");
-      if (parameter == server_parameters.end())
+      if (parameter == server_parameters.end()) {
         co_await fail(Error::protocol);
+      }
       auto encoding = parse_encoding(parameter->second);
-      if (!encoding)
+      if (!encoding) {
         co_await fail(std::errc::operation_not_supported);
+      }
       auto quoted = pg::escape_identifier(user, *encoding, options.limits.message_bytes);
-      if (!quoted)
+      if (!quoted) {
         co_await fail(quoted.error());
+      }
       quoted_user = std::move(*quoted);
     }
 
     std::string_view cleartext{password->data(), password->size()};
     auto verifier = detail::password_verifier(cleartext, user, *algorithm, configuration.iterations);
-    if (!verifier)
+    if (!verifier) {
       co_await fail(verifier.error());
+    }
     detail::SecretText{}.swap(*password);
     co_await cancellation_point();
     if constexpr (!Change) {
@@ -2667,8 +2936,9 @@ struct Connection::Impl {
     bool prepared,
     [[maybe_unused]] Borrow borrow = {})
   {
-    if (sql.size() > options.limits.message_bytes - 16 || parameters.size() > 65535)
+    if (sql.size() > options.limits.message_bytes - 16 || parameters.size() > 65535) {
       co_await fail(Error::resource_limit);
+    }
     detail::Writer request;
     if (!prepared) {
       auto types = parameters | std::views::transform([](const auto &parameter) {
@@ -2676,8 +2946,9 @@ struct Connection::Impl {
       });
 
       auto parsed = parse("", sql, types);
-      if (!parsed)
+      if (!parsed) {
         co_await fail(parsed.error());
+      }
 
       request = std::move(*parsed);
     }
@@ -2688,13 +2959,15 @@ struct Connection::Impl {
       parameters,
       format,
       options.limits.message_bytes);
-    if (!bound)
+    if (!bound) {
       co_await fail(bound.error());
+    }
 
     execution(request);
     auto results = co_await exchange<RetainErrors>(std::move(request), 1);
-    if (results.size() != 1)
+    if (results.size() != 1) {
       co_await fail(Error::protocol);
+    }
 
     co_return std::move(results.front());
   }
@@ -2703,11 +2976,13 @@ struct Connection::Impl {
   Task<void> prepare(Name name, Sql sql, Types types, [[maybe_unused]] Borrow borrow = {})
   {
     if (types.size() > 65535 || name.size() > options.limits.message_bytes / 2 ||
-      sql.size() > options.limits.message_bytes / 2)
+      sql.size() > options.limits.message_bytes / 2) {
       co_await fail(Error::resource_limit);
+    }
     auto parsed = parse(name, sql, types);
-    if (!parsed)
+    if (!parsed) {
       co_await fail(parsed.error());
+    }
 
     parsed->message('S');
     co_await exchange(std::move(*parsed), 0);
@@ -2715,10 +2990,12 @@ struct Connection::Impl {
 
   Task<ResultSet> describe(std::string name, bool portal, [[maybe_unused]] Borrow borrow = {})
   {
-    if (name.size() > options.limits.message_bytes - 8)
+    if (name.size() > options.limits.message_bytes - 8) {
       co_await fail(Error::resource_limit);
-    if (!detail::cstring_valid(name))
+    }
+    if (!detail::cstring_valid(name)) {
       co_await fail(std::errc::invalid_argument);
+    }
 
     detail::Writer body;
     body.integer(portal ? 'P' : 'S', 1);
@@ -2728,18 +3005,21 @@ struct Connection::Impl {
     request.message('S');
     const auto kind = portal ? ExchangeKind::portal_description : ExchangeKind::description;
     auto results = co_await exchange(std::move(request), 1, kind);
-    if (results.size() != 1)
+    if (results.size() != 1) {
       co_await fail(Error::protocol);
+    }
 
     co_return std::move(results.front());
   }
 
   Task<void> close_prepared(std::string name, [[maybe_unused]] Borrow borrow = {})
   {
-    if (name.size() > options.limits.message_bytes - 8)
+    if (name.size() > options.limits.message_bytes - 8) {
       co_await fail(Error::resource_limit);
-    if (!detail::cstring_valid(name))
+    }
+    if (!detail::cstring_valid(name)) {
       co_await fail(std::errc::invalid_argument);
+    }
 
     detail::Writer body;
     body.integer('S', 1);
@@ -2760,91 +3040,110 @@ struct Connection::Impl {
     for (;;) {
       auto message = co_await receive();
       auto handled = administrative(message);
-      if (!handled)
+      if (!handled) {
         co_await fail(handled.error());
-      if (*handled)
+      }
+      if (*handled) {
         continue;
+      }
 
       if (message.kind == 'Z') {
-        if (auto result = ready(message); !result)
+        if (auto result = ready(message); !result) {
           co_await fail(result.error());
-        if (!failed && index != outcomes.size())
+        }
+        if (!failed && index != outcomes.size()) {
           co_await fail(Error::protocol);
+        }
 
-        while (index < outcomes.size())
+        while (index < outcomes.size()) {
           outcomes[index++].aborted = true;
+        }
 
         co_return;
       }
 
-      if (failed || index >= outcomes.size())
+      if (failed || index >= outcomes.size()) {
         co_await fail(Error::protocol);
+      }
 
       retained += message.body.size() + sizeof(ResultSet);
-      if (retained > options.limits.result_bytes)
+      if (retained > options.limits.result_bytes) {
         co_await fail(Error::resource_limit);
+      }
 
       if (message.kind == 'E') {
         auto diagnostic = detail::diagnostic(message.body);
-        if (!diagnostic)
+        if (!diagnostic) {
           co_await fail(diagnostic.error());
+        }
 
-        if (sql_error(diagnostic->sqlstate()) == make_error_code(Error::protocol))
+        if (sql_error(diagnostic->sqlstate()) == make_error_code(Error::protocol)) {
           co_await fail(Error::protocol);
+        }
 
         error = *diagnostic;
         outcomes[index++].error = std::move(*diagnostic);
         current.reset();
         failed = true;
       } else if (message.kind == 'T') {
-        if (current)
+        if (current) {
           co_await fail(Error::protocol);
+        }
 
         current.emplace();
         auto columns = detail::columns(message.body, detail::ResultAccess::schema(*current));
-        if (!columns)
+        if (!columns) {
           co_await fail(columns.error());
+        }
 
         current->columns = std::move(*columns);
         static_cast<void>(detail::ResultAccess::row_schema(*current));
         current->kind = ResultKind::tuples;
       } else if (message.kind == 'D') {
-        if (!current)
+        if (!current) {
           co_await fail(Error::protocol);
+        }
 
         auto row = detail::row(
           message.body,
           current->columns,
           detail::ResultAccess::rows(*current),
           detail::ResultAccess::row_schema(*current));
-        if (!row)
+        if (!row) {
           co_await fail(row.error());
+        }
 
         retained += sizeof(Row) + row->size() * sizeof(Value);
-        if (retained > options.limits.result_bytes)
+        if (retained > options.limits.result_bytes) {
           co_await fail(Error::resource_limit);
+        }
 
         current->rows.push_back(std::move(*row));
       } else if (message.kind == 'C' || message.kind == 'I') {
-        if (!current)
+        if (!current) {
           current.emplace();
+        }
 
         detail::Reader reader{message.body};
-        if (message.kind == 'C')
+        if (message.kind == 'C') {
           current->command = reader.string();
-        if (!reader.empty())
+        }
+        if (!reader.empty()) {
           co_await fail(Error::protocol);
+        }
 
-        if (message.kind == 'I')
+        if (message.kind == 'I') {
           current->kind = ResultKind::empty_query;
-        else if (current->kind != ResultKind::tuples)
+        } else if (current->kind != ResultKind::tuples) {
           current->kind = ResultKind::command;
+        }
         observe_result(*current);
         outcomes[index++].result = std::move(*current);
         current.reset();
       } else if (message.kind == 'n' || message.kind == '1' || message.kind == '2') {
-        if (!message.body.empty())
+        if (!message.body.empty()) {
           co_await fail(Error::protocol);
+        }
       } else {
         co_await fail(Error::protocol);
       }
@@ -2854,47 +3153,57 @@ struct Connection::Impl {
   Task<std::vector<Outcome>> batch(std::vector<Command> commands, [[maybe_unused]] Borrow borrow = {})
   {
     co_await cancellation_point();
-    if (copy != CopyMode::none)
+    if (copy != CopyMode::none) {
       co_await fail(Error::busy);
-    if (options.replication != Replication::disabled)
+    }
+    if (options.replication != Replication::disabled) {
       co_await fail(std::errc::operation_not_supported);
-    if (commands.empty())
+    }
+    if (commands.empty()) {
       co_return std::vector<Outcome>{};
-    if (commands.size() > 65535)
+    }
+    if (commands.size() > 65535) {
       co_await fail(Error::resource_limit);
+    }
 
     detail::Writer request;
     for (const auto &command : commands) {
-      if (command.sql.size() > options.limits.message_bytes - 16 || command.parameters.size() > 65535)
+      if (command.sql.size() > options.limits.message_bytes - 16 || command.parameters.size() > 65535) {
         co_await fail(Error::resource_limit);
+      }
 
       std::vector<u32> types;
-      for (const auto &parameter : command.parameters)
+      for (const auto &parameter : command.parameters) {
         types.push_back(parameter.type);
+      }
 
       auto parsed = parse("", command.sql, types);
-      if (!parsed)
+      if (!parsed) {
         co_await fail(parsed.error());
+      }
 
       detail::Writer statement = std::move(*parsed);
       if (auto bound = detail::bind(statement, "", command.parameters, command.format, options.limits.message_bytes);
-        !bound)
+        !bound) {
         co_await fail(bound.error());
+      }
 
       execution(statement);
       // One Sync covers the batch, preserving PostgreSQL's abort-until-Sync semantics.
       statement.bytes.resize(statement.bytes.size() - 5);
       if (statement.bytes.size() > options.limits.message_bytes ||
-        statement.bytes.size() > options.limits.result_bytes - request.bytes.size())
+        statement.bytes.size() > options.limits.result_bytes - request.bytes.size()) {
         co_await fail(Error::resource_limit);
+      }
 
       request.raw(statement.bytes);
     }
 
     request.message('S');
     Guard guard{*this};
-    if (auto result = guard.acquire(); !result)
+    if (auto result = guard.acquire(); !result) {
       co_await fail(result.error());
+    }
     co_await guard.capture();
 
     error = {};
@@ -2903,8 +3212,9 @@ struct Connection::Impl {
     // Read while sending: either side may otherwise fill the peer's socket buffers.
     std::error_code failure;
     auto cancel_peer = [this, &failure](weave::Error error) noexcept {
-      if (!failure)
+      if (!failure) {
         failure = error;
+      }
       connected = false;
       static_cast<void>(std::visit(
         [](auto &stream) {
@@ -2915,8 +3225,9 @@ struct Connection::Impl {
     auto completed = co_await as_result(
       when_all(write(request.bytes).on_error(cancel_peer), receive_batch(outcomes).on_error(cancel_peer)));
     // Argument-order join errors must not mask the cause with induced sibling cancellation.
-    if (!completed)
+    if (!completed) {
       co_await fail(failure ? failure : completed.error());
+    }
     guard.completed = true;
     co_return outcomes;
   }
@@ -2951,13 +3262,16 @@ struct Connection::Impl {
       while (!completed) {
         auto message = co_await receive();
         auto handled = administrative(message);
-        if (!handled)
+        if (!handled) {
           co_await fail(handled.error());
-        if (*handled)
+        }
+        if (*handled) {
           continue;
+        }
 
-        if (entry.chunk_rows && message.kind == 'C' && !delivery.result.outcome.result->rows.empty())
+        if (entry.chunk_rows && message.kind == 'C' && !delivery.result.outcome.result->rows.empty()) {
           co_await buffer.emit();
+        }
 
         if (entry.chunk_rows && (message.kind == 'C' || message.kind == 'E')) {
           pipeline_state.release(std::exchange(buffer.schema_bytes, 0));
@@ -2970,15 +3284,18 @@ struct Connection::Impl {
           co_await buffer.initialize(false);
         }
 
-        if (message.kind != 'D')
+        if (message.kind != 'D') {
           co_await buffer.reserve(message.body.size());
+        }
 
         if (message.kind == 'E' && entry.kind != PipelineKind::sync) {
           auto diagnostic = detail::diagnostic(message.body);
-          if (!diagnostic)
+          if (!diagnostic) {
             co_await fail(diagnostic.error());
-          if (sql_error(diagnostic->sqlstate()) == make_error_code(Error::protocol))
+          }
+          if (sql_error(diagnostic->sqlstate()) == make_error_code(Error::protocol)) {
             co_await fail(Error::protocol);
+          }
 
           error = *diagnostic;
           delivery.result.outcome.result.reset();
@@ -2988,36 +3305,42 @@ struct Connection::Impl {
           continue;
         }
 
-        if (message.kind == 'G' || message.kind == 'H' || message.kind == 'W')
+        if (message.kind == 'G' || message.kind == 'H' || message.kind == 'W') {
           co_await fail(Error::unexpected_copy);
+        }
 
         switch (step) {
         case PipelineStep::parse:
-          if (message.kind != '1' || !message.body.empty())
+          if (message.kind != '1' || !message.body.empty()) {
             co_await fail(Error::protocol);
+          }
 
           completed = entry.kind == PipelineKind::prepare;
           step = PipelineStep::bind;
           break;
 
         case PipelineStep::bind:
-          if (message.kind != '2' || !message.body.empty())
+          if (message.kind != '2' || !message.body.empty()) {
             co_await fail(Error::protocol);
+          }
 
           step = PipelineStep::description;
           break;
 
         case PipelineStep::parameters: {
-          if (message.kind != 't')
+          if (message.kind != 't') {
             co_await fail(Error::protocol);
+          }
 
           detail::Reader reader{message.body};
           auto count = reader.integer(2);
           auto &types = delivery.result.outcome.result->parameter_types;
-          for (u32 index = 0; index < count && reader.valid(); ++index)
+          for (u32 index = 0; index < count && reader.valid(); ++index) {
             types.push_back(reader.integer());
-          if (!reader.empty())
+          }
+          if (!reader.empty()) {
             co_await fail(Error::protocol);
+          }
 
           step = PipelineStep::description;
           break;
@@ -3028,8 +3351,9 @@ struct Connection::Impl {
                                                                                       : ResultKind::command;
           if (message.kind == 'T') {
             auto columns = detail::columns(message.body, detail::ResultAccess::schema(*delivery.result.outcome.result));
-            if (!columns)
+            if (!columns) {
               co_await fail(columns.error());
+            }
             auto metadata = columns->size() * sizeof(Column);
             co_await buffer.reserve(metadata);
 
@@ -3042,8 +3366,9 @@ struct Connection::Impl {
               buffer.schema = static_cast<std::vector<Column>>(delivery.result.outcome.result->columns);
             }
             row_description = true;
-            if (entry.kind != PipelineKind::describe)
+            if (entry.kind != PipelineKind::describe) {
               delivery.result.outcome.result->kind = ResultKind::tuples;
+            }
           } else if (message.kind != 'n' || !message.body.empty()) {
             co_await fail(Error::protocol);
           }
@@ -3060,8 +3385,9 @@ struct Connection::Impl {
               delivery.result.outcome.result->columns,
               detail::ResultAccess::rows(*delivery.result.outcome.result),
               detail::ResultAccess::row_schema(*delivery.result.outcome.result));
-            if (!row)
+            if (!row) {
               co_await fail(row.error());
+            }
             auto size = message.body.size() + sizeof(Row) + row->size() * sizeof(Value);
             co_await buffer.reserve(size);
 
@@ -3074,19 +3400,22 @@ struct Connection::Impl {
                 delivery.result.outcome.result->columns,
                 std::move(arena),
                 detail::ResultAccess::row_schema(*delivery.result.outcome.result));
-              if (!row)
+              if (!row) {
                 co_await fail(row.error());
+              }
             }
 
             auto &rows = delivery.result.outcome.result->rows;
             rows.push_back(std::move(*row));
-            if (entry.chunk_rows && rows.size() >= entry.chunk_rows)
+            if (entry.chunk_rows && rows.size() >= entry.chunk_rows) {
               co_await buffer.emit();
+            }
           } else if (message.kind == 'C') {
             detail::Reader reader{message.body};
             delivery.result.outcome.result->command = reader.string();
-            if (!reader.empty())
+            if (!reader.empty()) {
               co_await fail(Error::protocol);
+            }
 
             delivery.result.outcome.result->kind = row_description ? ResultKind::tuples : ResultKind::command;
             completed = true;
@@ -3100,17 +3429,20 @@ struct Connection::Impl {
         }
 
         case PipelineStep::close:
-          if (message.kind != '3' || !message.body.empty())
+          if (message.kind != '3' || !message.body.empty()) {
             co_await fail(Error::protocol);
+          }
 
           completed = true;
           break;
 
         case PipelineStep::sync:
-          if (message.kind != 'Z')
+          if (message.kind != 'Z') {
             co_await fail(Error::protocol);
-          if (auto result = ready(message); !result)
+          }
+          if (auto result = ready(message); !result) {
             co_await fail(result.error());
+          }
 
           delivery.result.transaction = transaction;
           aborted = false;
@@ -3134,23 +3466,28 @@ struct Connection::Impl {
   Task<CopyFormat> start_copy(std::string sql, [[maybe_unused]] Borrow borrow = {})
   {
     co_await cancellation_point();
-    if (copy != CopyMode::none)
+    if (copy != CopyMode::none) {
       co_await fail(Error::busy);
-    if (!detail::cstring_valid(sql))
+    }
+    if (!detail::cstring_valid(sql)) {
       co_await fail(std::errc::invalid_argument);
-    if (sql.size() > options.limits.message_bytes - 1)
+    }
+    if (sql.size() > options.limits.message_bytes - 1) {
       co_await fail(Error::resource_limit);
+    }
 
     detail::Writer body;
     body.string(sql);
     detail::Writer request;
     request.message('Q', body);
-    if (request.bytes.size() > options.limits.message_bytes)
+    if (request.bytes.size() > options.limits.message_bytes) {
       co_await fail(Error::resource_limit);
+    }
 
     Guard guard{*this};
-    if (auto result = guard.acquire(); !result)
+    if (auto result = guard.acquire(); !result) {
       co_await fail(result.error());
+    }
     co_await guard.capture();
 
     error = {};
@@ -3163,32 +3500,39 @@ struct Connection::Impl {
     for (;;) {
       auto message = co_await receive();
       auto handled = administrative(message);
-      if (!handled)
+      if (!handled) {
         co_await fail(handled.error());
-      if (*handled)
+      }
+      if (*handled) {
         continue;
+      }
 
       if (message.kind == 'E') {
         auto diagnostic = detail::diagnostic(message.body);
-        if (!diagnostic)
+        if (!diagnostic) {
           co_await fail(diagnostic.error());
+        }
 
         error = std::move(*diagnostic);
         failure = sql_error(error.sqlstate());
-        if (failure == make_error_code(Error::protocol))
+        if (failure == make_error_code(Error::protocol)) {
           co_await fail(Error::protocol);
+        }
       } else if (message.kind == 'Z' && failure) {
-        if (auto result = ready(message); !result)
+        if (auto result = ready(message); !result) {
           co_await fail(result.error());
+        }
 
         guard.completed = true;
         co_await fail(failure);
       } else if (!failure && (message.kind == 'G' || message.kind == 'H' || message.kind == 'W')) {
         auto format = copy_format(message);
-        if (!format)
+        if (!format) {
           co_await fail(format.error());
-        if (copy_generation == std::numeric_limits<u64>::max())
+        }
+        if (copy_generation == std::numeric_limits<u64>::max()) {
           co_await fail(Error::resource_limit);
+        }
         ++copy_generation;
         if (message.kind == 'G') {
           copy = CopyMode::input;
@@ -3208,22 +3552,26 @@ struct Connection::Impl {
   Task<void> write_copy(std::span<const std::byte> data, u64 generation, [[maybe_unused]] Borrow borrow = {})
   {
     co_await cancellation_point();
-    if (generation != copy_generation || (copy != CopyMode::input && copy != CopyMode::both) || copy_send_done)
+    if (generation != copy_generation || (copy != CopyMode::input && copy != CopyMode::both) || copy_send_done) {
       co_await fail(std::errc::invalid_argument);
-    if (data.size() > options.limits.message_bytes)
+    }
+    if (data.size() > options.limits.message_bytes) {
       co_await fail(Error::resource_limit);
+    }
 
     std::optional<Semaphore::Permit> permit;
     if (copy == CopyMode::both) {
       permit.emplace(co_await copy_send.acquire());
-      if (generation != copy_generation || copy != CopyMode::both || copy_send_done)
+      if (generation != copy_generation || copy != CopyMode::both || copy_send_done) {
         co_await fail(std::errc::invalid_argument);
+      }
     }
 
     Guard guard{*this};
     guard.sender = copy == CopyMode::both;
-    if (auto result = guard.acquire(); !result)
+    if (auto result = guard.acquire(); !result) {
       co_await fail(result.error());
+    }
     co_await guard.capture();
 
     detail::Writer body;
@@ -3237,16 +3585,19 @@ struct Connection::Impl {
   Task<void> finish_copy_send(u64 generation, [[maybe_unused]] Borrow borrow = {})
   {
     co_await cancellation_point();
-    if (generation != copy_generation || copy != CopyMode::both)
+    if (generation != copy_generation || copy != CopyMode::both) {
       co_await fail(std::errc::invalid_argument);
+    }
 
     auto permit = co_await copy_send.acquire();
-    if (generation != copy_generation || copy != CopyMode::both)
+    if (generation != copy_generation || copy != CopyMode::both) {
       co_await fail(std::errc::invalid_argument);
+    }
     Guard guard{*this};
     guard.sender = true;
-    if (auto status = guard.acquire(); !status)
+    if (auto status = guard.acquire(); !status) {
       co_await fail(status.error());
+    }
     co_await guard.capture();
     if (copy_send_done) {
       guard.completed = true;
@@ -3277,28 +3628,34 @@ struct Connection::Impl {
     for (;;) {
       auto message = co_await receive(false, buffer);
       auto handled = administrative(message);
-      if (!handled)
+      if (!handled) {
         co_await fail(handled.error());
-      if (*handled)
+      }
+      if (*handled) {
         continue;
+      }
 
       if (message.kind == 'E') {
         auto diagnostic = detail::diagnostic(message.body);
-        if (!diagnostic)
+        if (!diagnostic) {
           co_await fail(diagnostic.error());
+        }
 
         error = std::move(*diagnostic);
         failure = sql_error(error.sqlstate());
-        if (failure == make_error_code(Error::protocol))
+        if (failure == make_error_code(Error::protocol)) {
           co_await fail(Error::protocol);
-        if (duplex)
+        }
+        if (duplex) {
           co_await fail(failure);
+        }
         done = true;
       } else if (!done && message.kind == 'd') {
-        if constexpr (IntoBuffer)
+        if constexpr (IntoBuffer) {
           co_return *message.copied;
-        else
+        } else {
           co_return std::move(message.body);
+        }
       } else if (!done && message.kind == 'c' && message.body.empty()) {
         done = true;
         if (duplex) {
@@ -3310,8 +3667,9 @@ struct Connection::Impl {
         continue;
       } else if (duplex && done && !failure && message.kind == 'T' && !description && !command && results.empty()) {
         auto columns = detail::columns(message.body, detail::ResultAccess::schema(result));
-        if (!columns)
+        if (!columns) {
           co_await fail(columns.error());
+        }
 
         result.columns = std::move(*columns);
         static_cast<void>(detail::ResultAccess::row_schema(result));
@@ -3323,16 +3681,18 @@ struct Connection::Impl {
           result.columns,
           detail::ResultAccess::rows(result),
           detail::ResultAccess::row_schema(result));
-        if (!row)
+        if (!row) {
           co_await fail(row.error());
+        }
 
         retained += message.body.size() + sizeof(Row) + row->size() * sizeof(Value);
         result.rows.push_back(std::move(*row));
       } else if (done && !failure && message.kind == 'C' && (!command || (duplex && results.size() < 2))) {
         detail::Reader reader{message.body};
         result.command = reader.string();
-        if (!reader.empty())
+        if (!reader.empty()) {
           co_await fail(Error::protocol);
+        }
 
         command = true;
         retained += message.body.size() + sizeof(ResultSet);
@@ -3342,36 +3702,43 @@ struct Connection::Impl {
         result = {};
         description = false;
       } else if (done && message.kind == 'Z' && (command || failure)) {
-        if (auto status = ready(message); !status)
+        if (auto status = ready(message); !status) {
           co_await fail(status.error());
+        }
 
         copy = CopyMode::none;
-        if (results.empty() && failure)
+        if (results.empty() && failure) {
           results.emplace_back();
+        }
         copied = std::move(results);
-        if (failure)
+        if (failure) {
           co_await fail(failure);
+        }
 
         co_return std::nullopt;
       } else {
         co_await fail(Error::protocol);
       }
-      if (retained > options.limits.result_bytes)
+      if (retained > options.limits.result_bytes) {
         co_await fail(Error::resource_limit);
+      }
     }
   }
 
   Task<std::optional<std::vector<std::byte>>> read_copy(u64 generation, [[maybe_unused]] Borrow borrow = {})
   {
     co_await cancellation_point();
-    if (generation != copy_generation || (copy != CopyMode::output && copy != CopyMode::both))
+    if (generation != copy_generation || (copy != CopyMode::output && copy != CopyMode::both)) {
       co_await fail(std::errc::invalid_argument);
-    if (copy_remaining != 0)
+    }
+    if (copy_remaining != 0) {
       co_await fail(Error::busy);
+    }
 
     Guard guard{*this};
-    if (auto result = guard.acquire(); !result)
+    if (auto result = guard.acquire(); !result) {
       co_await fail(result.error());
+    }
     co_await guard.capture();
 
     if (copy == CopyMode::both && copy_receive_done) {
@@ -3381,8 +3748,9 @@ struct Connection::Impl {
 
     auto result = co_await as_result(copy_response(true));
     guard.completed = result.has_value() || copy == CopyMode::none;
-    if (!result)
+    if (!result) {
       co_await fail(result.error());
+    }
 
     co_return std::move(*result);
   }
@@ -3390,12 +3758,14 @@ struct Connection::Impl {
   Task<std::optional<CopyRead>> read_copy(std::span<std::byte> buffer, u64 generation, [[maybe_unused]] Borrow borrow)
   {
     co_await cancellation_point();
-    if (buffer.empty() || generation != copy_generation || (copy != CopyMode::output && copy != CopyMode::both))
+    if (buffer.empty() || generation != copy_generation || (copy != CopyMode::output && copy != CopyMode::both)) {
       co_await fail(std::errc::invalid_argument);
+    }
 
     Guard guard{*this};
-    if (auto result = guard.acquire(); !result)
+    if (auto result = guard.acquire(); !result) {
       co_await fail(result.error());
+    }
     co_await guard.capture();
 
     if (copy == CopyMode::both && copy_receive_done) {
@@ -3405,8 +3775,9 @@ struct Connection::Impl {
 
     auto result = co_await as_result(copy_response<true>(true, buffer));
     guard.completed = result.has_value() || copy == CopyMode::none;
-    if (!result)
+    if (!result) {
       co_await fail(result.error());
+    }
 
     co_return *result;
   }
@@ -3415,25 +3786,31 @@ struct Connection::Impl {
   {
     co_await cancellation_point();
     if (generation != copy_generation || (copy != CopyMode::input && copy != CopyMode::both) ||
-      (failure && !detail::cstring_valid(*failure)))
+      (failure && !detail::cstring_valid(*failure))) {
       co_await fail(std::errc::invalid_argument);
-    if (copy == CopyMode::both && failure)
+    }
+    if (copy == CopyMode::both && failure) {
       co_await fail(std::errc::operation_not_supported);
-    if (failure && failure->size() > options.limits.message_bytes - 1)
+    }
+    if (failure && failure->size() > options.limits.message_bytes - 1) {
       co_await fail(Error::resource_limit);
+    }
 
     Guard guard{*this};
-    if (auto result = guard.acquire(); !result)
+    if (auto result = guard.acquire(); !result) {
       co_await fail(result.error());
+    }
     co_await guard.capture();
 
     if (copy == CopyMode::both) {
       co_await finish_copy_send(generation);
       std::array<std::byte, 4096> discarded;
-      while (copy_remaining != 0)
+      while (copy_remaining != 0) {
         static_cast<void>(co_await receive(false, discarded));
-      while (!copy_receive_done)
+      }
+      while (!copy_receive_done) {
         static_cast<void>(co_await copy_response(true));
+      }
     } else {
       detail::Writer request;
       if (failure) {
@@ -3449,8 +3826,9 @@ struct Connection::Impl {
 
     auto result = co_await as_result(copy_response(false));
     guard.completed = copy == CopyMode::none;
-    if (!result)
+    if (!result) {
       co_await fail(result.error());
+    }
 
     co_return ResultSet{copied->back()};
   }
@@ -3458,14 +3836,17 @@ struct Connection::Impl {
   Task<void> start_rows(std::string sql, [[maybe_unused]] Borrow borrow = {})
   {
     co_await cancellation_point();
-    if (copy != CopyMode::none)
+    if (copy != CopyMode::none) {
       co_await fail(Error::busy);
-    if (!detail::cstring_valid(sql) || sql.size() > options.limits.message_bytes - 1)
+    }
+    if (!detail::cstring_valid(sql) || sql.size() > options.limits.message_bytes - 1) {
       co_await fail(std::errc::invalid_argument);
+    }
 
     Guard guard{*this};
-    if (auto result = guard.acquire(); !result)
+    if (auto result = guard.acquire(); !result) {
       co_await fail(result.error());
+    }
     co_await guard.capture();
 
     detail::Writer body;
@@ -3485,68 +3866,82 @@ struct Connection::Impl {
   Task<std::optional<Row>> read_row([[maybe_unused]] Borrow borrow = {})
   {
     co_await cancellation_point();
-    if (copy != CopyMode::rows)
+    if (copy != CopyMode::rows) {
       co_await fail(std::errc::invalid_argument);
+    }
 
     Guard guard{*this};
-    if (auto result = guard.acquire(); !result)
+    if (auto result = guard.acquire(); !result) {
       co_await fail(result.error());
+    }
     co_await guard.capture();
 
     std::error_code failure;
     for (;;) {
       auto message = co_await receive();
       auto handled = administrative(message);
-      if (!handled)
+      if (!handled) {
         co_await fail(handled.error());
-      if (*handled)
+      }
+      if (*handled) {
         continue;
+      }
 
       if (message.kind == 'E') {
         auto diagnostic = detail::diagnostic(message.body);
-        if (!diagnostic)
+        if (!diagnostic) {
           co_await fail(diagnostic.error());
+        }
 
         error = std::move(*diagnostic);
         failure = sql_error(error.sqlstate());
-        if (failure == make_error_code(Error::protocol))
+        if (failure == make_error_code(Error::protocol)) {
           co_await fail(Error::protocol);
+        }
       } else if (message.kind == 'Z') {
-        if (streaming_description && !failure)
+        if (streaming_description && !failure) {
           co_await fail(Error::protocol);
-        if (auto result = ready(message); !result)
+        }
+        if (auto result = ready(message); !result) {
           co_await fail(result.error());
+        }
 
         copy = CopyMode::none;
         guard.completed = true;
-        if (failure)
+        if (failure) {
           co_await fail(failure);
+        }
 
         co_return std::nullopt;
       } else if (!failure && message.kind == 'T') {
-        if (streaming_description)
+        if (streaming_description) {
           co_await fail(Error::protocol);
+        }
         auto columns = detail::columns(message.body);
-        if (!columns)
+        if (!columns) {
           co_await fail(columns.error());
+        }
 
         streaming_columns = std::move(*columns);
         streaming_schema = detail::make_row_schema(streaming_columns);
         streaming_description = true;
       } else if (!failure && message.kind == 'D') {
-        if (!streaming_description)
+        if (!streaming_description) {
           co_await fail(Error::protocol);
+        }
         auto row = detail::row(message.body, streaming_columns, {}, streaming_schema);
-        if (!row)
+        if (!row) {
           co_await fail(row.error());
+        }
 
         guard.completed = true;
         co_return std::move(*row);
       } else if (!failure && message.kind == 'C') {
         detail::Reader reader{message.body};
         reader.string();
-        if (!reader.empty())
+        if (!reader.empty()) {
           co_await fail(Error::protocol);
+        }
 
         streaming_description = false;
       } else if (!failure && message.kind == 'I' && message.body.empty()) {
@@ -3563,23 +3958,30 @@ struct Connection::Impl {
     std::vector<Parameter> parameters,
     [[maybe_unused]] Borrow borrow = {})
   {
-    if (options.replication != Replication::disabled)
+    if (options.replication != Replication::disabled) {
       co_await fail(std::errc::operation_not_supported);
-    if (transaction != Transaction::active || name.empty() || !detail::cstring_valid(name))
+    }
+    if (transaction != Transaction::active || name.empty() || !detail::cstring_valid(name)) {
       co_await fail(std::errc::invalid_argument);
+    }
     if (name.size() > options.limits.message_bytes / 2 || sql.size() > options.limits.message_bytes / 2 ||
-      parameters.size() > 65535)
+      parameters.size() > 65535) {
       co_await fail(Error::resource_limit);
+    }
 
     std::vector<u32> types;
-    for (const auto &parameter : parameters)
+    for (const auto &parameter : parameters) {
       types.push_back(parameter.type);
+    }
 
     auto request = parse("", sql, types);
-    if (!request)
+    if (!request) {
       co_await fail(request.error());
-    if (auto result = detail::bind(*request, "", parameters, Format::text, options.limits.message_bytes, name); !result)
+    }
+    if (auto result = detail::bind(*request, "", parameters, Format::text, options.limits.message_bytes, name);
+      !result) {
       co_await fail(result.error());
+    }
 
     detail::Writer description;
     description.integer('P', 1);
@@ -3587,20 +3989,24 @@ struct Connection::Impl {
     request->message('D', description);
     request->message('S');
     auto results = co_await exchange(std::move(*request), 1, ExchangeKind::description);
-    if (results.size() != 1)
+    if (results.size() != 1) {
       co_await fail(Error::protocol);
+    }
 
     co_return std::move(results.front());
   }
 
   Task<ResultSet> fetch(std::string name, u32 rows, [[maybe_unused]] Borrow borrow = {})
   {
-    if (options.replication != Replication::disabled)
+    if (options.replication != Replication::disabled) {
       co_await fail(std::errc::operation_not_supported);
-    if (transaction != Transaction::active || name.empty() || !rows || !detail::cstring_valid(name))
+    }
+    if (transaction != Transaction::active || name.empty() || !rows || !detail::cstring_valid(name)) {
       co_await fail(std::errc::invalid_argument);
-    if (name.size() > options.limits.message_bytes / 2)
+    }
+    if (name.size() > options.limits.message_bytes / 2) {
       co_await fail(Error::resource_limit);
+    }
 
     detail::Writer description;
     description.integer('P', 1);
@@ -3613,16 +4019,18 @@ struct Connection::Impl {
     request.message('E', execution);
     request.message('S');
     auto results = co_await exchange(std::move(request), 1, ExchangeKind::fetch);
-    if (results.size() != 1)
+    if (results.size() != 1) {
       co_await fail(Error::protocol);
+    }
 
     co_return std::move(results.front());
   }
 
   Task<void> close_portal(std::string name, [[maybe_unused]] Borrow borrow = {})
   {
-    if (!detail::cstring_valid(name) || name.size() > options.limits.message_bytes - 8)
+    if (!detail::cstring_valid(name) || name.size() > options.limits.message_bytes - 8) {
       co_await fail(std::errc::invalid_argument);
+    }
 
     detail::Writer body;
     body.integer('P', 1);
@@ -3636,31 +4044,37 @@ struct Connection::Impl {
   Task<Notification> wait_notification([[maybe_unused]] Borrow borrow = {})
   {
     co_await cancellation_point();
-    if (copy != CopyMode::none)
+    if (copy != CopyMode::none) {
       co_await fail(Error::busy);
+    }
 
     Guard guard{*this};
-    if (auto result = guard.acquire(); !result)
+    if (auto result = guard.acquire(); !result) {
       co_await fail(result.error());
+    }
     co_await guard.capture();
 
     while (notifications.empty()) {
       auto message = co_await receive();
       if (message.kind == 'A') {
         auto value = detail::notification(message.body);
-        if (!value)
+        if (!value) {
           co_await fail(value.error());
-        if (notification_receiver)
+        }
+        if (notification_receiver) {
           notification_receiver->deliver(*value);
+        }
 
         guard.completed = true;
         co_return std::move(*value);
       }
       auto handled = administrative(message);
-      if (!handled)
+      if (!handled) {
         co_await fail(handled.error());
-      if (!*handled)
+      }
+      if (!*handled) {
         co_await fail(Error::protocol);
+      }
     }
 
     auto value = std::move(notifications.front());
@@ -3673,23 +4087,28 @@ struct Connection::Impl {
   Task<void> disconnect([[maybe_unused]] Borrow borrow = {})
   {
     co_await cancellation_point();
-    if (copy == CopyMode::pipeline || copy == CopyMode::both || copy == CopyMode::exchange)
+    if (copy == CopyMode::pipeline || copy == CopyMode::both || copy == CopyMode::exchange) {
       co_await fail(Error::busy);
+    }
     Guard guard{*this};
-    if (auto result = guard.acquire(); !result)
+    if (auto result = guard.acquire(); !result) {
       co_await fail(result.error());
+    }
     co_await guard.capture();
 
     detail::Writer request;
     request.message('X');
     co_await write(request.bytes);
-    if (auto *secured = std::get_if<TlsStream<TcpStream>>(&transport))
+    if (auto *secured = std::get_if<TlsStream<TcpStream>>(&transport)) {
       co_await secured->shutdown_send();
-    if (auto *secured = std::get_if<detail::GssStream>(&transport))
+    }
+    if (auto *secured = std::get_if<detail::GssStream>(&transport)) {
       co_await secured->finish();
+    }
 
-    if (auto result = close_transport(); !result)
+    if (auto result = close_transport(); !result) {
       co_await fail(result.error());
+    }
 
     guard.completed = true;
   }
@@ -3701,18 +4120,22 @@ struct Connection::Impl {
     [[maybe_unused]] Borrow borrow = {})
   {
     co_await cancellation_point();
-    if (copy != CopyMode::none)
+    if (copy != CopyMode::none) {
       co_await fail(Error::busy);
-    if (options.replication != Replication::disabled)
+    }
+    if (options.replication != Replication::disabled) {
       co_await fail(std::errc::operation_not_supported);
+    }
 
     auto request = detail::function_call(function, parameters, format, options.limits.message_bytes);
-    if (!request)
+    if (!request) {
       co_await fail(request.error());
+    }
 
     Guard guard{*this};
-    if (auto result = guard.acquire(); !result)
+    if (auto result = guard.acquire(); !result) {
       co_await fail(result.error());
+    }
     co_await guard.capture();
 
     error = {};
@@ -3723,14 +4146,17 @@ struct Connection::Impl {
     for (;;) {
       auto message = co_await receive();
       auto handled = administrative(message);
-      if (!handled)
+      if (!handled) {
         co_await fail(handled.error());
-      if (*handled)
+      }
+      if (*handled) {
         continue;
+      }
 
       if (message.kind == 'V') {
-        if (value || failure)
+        if (value || failure) {
           co_await fail(Error::protocol);
+        }
 
         detail::Reader reader{message.body};
         auto size = reader.integer();
@@ -3738,34 +4164,42 @@ struct Connection::Impl {
         value->format = format;
         if (size != 0xffffffff) {
           auto bytes = reader.take(size);
-          if (!reader.valid())
+          if (!reader.valid()) {
             co_await fail(Error::protocol);
+          }
 
           value->data.emplace(reinterpret_cast<const char *>(bytes.data()), bytes.size());
         }
-        if (!reader.empty())
+        if (!reader.empty()) {
           co_await fail(Error::protocol);
+        }
       } else if (message.kind == 'E') {
-        if (value || failure)
+        if (value || failure) {
           co_await fail(Error::protocol);
+        }
 
         auto diagnostic = detail::diagnostic(message.body);
-        if (!diagnostic)
+        if (!diagnostic) {
           co_await fail(diagnostic.error());
+        }
 
         error = std::move(*diagnostic);
         failure = sql_error(error.sqlstate());
-        if (failure == make_error_code(Error::protocol))
+        if (failure == make_error_code(Error::protocol)) {
           co_await fail(Error::protocol);
+        }
       } else if (message.kind == 'Z') {
-        if (auto result = ready(message); !result)
+        if (auto result = ready(message); !result) {
           co_await fail(result.error());
-        if (!value && !failure)
+        }
+        if (!value && !failure) {
           co_await fail(Error::protocol);
+        }
 
         guard.completed = true;
-        if (failure)
+        if (failure) {
           co_await fail(failure);
+        }
 
         co_return std::move(*value);
       } else {
@@ -3801,8 +4235,9 @@ struct Exchange::Impl {
     explicit Lease(Impl &state) noexcept : owner(&state), connection(state.connection), generation(state.generation)
     {
       owner->borrowers.fetch_add(1, std::memory_order_relaxed);
-      if (connection)
+      if (connection) {
         connection->borrowers.fetch_add(1, std::memory_order_relaxed);
+      }
     }
 
     Lease(Lease &&other) noexcept
@@ -3814,8 +4249,9 @@ struct Exchange::Impl {
 
     ~Lease()
     {
-      if (!owner)
+      if (!owner) {
         return;
+      }
       if (connection) {
         auto count = connection->borrowers.fetch_sub(1, std::memory_order_acq_rel);
         weave::detail::require(count != 0);
@@ -3833,17 +4269,20 @@ struct Exchange::Impl {
   ~Impl()
   {
     weave::detail::require(borrowers.load(std::memory_order_acquire) == 0);
-    if (!connection)
+    if (!connection) {
       return;
-    if (!completed)
+    }
+    if (!completed) {
       static_cast<void>(connection->close_transport());
+    }
     connection->copy = CopyMode::none;
   }
 
   Result<void> charge(std::size_t bytes)
   {
-    if (bytes > connection->options.limits.result_bytes - retained)
+    if (bytes > connection->options.limits.result_bytes - retained) {
       return std::unexpected(make_error_code(Error::resource_limit));
+    }
     retained += bytes;
     return {};
   }
@@ -3865,14 +4304,17 @@ struct Exchange::Impl {
   Task<std::optional<ExchangeEvent>> next([[maybe_unused]] Lease borrow)
   {
     co_await cancellation_point();
-    if (completed)
+    if (completed) {
       co_return std::nullopt;
-    if (!connection)
+    }
+    if (!connection) {
       co_await fail(Error::closed);
+    }
 
     Connection::Impl::Guard guard{*connection};
-    if (auto status = guard.acquire(); !status)
+    if (auto status = guard.acquire(); !status) {
       co_await fail(status.error());
+    }
     co_await guard.capture();
 
     std::error_code failure;
@@ -3880,18 +4322,21 @@ struct Exchange::Impl {
       auto message = pending ? std::move(*pending) : co_await connection->receive();
       pending.reset();
       auto handled = connection->administrative(message);
-      if (!handled)
+      if (!handled) {
         co_await fail(handled.error());
-      if (*handled)
+      }
+      if (*handled) {
         continue;
+      }
 
       bool copy_tail = direction && send_done && receive_done;
       bool copy_start = message.kind == 'G' || message.kind == 'H' || message.kind == 'W';
       bool replication_boundary = connection->options.replication != Replication::disabled &&
         (message.kind == 'T' || copy_start);
       if (!failure && replication_boundary && description && (!direction || copy_tail)) {
-        if (auto status = charge(message.body.size()); !status)
+        if (auto status = charge(message.body.size()); !status) {
           co_await fail(status.error());
+        }
         pending.emplace(std::move(message));
         result.kind = ResultKind::row_chunk;
         connection->observe_result(result);
@@ -3905,47 +4350,59 @@ struct Exchange::Impl {
       }
       if (message.kind == 'E' && !failure) {
         auto diagnostic = detail::diagnostic(message.body);
-        if (!diagnostic)
+        if (!diagnostic) {
           co_await fail(diagnostic.error());
+        }
         connection->error = std::move(*diagnostic);
         failure = sql_error(connection->error.sqlstate());
-        if (failure == make_error_code(Error::protocol))
+        if (failure == make_error_code(Error::protocol)) {
           co_await fail(failure);
+        }
         // A bidirectional sender may still be active or deferred. Do not race it with recovery.
-        if (direction && *direction == CopyDirection::both)
+        if (direction && *direction == CopyDirection::both) {
           co_await fail(failure);
+        }
         if (direction && *direction == CopyDirection::input &&
-          (connection->copy_writing.load(std::memory_order_acquire) || borrowers.load(std::memory_order_acquire) != 1))
+          (connection->copy_writing.load(std::memory_order_acquire) ||
+            borrowers.load(std::memory_order_acquire) != 1)) {
           co_await fail(failure);
+        }
         result = {};
         retained = 0;
         schema_bytes = 0;
         description = false;
         direction.reset();
       } else if (message.kind == 'Z') {
-        if (description || direction || (!command_seen && !failure))
+        if (description || direction || (!command_seen && !failure)) {
           co_await fail(Error::protocol);
-        if (auto status = connection->ready(message); !status)
+        }
+        if (auto status = connection->ready(message); !status) {
           co_await fail(status.error());
+        }
         completed = true;
         guard.completed = true;
-        if (failure)
+        if (failure) {
           co_await fail(failure);
+        }
         co_return std::nullopt;
       } else if (failure) {
         co_await fail(Error::protocol);
       } else if (message.kind == 'T' && !description && (!direction || copy_tail)) {
-        if (copy_tail)
+        if (copy_tail) {
           direction.reset();
+        }
         auto columns = detail::columns(message.body, detail::ResultAccess::schema(result));
-        if (!columns)
+        if (!columns) {
           co_await fail(columns.error());
+        }
         schema_bytes = message.body.size() + sizeof(ResultSet) + columns->size() * sizeof(Column);
-        if (auto status = charge(schema_bytes); !status)
+        if (auto status = charge(schema_bytes); !status) {
           co_await fail(status.error());
+        }
         if (chunk_rows) {
-          if (auto status = charge(schema_bytes); !status)
+          if (auto status = charge(schema_bytes); !status) {
             co_await fail(status.error());
+          }
         }
         result.columns = std::move(*columns);
         static_cast<void>(detail::ResultAccess::row_schema(result));
@@ -3956,8 +4413,9 @@ struct Exchange::Impl {
           result.columns,
           detail::ResultAccess::rows(result),
           detail::ResultAccess::row_schema(result));
-        if (!row)
+        if (!row) {
           co_await fail(row.error());
+        }
         auto bytes = message.body.size() + sizeof(Row) + row->size() * sizeof(Value);
         bool full = bytes > connection->options.limits.result_bytes - retained;
         if (chunk_rows && full && !result.rows.empty()) {
@@ -3966,8 +4424,9 @@ struct Exchange::Impl {
           guard.completed = true;
           co_return event;
         }
-        if (auto status = charge(bytes); !status)
+        if (auto status = charge(bytes); !status) {
           co_await fail(status.error());
+        }
         result.rows.push_back(std::move(*row));
         if (chunk_rows && result.rows.size() >= chunk_rows) {
           auto event = publish_chunk();
@@ -3975,21 +4434,26 @@ struct Exchange::Impl {
           co_return event;
         }
       } else if (copy_start) {
-        if (copy_tail && connection->options.replication != Replication::disabled)
+        if (copy_tail && connection->options.replication != Replication::disabled) {
           direction.reset();
-        if (description || direction)
+        }
+        if (description || direction) {
           co_await fail(Error::protocol);
+        }
         auto format = copy_format(message);
-        if (!format)
+        if (!format) {
           co_await fail(format.error());
+        }
         if (auto status = charge(message.body.size() + sizeof(CopyFormat) + format->columns.size() * sizeof(Format));
-          !status)
+          !status) {
           co_await fail(status.error());
+        }
         direction = format->direction;
         send_done = *direction == CopyDirection::output;
         receive_done = *direction == CopyDirection::input;
-        if (generation == std::numeric_limits<u64>::max())
+        if (generation == std::numeric_limits<u64>::max()) {
           co_await fail(Error::resource_limit);
+        }
         ++generation;
         retained = 0;
         guard.completed = true;
@@ -4006,8 +4470,9 @@ struct Exchange::Impl {
         guard.completed = true;
         co_return ExchangeEvent{CopyDone{}};
       } else if (message.kind == 'C') {
-        if (direction && (!receive_done || !send_done))
+        if (direction && (!receive_done || !send_done)) {
           co_await fail(Error::protocol);
+        }
         if (chunk_rows && description && !result.rows.empty()) {
           pending.emplace(std::move(message));
           auto event = publish_chunk();
@@ -4016,10 +4481,12 @@ struct Exchange::Impl {
         }
         detail::Reader reader{message.body};
         result.command = reader.string();
-        if (!reader.empty() || result.command.empty())
+        if (!reader.empty() || result.command.empty()) {
           co_await fail(Error::protocol);
-        if (auto status = charge(message.body.size()); !status)
+        }
+        if (auto status = charge(message.body.size()); !status) {
           co_await fail(status.error());
+        }
         result.kind = description ? ResultKind::tuples : ResultKind::command;
         connection->observe_result(result);
         auto event = ExchangeEvent{std::move(result)};
@@ -4047,29 +4514,36 @@ struct Exchange::Impl {
   Task<void> send(std::span<const std::byte> data, bool finish, std::optional<std::string> error, Lease borrow)
   {
     co_await cancellation_point();
-    if (completed || !connection)
+    if (completed || !connection) {
       co_await fail(Error::closed);
+    }
     if (data.size() > connection->options.limits.message_bytes ||
-      (error && error->size() > connection->options.limits.message_bytes - 1))
+      (error && error->size() > connection->options.limits.message_bytes - 1)) {
       co_await fail(Error::resource_limit);
-    if (error && !detail::cstring_valid(*error))
+    }
+    if (error && !detail::cstring_valid(*error)) {
       co_await fail(std::errc::invalid_argument);
+    }
 
     auto permit = co_await send_gate.acquire();
-    if (borrow.generation != generation || !direction || *direction == CopyDirection::output)
+    if (borrow.generation != generation || !direction || *direction == CopyDirection::output) {
       co_await fail(std::errc::invalid_argument);
-    if (error && *direction == CopyDirection::both)
+    }
+    if (error && *direction == CopyDirection::both) {
       co_await fail(std::errc::operation_not_supported);
+    }
     if (send_done) {
-      if (finish && !error)
+      if (finish && !error) {
         co_return;
+      }
       co_await fail(std::errc::invalid_argument);
     }
 
     Connection::Impl::Guard guard{*connection};
     guard.sender = true;
-    if (auto status = guard.acquire(); !status)
+    if (auto status = guard.acquire(); !status) {
       co_await fail(status.error());
+    }
     co_await guard.capture();
 
     detail::Writer body;
@@ -4123,12 +4597,15 @@ Task<void> Exchange::finish_send(std::optional<std::string> error)
 Result<void> Exchange::finish()
 {
   auto &impl = state();
-  if (!impl.connection)
+  if (!impl.connection) {
     return {};
-  if (impl.borrowers.load(std::memory_order_acquire) != 0)
+  }
+  if (impl.borrowers.load(std::memory_order_acquire) != 0) {
     return std::unexpected(make_error_code(Error::busy));
-  if (!impl.completed)
+  }
+  if (!impl.completed) {
     return std::unexpected(make_error_code(impl.connection->connected ? Error::busy : Error::closed));
+  }
   impl.connection->copy = CopyMode::none;
   impl.connection = nullptr;
   impl.lease.reset();
@@ -4139,23 +4616,28 @@ Task<Exchange> Connection::begin_exchange(std::string sql, RowOptions rows, [[ma
 {
   co_await cancellation_point();
   auto &connection = state();
-  if (connection.copy != CopyMode::none)
+  if (connection.copy != CopyMode::none) {
     co_await fail(Error::busy);
-  if (!detail::cstring_valid(sql))
+  }
+  if (!detail::cstring_valid(sql)) {
     co_await fail(std::errc::invalid_argument);
-  if (sql.size() > connection.options.limits.message_bytes - 1)
+  }
+  if (sql.size() > connection.options.limits.message_bytes - 1) {
     co_await fail(Error::resource_limit);
+  }
 
   detail::Writer body;
   body.string(sql);
   detail::Writer request;
   request.message('Q', body);
-  if (request.bytes.size() > connection.options.limits.message_bytes)
+  if (request.bytes.size() > connection.options.limits.message_bytes) {
     co_await fail(Error::resource_limit);
+  }
 
   Connection::Impl::Guard guard{connection};
-  if (auto status = guard.acquire(); !status)
+  if (auto status = guard.acquire(); !status) {
     co_await fail(status.error());
+  }
   co_await guard.capture();
   auto exchange = std::make_unique<Exchange::Impl>(*this, rows);
   connection.copy = CopyMode::exchange;
@@ -4188,12 +4670,15 @@ struct Pipeline::Impl {
     weave::detail::require(
       pipeline.borrowers.load(std::memory_order_acquire) == 0 && !pipeline.flushing && !pipeline.sending &&
       !pipeline.reading);
-    if (!connection)
+    if (!connection) {
       return;
+    }
 
     // Dropping an unsynchronized exchange cannot leave a reusable wire session.
-    if (pipeline.unsynchronized || pipeline.aborted || !pipeline.outbound.bytes.empty() || !pipeline.submitted.empty())
+    if (pipeline.unsynchronized || pipeline.aborted || !pipeline.outbound.bytes.empty() ||
+      !pipeline.submitted.empty()) {
       static_cast<void>(connection->close_transport());
+    }
 
     connection->pipeline = nullptr;
     connection->copy = CopyMode::none;
@@ -4207,12 +4692,12 @@ struct Pipeline::Impl {
     std::error_code failure;
     {
       std::lock_guard lock(pipeline.mutex);
-      if (pipeline.terminal)
+      if (pipeline.terminal) {
         failure = pipeline.failure ? pipeline.failure : make_error_code(Error::closed);
-      else if (pipeline.flushing || pipeline.sending || pipeline.reading || !pipeline.outbound.bytes.empty() ||
-        !pipeline.submitted.empty())
+      } else if (pipeline.flushing || pipeline.sending || pipeline.reading || !pipeline.outbound.bytes.empty() ||
+        !pipeline.submitted.empty()) {
         failure = make_error_code(Error::busy);
-      else if (!pipeline.request.bytes.empty()) {
+      } else if (!pipeline.request.bytes.empty()) {
         pipeline.flushing = true;
         request = std::move(pipeline.request);
         entries = std::move(pipeline.pending);
@@ -4225,10 +4710,12 @@ struct Pipeline::Impl {
       }
     }
 
-    if (failure)
+    if (failure) {
       co_await fail(failure);
-    if (request.bytes.empty())
+    }
+    if (request.bytes.empty()) {
       co_return;
+    }
 
     struct Cleanup {
       PipelineState &pipeline;
@@ -4241,8 +4728,9 @@ struct Pipeline::Impl {
     } cleanup{pipeline};
 
     Connection::Impl::Guard guard{*connection};
-    if (auto result = guard.acquire(); !result)
+    if (auto result = guard.acquire(); !result) {
       co_await fail(result.error());
+    }
     co_await guard.capture();
 
     // Backend Flush requests responses without implicitly committing via Sync.
@@ -4265,8 +4753,9 @@ struct Pipeline::Impl {
         std::lock_guard lock(pipeline.mutex);
         failure = pipeline.failure;
       }
-      if (!failure)
+      if (!failure) {
         failure = completed.error();
+      }
 
       pipeline.stop(failure);
       co_await fail(failure);
@@ -4277,8 +4766,9 @@ struct Pipeline::Impl {
   // Called under the pipeline lock; either direction may reserve the next batch.
   void submit()
   {
-    if (!pipeline.outbound.bytes.empty() || pipeline.request.bytes.empty())
+    if (!pipeline.outbound.bytes.empty() || pipeline.request.bytes.empty()) {
       return;
+    }
 
     pipeline.outbound = std::move(pipeline.request);
     pipeline.outbound.message('H');
@@ -4287,8 +4777,9 @@ struct Pipeline::Impl {
       pipeline.submitted_sequence = pipeline.pending.back().id;
       pipeline.unsynchronized = true;
     }
-    for (auto &entry : pipeline.pending)
+    for (auto &entry : pipeline.pending) {
       pipeline.submitted.push_back(std::move(entry));
+    }
     pipeline.pending.clear();
   }
 
@@ -4313,11 +4804,11 @@ struct Pipeline::Impl {
     std::error_code failure;
     {
       std::lock_guard lock(pipeline.mutex);
-      if (pipeline.terminal)
+      if (pipeline.terminal) {
         failure = pipeline.failure ? pipeline.failure : make_error_code(Error::closed);
-      else if (pipeline.flushing || pipeline.sending)
+      } else if (pipeline.flushing || pipeline.sending) {
         failure = make_error_code(Error::busy);
-      else {
+      } else {
         submit();
         if (!pipeline.outbound.bytes.empty()) {
           pipeline.sending = true;
@@ -4326,10 +4817,12 @@ struct Pipeline::Impl {
         }
       }
     }
-    if (failure)
+    if (failure) {
       co_await fail(failure);
-    if (request.bytes.empty())
+    }
+    if (request.bytes.empty()) {
       co_return;
+    }
 
     struct Cleanup {
       PipelineState &pipeline;
@@ -4343,13 +4836,15 @@ struct Pipeline::Impl {
 
     Connection::Impl::Guard guard{*connection};
     guard.sender = true;
-    if (auto acquired = guard.acquire(); !acquired)
+    if (auto acquired = guard.acquire(); !acquired) {
       co_await fail(stop_io(acquired.error()));
+    }
     co_await guard.capture();
 
     auto written = co_await as_result(connection->write(request.bytes));
-    if (!written)
+    if (!written) {
       co_await fail(stop_io(written.error()));
+    }
     guard.completed = true;
   }
 
@@ -4360,13 +4855,14 @@ struct Pipeline::Impl {
     std::error_code failure;
     {
       std::lock_guard lock(pipeline.mutex);
-      if (pipeline.terminal)
+      if (pipeline.terminal) {
         failure = pipeline.failure ? pipeline.failure : make_error_code(Error::closed);
-      else if (pipeline.flushing || pipeline.reading)
+      } else if (pipeline.flushing || pipeline.reading) {
         failure = make_error_code(Error::busy);
-      else {
-        if (pipeline.submitted.empty() && !pipeline.sending)
+      } else {
+        if (pipeline.submitted.empty() && !pipeline.sending) {
           submit();
+        }
         if (!pipeline.submitted.empty()) {
           pipeline.reading = true;
           entries = std::move(pipeline.submitted);
@@ -4374,10 +4870,12 @@ struct Pipeline::Impl {
         }
       }
     }
-    if (failure)
+    if (failure) {
       co_await fail(failure);
-    if (entries.empty())
+    }
+    if (entries.empty()) {
       co_return;
+    }
 
     struct Cleanup {
       PipelineState &pipeline;
@@ -4390,13 +4888,15 @@ struct Pipeline::Impl {
     } cleanup{pipeline};
 
     Connection::Impl::Guard guard{*connection};
-    if (auto acquired = guard.acquire(); !acquired)
+    if (auto acquired = guard.acquire(); !acquired) {
       co_await fail(stop_io(acquired.error()));
+    }
     co_await guard.capture();
 
     auto read = co_await as_result(connection->receive_pipeline(pipeline, std::move(entries)));
-    if (!read)
+    if (!read) {
       co_await fail(stop_io(read.error()));
+    }
     guard.completed = true;
   }
 
@@ -4407,17 +4907,20 @@ struct Pipeline::Impl {
     bool empty = false;
     {
       std::lock_guard lock(pipeline.mutex);
-      if (pipeline.receiving)
+      if (pipeline.receiving) {
         failure = make_error_code(Error::busy);
-      else if (!pipeline.outstanding && !pipeline.failure)
+      } else if (!pipeline.outstanding && !pipeline.failure) {
         empty = true;
-      else
+      } else {
         pipeline.receiving = true;
+      }
     }
-    if (failure)
+    if (failure) {
       co_await fail(failure);
-    if (empty)
+    }
+    if (empty) {
       co_return std::nullopt;
+    }
 
     struct Cleanup {
       PipelineState &pipeline;
@@ -4432,8 +4935,9 @@ struct Pipeline::Impl {
     auto delivery = co_await pipeline.results.receive();
     if (delivery) {
       auto result = pipeline.consume(std::move(*delivery));
-      if (!result)
+      if (!result) {
         co_await fail(result.error());
+      }
 
       co_return std::move(*result);
     }
@@ -4442,26 +4946,30 @@ struct Pipeline::Impl {
       std::lock_guard lock(pipeline.mutex);
       failure = pipeline.failure;
     }
-    if (failure)
+    if (failure) {
       co_await fail(failure);
+    }
 
     co_return std::nullopt;
   }
 
   Result<u64> execute(std::string sql, std::vector<Parameter> parameters, Format format, bool prepared, RowOptions rows)
   {
-    if (sql.size() > pipeline.limits.message_bytes - 16 || parameters.size() > 65535)
+    if (sql.size() > pipeline.limits.message_bytes - 16 || parameters.size() > 65535) {
       return std::unexpected(make_error_code(Error::resource_limit));
+    }
 
     detail::Writer request;
     if (!prepared) {
       std::vector<u32> types;
-      for (const auto &parameter : parameters)
+      for (const auto &parameter : parameters) {
         types.push_back(parameter.type);
+      }
 
       auto parsed = parse("", sql, types);
-      if (!parsed)
+      if (!parsed) {
         return std::unexpected(parsed.error());
+      }
       request = std::move(*parsed);
     }
 
@@ -4471,8 +4979,9 @@ struct Pipeline::Impl {
       parameters,
       format,
       pipeline.limits.message_bytes);
-    if (!bound)
+    if (!bound) {
       return std::unexpected(bound.error());
+    }
 
     execution(request);
     request.bytes.resize(request.bytes.size() - 5);
@@ -4482,10 +4991,12 @@ struct Pipeline::Impl {
 
   Result<u64> named(std::string name, char message, bool portal)
   {
-    if (!detail::cstring_valid(name))
+    if (!detail::cstring_valid(name)) {
       return std::unexpected(std::make_error_code(std::errc::invalid_argument));
-    if (name.size() > pipeline.limits.message_bytes - 8)
+    }
+    if (name.size() > pipeline.limits.message_bytes - 8) {
       return std::unexpected(make_error_code(Error::resource_limit));
+    }
 
     detail::Writer body;
     body.integer(portal ? 'P' : 'S', 1);
@@ -4552,12 +5063,14 @@ Result<u64> Pipeline::prepare(std::string name, std::string sql, std::vector<u32
 {
   auto &pipeline = state().pipeline;
   if (name.size() > pipeline.limits.message_bytes / 2 || sql.size() > pipeline.limits.message_bytes / 2 ||
-    types.size() > 65535)
+    types.size() > 65535) {
     return std::unexpected(make_error_code(Error::resource_limit));
+  }
 
   auto request = parse(name, sql, types);
-  if (!request)
+  if (!request) {
     return std::unexpected(request.error());
+  }
 
   return pipeline.enqueue(std::move(*request), PipelineKind::prepare, PipelineStep::parse);
 }
@@ -4619,23 +5132,27 @@ Result<std::optional<PipelineResult>> Pipeline::try_next()
   auto &pipeline = state().pipeline;
   {
     std::lock_guard lock(pipeline.mutex);
-    if (pipeline.receiving)
+    if (pipeline.receiving) {
       return std::unexpected(make_error_code(Error::busy));
+    }
   }
   auto delivery = pipeline.results.try_receive();
   if (delivery && *delivery) {
     auto result = pipeline.consume(std::move(**delivery));
-    if (!result)
+    if (!result) {
       return std::unexpected(result.error());
+    }
 
     return std::optional<PipelineResult>{std::move(*result)};
   }
 
   std::lock_guard lock(pipeline.mutex);
-  if (pipeline.failure)
+  if (pipeline.failure) {
     return std::unexpected(pipeline.failure);
-  if (!pipeline.outstanding)
+  }
+  if (!pipeline.outstanding) {
     return std::optional<PipelineResult>{};
+  }
 
   return std::unexpected(std::make_error_code(std::errc::resource_unavailable_try_again));
 }
@@ -4644,15 +5161,18 @@ Result<void> Pipeline::finish()
 {
   auto &impl = state();
   std::lock_guard lock(impl.pipeline.mutex);
-  if (impl.pipeline.detached)
+  if (impl.pipeline.detached) {
     return {};
-  if (impl.pipeline.failure)
+  }
+  if (impl.pipeline.failure) {
     return std::unexpected(impl.pipeline.failure);
+  }
   if (impl.pipeline.flushing || impl.pipeline.sending || impl.pipeline.reading ||
     !impl.pipeline.request.bytes.empty() || !impl.pipeline.outbound.bytes.empty() || !impl.pipeline.submitted.empty() ||
     impl.pipeline.outstanding || impl.pipeline.unsynchronized || impl.pipeline.aborted ||
-    impl.pipeline.borrowers.load(std::memory_order_acquire) != 0)
+    impl.pipeline.borrowers.load(std::memory_order_acquire) != 0) {
     return std::unexpected(make_error_code(Error::busy));
+  }
 
   impl.connection->pipeline = nullptr;
   impl.connection->copy = CopyMode::none;
@@ -4675,13 +5195,16 @@ bool Pipeline::aborted() const noexcept
 Result<Pipeline> Connection::pipeline()
 {
   auto &connection = state();
-  if (!connection.connected)
+  if (!connection.connected) {
     return std::unexpected(make_error_code(Error::closed));
+  }
   if (connection.busy.load(std::memory_order_acquire) || connection.borrowers.load(std::memory_order_acquire) != 0 ||
-    connection.copy != CopyMode::none || (connection.events && connection.events->invoking()))
+    connection.copy != CopyMode::none || (connection.events && connection.events->invoking())) {
     return std::unexpected(make_error_code(Error::busy));
-  if (connection.options.replication != Replication::disabled)
+  }
+  if (connection.options.replication != Replication::disabled) {
     return std::unexpected(std::make_error_code(std::errc::operation_not_supported));
+  }
 
   auto impl = std::make_unique<Pipeline::Impl>(*this);
   connection.pipeline = &impl->pipeline;
@@ -4701,8 +5224,9 @@ Connection::Connection(Connection &&other) noexcept
       other.impl_->borrowers.load(std::memory_order_acquire) == 0 &&
       (!other.impl_->events || !other.impl_->events->invoking())));
   impl_ = std::move(other.impl_);
-  if (impl_ && impl_->events)
+  if (impl_ && impl_->events) {
     impl_->events->owner = this;
+  }
 }
 
 Connection::~Connection() = default;
@@ -4726,8 +5250,9 @@ bool detail::PoolAccess::recycle(Connection &connection) noexcept
     (!state.trace_receiver || !state.trace_receiver->invoking));
 
   // Application callbacks and retained data must not cross a checkout boundary.
-  if (state.events)
+  if (state.events) {
     state.events->destroy();
+  }
   state.events.reset();
   state.notice_receiver.reset();
   state.notification_receiver.reset();
@@ -4789,17 +5314,20 @@ Connection::Borrow detail::MigrationAccess::borrow(Connection &connection) noexc
 Result<u32> detail::MigrationAccess::server_version(Connection &connection) noexcept
 {
   auto &state = connection.state();
-  if (state.borrowers.load(std::memory_order_acquire) != 1 || state.copy_writing.load(std::memory_order_acquire))
+  if (state.borrowers.load(std::memory_order_acquire) != 1 || state.copy_writing.load(std::memory_order_acquire)) {
     return std::unexpected(make_error_code(Error::busy));
+  }
 
   Connection::Impl::Guard guard{state};
   auto acquired = guard.acquire();
   guard.completed = true;
-  if (!acquired)
+  if (!acquired) {
     return std::unexpected(acquired.error());
+  }
   auto version = state.server_parameters.find("server_version");
-  if (version == state.server_parameters.end())
+  if (version == state.server_parameters.end()) {
     return std::unexpected(make_error_code(Error::protocol));
+  }
   return server_version_number(version->second);
 }
 
@@ -4807,8 +5335,9 @@ Result<Failure> detail::MigrationAccess::failure(Connection &connection)
 {
   auto &state = connection.state();
   if (state.borrowers.load(std::memory_order_acquire) != 1 || state.copy_writing.load(std::memory_order_acquire) ||
-    state.busy.exchange(true, std::memory_order_acq_rel))
+    state.busy.exchange(true, std::memory_order_acq_rel)) {
     return std::unexpected(make_error_code(Error::busy));
+  }
 
   struct Release {
     std::atomic<bool> &busy;
@@ -4820,8 +5349,9 @@ Result<Failure> detail::MigrationAccess::failure(Connection &connection)
   } release{state.busy};
 
   auto error = state.operation_error;
-  if (!error && !state.error.fields.empty())
+  if (!error && !state.error.fields.empty()) {
     error = sql_error(state.error.sqlstate());
+  }
   return Failure{error, state.error};
 }
 
@@ -4840,17 +5370,20 @@ Task<u32> detail::LargeObjectAccess::resolve(Connection &connection, LargeObject
       "'pg_catalog.lo_unlink(pg_catalog.oid)']) WITH ORDINALITY AS f(signature, position) ORDER BY position",
       {},
       Format::binary);
-    if (functions.rows.size() != connection.state().large_object_functions.size())
+    if (functions.rows.size() != connection.state().large_object_functions.size()) {
       co_await fail(Error::protocol);
+    }
 
     std::array<u32, static_cast<std::size_t>(LargeObjectFunction::count)> resolved{};
     for (std::size_t offset = 0; offset < resolved.size(); ++offset) {
       const auto &row = functions.rows[offset];
-      if (row.size() != 1)
+      if (row.size() != 1) {
         co_await fail(Error::protocol);
+      }
       auto oid = row.front().binary_integer<u32>();
-      if (!oid || *oid == 0)
+      if (!oid || *oid == 0) {
         co_await fail(Error::protocol);
+      }
       resolved[offset] = *oid;
     }
 
@@ -4868,8 +5401,9 @@ std::size_t detail::LargeObjectAccess::chunk_limit(const Connection &connection)
 Task<ServerStatus> Connection::probe(detail::OwnedOptions pending)
 {
   auto &options = pending.value;
-  if (auto valid = valid_options(options); !valid)
+  if (auto valid = valid_options(options); !valid) {
     co_await fail(valid.error());
+  }
   co_await cancellation_point();
 
   // A health probe never authenticates or fetches a bearer token. TLS/GSS
@@ -4887,16 +5421,19 @@ Task<ServerStatus> Connection::probe(detail::OwnedOptions pending)
   }
 
   auto random = host_randomizer(options.host_balance);
-  if (!random)
+  if (!random) {
     co_await fail(random.error());
-  if (options.hosts.empty())
+  }
+  if (options.hosts.empty()) {
     options.hosts.push_back({options.host, options.port, std::nullopt});
+  }
 
   std::array<u8, 64> order;
   auto end = order.begin() + options.hosts.size();
   std::iota(order.begin(), end, u8{0});
-  if (*random)
+  if (*random) {
     std::shuffle(order.begin(), end, **random);
+  }
 
   auto status = ServerStatus::no_response;
   for (auto index : std::span{order.begin(), end}) {
@@ -4922,21 +5459,25 @@ Task<ServerStatus> Connection::probe(detail::OwnedOptions pending)
         {},
         true));
     co_await cancellation_point();
-    if (attempt)
+    if (attempt) {
       co_return ServerStatus::accepting;
+    }
 
     auto error = attempt.error();
-    if (progress.credentials_failed || progress.direct_tls_pending)
+    if (progress.credentials_failed || progress.direct_tls_pending) {
       co_await fail(error);
+    }
     if (error == std::errc::operation_canceled || error == std::errc::not_enough_memory ||
-      error == std::errc::too_many_files_open || error == std::errc::too_many_files_open_in_system)
+      error == std::errc::too_many_files_open || error == std::errc::too_many_files_open_in_system) {
       co_await fail(error);
+    }
 
     auto state = diagnostic.sqlstate();
     auto failure_state = sqlstate(error);
     if (!failure_state.empty() && failure_state == state) {
-      if (state != "57P03")
+      if (state != "57P03") {
         co_return ServerStatus::accepting;
+      }
       status = ServerStatus::rejecting;
       continue;
     }
@@ -4947,10 +5488,12 @@ Task<ServerStatus> Connection::probe(detail::OwnedOptions pending)
     bool disconnected = error == std::errc::connection_reset || error == std::errc::connection_aborted ||
       error == std::errc::broken_pipe;
     bool retry_disconnected = disconnected && options.gss_encryption == GssEncryption::disable;
-    if (!progress.transport_connected || plain_timeout || retry_disconnected)
+    if (!progress.transport_connected || plain_timeout || retry_disconnected) {
       continue;
-    if (disconnected)
+    }
+    if (disconnected) {
       co_return ServerStatus::no_response;
+    }
     co_await fail(error);
   }
 
@@ -4972,24 +5515,28 @@ Task<Connection> Connection::establish(
     history = std::make_unique<ConnectionHistory>(*report);
     history->begin(options.host, options.port);
   }
-  if (diagnostic)
+  if (diagnostic) {
     *diagnostic = {};
+  }
 
   if (trace && !valid_trace(trace->configuration)) {
-    if (history)
+    if (history) {
       history->fail(std::make_error_code(std::errc::invalid_argument));
+    }
     co_await fail(std::errc::invalid_argument);
   }
   if (auto valid = valid_options(options); !valid) {
-    if (history)
+    if (history) {
       history->fail(valid.error());
+    }
     co_await fail(valid.error());
   }
 
   co_await cancellation_point();
   auto random = host_randomizer(options.host_balance);
-  if (!random)
+  if (!random) {
     co_await fail(random.error());
+  }
 
   auto configuration = options.info();
   if (options.hosts.empty() && options.target_session == TargetSession::any) {
@@ -5010,22 +5557,25 @@ Task<Connection> Connection::establish(
     co_return Connection{std::move(impl)};
   }
 
-  if (options.hosts.empty())
+  if (options.hosts.empty()) {
     options.hosts.push_back({options.host, options.port, std::nullopt});
+  }
 
   std::array<u8, 64> order;
   auto end = order.begin() + options.hosts.size();
   std::iota(order.begin(), end, u8{0});
-  if (*random)
+  if (*random) {
     std::shuffle(order.begin(), end, **random);
+  }
 
   bool prefer_standby = options.target_session == TargetSession::prefer_standby;
   int passes = prefer_standby ? 2 : 1;
   std::error_code failure = make_error_code(Error::target_session);
   for (int pass = 0; pass < passes; ++pass) {
     auto target = options.target_session;
-    if (prefer_standby)
+    if (prefer_standby) {
       target = pass == 0 ? TargetSession::standby : TargetSession::any;
+    }
 
     for (auto index : std::span{order.begin(), end}) {
       co_await cancellation_point();
@@ -5038,13 +5588,15 @@ Task<Connection> Connection::establish(
         candidate.password = *host.password;
       }
       for (auto &destination : candidate.hosts) {
-        if (destination.password)
+        if (destination.password) {
           OPENSSL_cleanse(destination.password->data(), destination.password->size());
+        }
       }
       candidate.hosts.clear();
       ConnectProgress progress;
-      if (history)
+      if (history) {
         history->begin(host.name, host.port);
+      }
       auto attempt = co_await as_result(
         Impl::establish(
           detail::OwnedOptions{std::move(candidate)},
@@ -5064,14 +5616,16 @@ Task<Connection> Connection::establish(
       }
 
       failure = attempt.error();
-      if (progress.credentials_failed || progress.direct_tls_pending || failure == std::errc::operation_canceled)
+      if (progress.credentials_failed || progress.direct_tls_pending || failure == std::errc::operation_canceled) {
         co_await fail(failure);
+      }
       // Once connected, an opted-in GSS negotiation must not turn a timeout into a weaker host retry.
       bool retry_timeout = failure == std::errc::timed_out && options.gss_encryption == GssEncryption::disable &&
         !options.oauth;
       bool retry = !progress.transport_connected || failure == make_error_code(Error::target_session) || retry_timeout;
-      if (!retry)
+      if (!retry) {
         co_await fail(failure);
+      }
     }
   }
 
@@ -5089,8 +5643,9 @@ Task<Connection> Connection::establish_reported(
   auto connection = co_await as_result(
     establish(std::move(pending), &diagnostic, std::move(notices), std::move(trace), {}, &report));
   finish_report(report, connection ? std::error_code{} : connection.error(), diagnostic);
-  if (!connection)
+  if (!connection) {
     co_await fail(connection.error());
+  }
   co_return std::move(*connection);
 }
 
@@ -5102,17 +5657,21 @@ Task<void> Connection::reset_impl(
 {
   auto &options = pending.value;
   PasswordCleanup cleanup{options};
-  if (diagnostic)
+  if (diagnostic) {
     *diagnostic = {};
-  if (auto valid = valid_options(options); !valid)
+  }
+  if (auto valid = valid_options(options); !valid) {
     co_await fail(valid.error());
+  }
 
   co_await cancellation_point();
   auto &original = state();
-  if (original.pooled)
+  if (original.pooled) {
     co_await fail(std::errc::operation_not_supported);
-  if (original.busy.exchange(true, std::memory_order_acq_rel))
+  }
+  if (original.busy.exchange(true, std::memory_order_acq_rel)) {
     co_await fail(Error::busy);
+  }
 
   struct ResetGuard {
     Impl *connection;
@@ -5131,12 +5690,15 @@ Task<void> Connection::reset_impl(
     }
   } guard{&original};
 
-  if (original.borrowers.load(std::memory_order_acquire) != 1)
+  if (original.borrowers.load(std::memory_order_acquire) != 1) {
     co_await fail(Error::busy);
-  if (auto *secured = std::get_if<detail::GssStream>(&original.transport))
+  }
+  if (auto *secured = std::get_if<detail::GssStream>(&original.transport)) {
     co_await secured->finish();
-  if (auto closed = original.close_transport(); !closed)
+  }
+  if (auto closed = original.close_transport(); !closed) {
     co_await fail(closed.error());
+  }
   Diagnostic startup_error;
   auto replacement = co_await as_result(
     Connection::establish(
@@ -5149,8 +5711,9 @@ Task<void> Connection::reset_impl(
   if (!replacement) {
     original.error = std::move(startup_error);
     original.operation_error = replacement.error();
-    if (diagnostic)
+    if (diagnostic) {
       *diagnostic = original.error;
+    }
     co_await fail(replacement.error());
   }
   guard.release();
@@ -5179,8 +5742,9 @@ Task<void> Connection::reset_reported(detail::OwnedOptions pending, ConnectionRe
   Diagnostic diagnostic;
   auto reset = co_await as_result(reset_impl(std::move(pending), &diagnostic, std::move(borrow), &report));
   finish_report(report, reset ? std::error_code{} : reset.error(), diagnostic);
-  if (!reset)
+  if (!reset) {
     co_await fail(reset.error());
+  }
 }
 
 Task<void> Connection::reset(Options options, ConnectionReport &report)
@@ -5351,8 +5915,9 @@ Task<void> Connection::request_cancel()
 
 Result<CancelHandle> Connection::cancel_handle() const
 {
-  if (!impl_ || !impl_->connected || !impl_->process || impl_->cancel_key.size() < 4)
+  if (!impl_ || !impl_->connected || !impl_->process || impl_->cancel_key.size() < 4) {
     return std::unexpected(make_error_code(Error::closed));
+  }
 
   auto state = std::make_shared<CancelHandle::Impl>();
   state->endpoint = impl_->endpoint;
@@ -5409,16 +5974,18 @@ Task<ResultSet> Connection::end_copy(std::optional<std::string> error)
 
 Result<ResultSet> Connection::copy_result() const
 {
-  if (!state().copied || state().copied->empty())
+  if (!state().copied || state().copied->empty()) {
     return std::unexpected(std::make_error_code(std::errc::invalid_argument));
+  }
 
   return state().copied->back();
 }
 
 Result<Results> Connection::copy_results() const
 {
-  if (!state().copied)
+  if (!state().copied) {
     return std::unexpected(std::make_error_code(std::errc::invalid_argument));
+  }
 
   return *state().copied;
 }
@@ -5465,27 +6032,34 @@ Task<void> Connection::disconnect()
 
 Result<void> Connection::close() noexcept
 {
-  if (!impl_)
+  if (!impl_) {
     return {};
-  if (impl_->busy.load(std::memory_order_acquire) || (impl_->events && impl_->events->invoking()))
+  }
+  if (impl_->busy.load(std::memory_order_acquire) || (impl_->events && impl_->events->invoking())) {
     return std::unexpected(make_error_code(Error::busy));
+  }
 
   return impl_->close_transport();
 }
 
 Result<void> Connection::cancel() noexcept
 {
-  if (!impl_)
+  if (!impl_) {
     return {};
-  if (impl_->notice_receiver && impl_->notice_receiver->invoking)
+  }
+  if (impl_->notice_receiver && impl_->notice_receiver->invoking) {
     return std::unexpected(make_error_code(Error::busy));
-  if (impl_->notification_receiver && impl_->notification_receiver->invoking)
+  }
+  if (impl_->notification_receiver && impl_->notification_receiver->invoking) {
     return std::unexpected(make_error_code(Error::busy));
-  if (impl_->events && impl_->events->invoking())
+  }
+  if (impl_->events && impl_->events->invoking()) {
     return std::unexpected(make_error_code(Error::busy));
+  }
 
-  if (impl_->pipeline)
+  if (impl_->pipeline) {
     impl_->pipeline->stop(std::make_error_code(std::errc::operation_canceled));
+  }
   impl_->connected = false;
   return std::visit(
     [](auto &stream) {
@@ -5501,24 +6075,27 @@ bool Connection::open() const noexcept
 
 Transaction Connection::transaction() const noexcept
 {
-  if (!open())
+  if (!open()) {
     return Transaction::unknown;
+  }
 
   auto &connection = *impl_;
   if (connection.pipeline) {
     auto &pipeline = *connection.pipeline;
     std::lock_guard lock{pipeline.mutex};
     if (!pipeline.pending.empty() || !pipeline.submitted.empty() || !pipeline.outbound.bytes.empty() ||
-      pipeline.unsynchronized)
+      pipeline.unsynchronized) {
       return Transaction::in_progress;
+    }
   }
   return connection.awaiting_ready ? Transaction::in_progress : connection.transaction;
 }
 
 PipelineStatus Connection::pipeline_status() const noexcept
 {
-  if (!impl_ || !impl_->pipeline)
+  if (!impl_ || !impl_->pipeline) {
     return PipelineStatus::off;
+  }
 
   auto &pipeline = *impl_->pipeline;
   std::lock_guard lock{pipeline.mutex};
@@ -5547,26 +6124,30 @@ bool Connection::gss_encrypted() const noexcept
 
 Result<ConnectionInfo> Connection::info() const
 {
-  if (!impl_)
+  if (!impl_) {
     return std::unexpected(make_error_code(Error::closed));
+  }
   auto &connection = *impl_;
   if (connection.borrowers.load(std::memory_order_acquire) != 0 ||
-    connection.copy_writing.load(std::memory_order_acquire))
+    connection.copy_writing.load(std::memory_order_acquire)) {
     return std::unexpected(make_error_code(Error::busy));
+  }
 
   Impl::Guard guard{connection};
   auto acquired = guard.acquire();
   guard.completed = true;
-  if (!acquired)
+  if (!acquired) {
     return std::unexpected(acquired.error());
+  }
 
   ConnectionInfo info;
   info.host = connection.options.host;
   info.port = connection.options.port;
-  if (connection.local_address.empty())
+  if (connection.local_address.empty()) {
     info.endpoint = connection.endpoint;
-  else
+  } else {
     info.local_address = connection.local_address;
+  }
   info.peer_user = connection.peer_user;
   info.database = connection.options.database.empty() ? connection.options.user : connection.options.database;
   info.user = connection.options.user;
@@ -5583,8 +6164,9 @@ Result<ConnectionInfo> Connection::info() const
   info.gss_encrypted = std::holds_alternative<detail::GssStream>(connection.transport);
   if (auto *stream = std::get_if<TlsStream<TcpStream>>(&connection.transport)) {
     auto secured = stream->info();
-    if (!secured)
+    if (!secured) {
       return std::unexpected(secured.error());
+    }
     info.tls = std::move(*secured);
   }
 
@@ -5593,18 +6175,21 @@ Result<ConnectionInfo> Connection::info() const
 
 Result<OptionsInfo> Connection::configuration() const
 {
-  if (!impl_)
+  if (!impl_) {
     return std::unexpected(make_error_code(Error::closed));
+  }
   auto &connection = *impl_;
   if (connection.borrowers.load(std::memory_order_acquire) != 0 ||
     connection.copy_writing.load(std::memory_order_acquire) ||
     (connection.notice_receiver && connection.notice_receiver->invoking) ||
     (connection.notification_receiver && connection.notification_receiver->invoking) ||
     (connection.trace_receiver && connection.trace_receiver->invoking.load(std::memory_order_acquire)) ||
-    (connection.events && connection.events->invoking()))
+    (connection.events && connection.events->invoking())) {
     return std::unexpected(make_error_code(Error::busy));
-  if (connection.busy.exchange(true, std::memory_order_acq_rel))
+  }
+  if (connection.busy.exchange(true, std::memory_order_acq_rel)) {
     return std::unexpected(make_error_code(Error::busy));
+  }
 
   struct Release {
     std::atomic<bool> &busy;
@@ -5620,14 +6205,17 @@ Result<OptionsInfo> Connection::configuration() const
 
 Result<Encoding> Connection::client_encoding() const noexcept
 {
-  if (!open())
+  if (!open()) {
     return std::unexpected(make_error_code(Error::closed));
+  }
   auto parameter = impl_->server_parameters.find("client_encoding");
-  if (parameter == impl_->server_parameters.end())
+  if (parameter == impl_->server_parameters.end()) {
     return std::unexpected(make_error_code(Error::protocol));
+  }
   auto encoding = parse_encoding(parameter->second);
-  if (!encoding)
+  if (!encoding) {
     return std::unexpected(std::make_error_code(std::errc::operation_not_supported));
+  }
   return *encoding;
 }
 
@@ -5648,24 +6236,29 @@ Task<ResultSet> Connection::change_password(std::string user, std::string_view p
 
 Result<std::optional<std::string>> Connection::parameter(std::string_view name) const
 {
-  if (!impl_)
+  if (!impl_) {
     return std::unexpected(make_error_code(Error::closed));
+  }
   auto &connection = *impl_;
   if (connection.borrowers.load(std::memory_order_acquire) != 0 ||
-    connection.copy_writing.load(std::memory_order_acquire))
+    connection.copy_writing.load(std::memory_order_acquire)) {
     return std::unexpected(make_error_code(Error::busy));
+  }
 
   Impl::Guard guard{connection};
   auto acquired = guard.acquire();
   guard.completed = true;
-  if (!acquired)
+  if (!acquired) {
     return std::unexpected(acquired.error());
-  if (name.find('\0') != std::string_view::npos)
+  }
+  if (name.find('\0') != std::string_view::npos) {
     return std::unexpected(std::make_error_code(std::errc::invalid_argument));
+  }
 
   auto value = connection.server_parameters.find(name);
-  if (value == connection.server_parameters.end())
+  if (value == connection.server_parameters.end()) {
     return std::optional<std::string>{};
+  }
   return std::optional<std::string>{value->second};
 }
 
@@ -5676,18 +6269,21 @@ Diagnostic Connection::last_error() const
 
 Result<Failure> Connection::last_failure() const
 {
-  if (!impl_)
+  if (!impl_) {
     return std::unexpected(make_error_code(Error::closed));
+  }
   auto &connection = *impl_;
   if (connection.borrowers.load(std::memory_order_acquire) != 0 ||
     connection.copy_writing.load(std::memory_order_acquire) ||
     (connection.notice_receiver && connection.notice_receiver->invoking) ||
     (connection.notification_receiver && connection.notification_receiver->invoking) ||
     (connection.trace_receiver && connection.trace_receiver->invoking.load(std::memory_order_acquire)) ||
-    (connection.events && connection.events->invoking()))
+    (connection.events && connection.events->invoking())) {
     return std::unexpected(make_error_code(Error::busy));
-  if (connection.busy.exchange(true, std::memory_order_acq_rel))
+  }
+  if (connection.busy.exchange(true, std::memory_order_acq_rel)) {
     return std::unexpected(make_error_code(Error::busy));
+  }
 
   struct Release {
     std::atomic<bool> &busy;
@@ -5699,8 +6295,9 @@ Result<Failure> Connection::last_failure() const
   } release{connection.busy};
 
   auto failure = connection.operation_error;
-  if (!failure && !connection.error.fields.empty())
+  if (!failure && !connection.error.fields.empty()) {
     failure = sql_error(connection.error.sqlstate());
+  }
   return Failure{failure, connection.error};
 }
 
@@ -5710,13 +6307,15 @@ Result<NoticeHandler> Connection::on_notice(NoticeHandler handler)
   if (connection.busy.load(std::memory_order_acquire) || connection.copy_writing.load(std::memory_order_acquire) ||
     connection.borrowers.load(std::memory_order_acquire) != 0 ||
     (connection.notice_receiver && connection.notice_receiver->invoking) ||
-    (connection.events && connection.events->invoking()))
+    (connection.events && connection.events->invoking())) {
     return std::unexpected(make_error_code(Error::busy));
+  }
 
   auto receiver = handler ? std::make_shared<NoticeReceiver>(std::move(handler)) : nullptr;
   auto previous = std::exchange(connection.notice_receiver, std::move(receiver));
-  if (previous)
+  if (previous) {
     return std::move(previous->handler);
+  }
   return NoticeHandler{};
 }
 
@@ -5726,15 +6325,18 @@ Result<Trace> Connection::on_trace(Trace trace)
   if (connection.busy.load(std::memory_order_acquire) || connection.copy_writing.load(std::memory_order_acquire) ||
     connection.borrowers.load(std::memory_order_acquire) != 0 || connection.copy_remaining != 0 ||
     (connection.trace_receiver && connection.trace_receiver->invoking.load(std::memory_order_acquire)) ||
-    (connection.events && connection.events->invoking()))
+    (connection.events && connection.events->invoking())) {
     return std::unexpected(make_error_code(Error::busy));
-  if (!valid_trace(trace))
+  }
+  if (!valid_trace(trace)) {
     return std::unexpected(std::make_error_code(std::errc::invalid_argument));
+  }
 
   auto receiver = trace.handler ? std::make_shared<TraceReceiver>(std::move(trace)) : nullptr;
   auto previous = std::exchange(connection.trace_receiver, std::move(receiver));
-  if (previous)
+  if (previous) {
     return std::move(previous->configuration);
+  }
   return Trace{};
 }
 
@@ -5744,13 +6346,15 @@ Result<NotificationHandler> Connection::on_notification(NotificationHandler hand
   if (connection.busy.load(std::memory_order_acquire) || connection.copy_writing.load(std::memory_order_acquire) ||
     connection.borrowers.load(std::memory_order_acquire) != 0 ||
     (connection.notification_receiver && connection.notification_receiver->invoking) ||
-    (connection.events && connection.events->invoking()))
+    (connection.events && connection.events->invoking())) {
     return std::unexpected(make_error_code(Error::busy));
+  }
 
   auto receiver = handler ? std::make_shared<NotificationReceiver>(std::move(handler)) : nullptr;
   auto previous = std::exchange(connection.notification_receiver, std::move(receiver));
-  if (previous)
+  if (previous) {
     return std::move(previous->handler);
+  }
   return NotificationHandler{};
 }
 
@@ -5758,14 +6362,17 @@ Result<EventId> Connection::on_event(std::string name, EventHandler handler)
 {
   auto &connection = state();
   if (connection.busy.load(std::memory_order_acquire) || connection.copy_writing.load(std::memory_order_acquire) ||
-    connection.borrowers.load(std::memory_order_acquire) != 0 || (connection.events && connection.events->invoking()))
+    connection.borrowers.load(std::memory_order_acquire) != 0 || (connection.events && connection.events->invoking())) {
     return std::unexpected(make_error_code(Error::busy));
+  }
 
-  if (!connection.events)
+  if (!connection.events) {
     connection.events = std::make_unique<detail::ConnectionEvents>(*this);
+  }
   auto registered = connection.events->add(std::move(name), std::move(handler));
-  if (!registered && connection.events->entries.empty())
+  if (!registered && connection.events->entries.empty()) {
     connection.events.reset();
+  }
   return registered;
 }
 
@@ -5773,8 +6380,9 @@ Result<void> Connection::attach_events(ResultSet &result)
 {
   auto &connection = state();
   if (connection.busy.load(std::memory_order_acquire) || connection.copy_writing.load(std::memory_order_acquire) ||
-    connection.borrowers.load(std::memory_order_acquire) != 0 || (connection.events && connection.events->invoking()))
+    connection.borrowers.load(std::memory_order_acquire) != 0 || (connection.events && connection.events->invoking())) {
     return std::unexpected(make_error_code(Error::busy));
+  }
 
   const std::vector<detail::EventEntry> empty;
   const auto &entries = connection.events ? connection.events->entries : empty;
@@ -5784,8 +6392,9 @@ Result<void> Connection::attach_events(ResultSet &result)
 Result<EventData> Connection::event_data(EventId id) const
 {
   const auto &connection = state();
-  if (!connection.events)
+  if (!connection.events) {
     return std::unexpected(std::make_error_code(std::errc::invalid_argument));
+  }
   return connection.events->data(id);
 }
 
@@ -5793,26 +6402,30 @@ Result<void> Connection::set_event_data(EventId id, EventData data)
 {
   auto &connection = state();
   if (connection.busy.load(std::memory_order_acquire) || connection.copy_writing.load(std::memory_order_acquire) ||
-    connection.borrowers.load(std::memory_order_acquire) != 0)
+    connection.borrowers.load(std::memory_order_acquire) != 0) {
     return std::unexpected(make_error_code(Error::busy));
-  if (!connection.events)
+  }
+  if (!connection.events) {
     return std::unexpected(std::make_error_code(std::errc::invalid_argument));
+  }
   return connection.events->set_data(id, std::move(data));
 }
 
 Result<std::string> Connection::escape_literal(std::string_view text) const
 {
   auto encoding = client_encoding();
-  if (!encoding)
+  if (!encoding) {
     return std::unexpected(encoding.error());
+  }
   return pg::escape_literal(text, *encoding, impl_->options.limits.message_bytes);
 }
 
 Result<std::string> Connection::escape_identifier(std::string_view text) const
 {
   auto encoding = client_encoding();
-  if (!encoding)
+  if (!encoding) {
     return std::unexpected(encoding.error());
+  }
   return pg::escape_identifier(text, *encoding, impl_->options.limits.message_bytes);
 }
 

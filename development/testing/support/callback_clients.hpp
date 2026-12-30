@@ -51,15 +51,17 @@ protected:
 
   void fail(int error)
   {
-    if (!error_)
+    if (!error_) {
       error_ = error;
+    }
     self().close();
   }
 
   void progress()
   {
-    if (!active_ || sent_ != tx.size() || received_ != rx.size())
+    if (!active_ || sent_ != tx.size() || received_ != rx.size()) {
       return;
+    }
     if (validate_each_ && tx != rx) {
       fail(UV_EIO);
       return;
@@ -114,10 +116,11 @@ public:
     rounds_ = rounds;
     validate_each_ = validate_each;
     sent_ = received_ = 0;
-    if (rounds == 0 || tx.empty())
+    if (rounds == 0 || tx.empty()) {
       finish(true);
-    else
+    } else {
       self().write();
+    }
   }
 };
 
@@ -140,10 +143,12 @@ class LibuvClient : public EchoTransfer<LibuvClient> {
         fail(sent);
         return;
       }
-      if (sent > 0)
+      if (sent > 0) {
         sent_ += static_cast<std::size_t>(sent);
-      if (sent == static_cast<int>(size))
+      }
+      if (sent == static_cast<int>(size)) {
         continue;
+      }
       queued_bytes_ = size - (sent > 0 ? static_cast<std::size_t>(sent) : 0);
       buffer = uv_buf_init(reinterpret_cast<char *>(tx.data() + sent_), static_cast<unsigned int>(queued_bytes_));
       const int error = uv_write(
@@ -153,8 +158,9 @@ class LibuvClient : public EchoTransfer<LibuvClient> {
         1,
         [](uv_write_t *request, int status) {
           auto &client = *static_cast<LibuvClient *>(request->data);
-          if (uv_is_closing(reinterpret_cast<uv_handle_t *>(&client.socket_)))
+          if (uv_is_closing(reinterpret_cast<uv_handle_t *>(&client.socket_))) {
             return;
+          }
           if (status < 0) {
             client.fail(status);
             return;
@@ -162,8 +168,9 @@ class LibuvClient : public EchoTransfer<LibuvClient> {
           client.sent_ += client.queued_bytes_;
           client.write();
         });
-      if (error < 0)
+      if (error < 0) {
         fail(error);
+      }
       return;
     }
     progress();
@@ -192,10 +199,12 @@ public:
         reinterpret_cast<sockaddr *>(&address),
         [](uv_connect_t *request, int status) {
           auto &client = *static_cast<LibuvClient *>(request->data);
-          if (uv_is_closing(reinterpret_cast<uv_handle_t *>(&client.socket_)))
+          if (uv_is_closing(reinterpret_cast<uv_handle_t *>(&client.socket_))) {
             return;
-          if (!status)
+          }
+          if (!status) {
             status = uv_tcp_nodelay(&client.socket_, 1);
+          }
           if (!status) {
             status = uv_read_start(
               reinterpret_cast<uv_stream_t *>(&client.socket_),
@@ -211,20 +220,23 @@ public:
               },
               [](uv_stream_t *handle, ssize_t size, const uv_buf_t *) {
                 auto &c = *static_cast<LibuvClient *>(handle->data);
-                if (size < 0)
+                if (size < 0) {
                   c.fail(static_cast<int>(size));
-                else if (size > 0)
+                } else if (size > 0) {
                   c.received(static_cast<std::size_t>(size));
+                }
               });
           }
-          if (status < 0)
+          if (status < 0) {
             client.fail(status);
-          else
+          } else {
             client.opened();
+          }
         });
     }
-    if (error < 0)
+    if (error < 0) {
       fail(error);
+    }
   }
 
   void close()
@@ -268,8 +280,9 @@ class UsocketsClient : public EchoTransfer<UsocketsClient> {
       const int size = static_cast<int>((std::min)(tx.size() - sent_, std::size_t{65536}));
       const int sent = us_socket_write(0, socket_, reinterpret_cast<const char *>(tx.data() + sent_), size, 0);
       sent_ += static_cast<std::size_t>(sent);
-      if (sent != size)
+      if (sent != size) {
         return;
+      }
     }
     progress();
   }
@@ -285,29 +298,32 @@ public:
       // Windows readiness may report writable on a failed connect. Validate it
       // before publishing success; all connection setup is outside timing.
       int pending_error = 0, length = sizeof(pending_error);
-      if (getsockopt(client.native(), SOL_SOCKET, SO_ERROR, reinterpret_cast<char *>(&pending_error), &length))
+      if (getsockopt(client.native(), SOL_SOCKET, SO_ERROR, reinterpret_cast<char *>(&pending_error), &length)) {
         pending_error = WSAGetLastError();
+      }
       sockaddr_storage remote{};
       length = sizeof(remote);
-      if (!pending_error && getpeername(client.native(), reinterpret_cast<sockaddr *>(&remote), &length))
+      if (!pending_error && getpeername(client.native(), reinterpret_cast<sockaddr *>(&remote), &length)) {
         pending_error = WSAGetLastError();
+      }
       if (pending_error) {
         client.fail(uv_translate_sys_error(pending_error));
         return socket;
       }
       const int yes = 1;
-      if (setsockopt(client.native(), IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char *>(&yes), sizeof(yes)))
+      if (setsockopt(client.native(), IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char *>(&yes), sizeof(yes))) {
         client.fail(uv_translate_sys_error(WSAGetLastError()));
-      else
+      } else {
         client.opened();
+      }
       return socket;
     });
     us_socket_context_on_data(0, context, [](us_socket_t *socket, char *data, int length) {
       auto &client = get(socket);
       const auto size = static_cast<std::size_t>(length);
-      if (!client.active_ || size > client.rx.size() - client.received_)
+      if (!client.active_ || size > client.rx.size() - client.received_) {
         client.fail(UV_EPROTO);
-      else {
+      } else {
         std::memcpy(client.rx.data() + client.received_, data, size);
         client.received(size);
       }
@@ -315,8 +331,9 @@ public:
     });
     us_socket_context_on_writable(0, context, [](us_socket_t *socket) {
       auto &client = get(socket);
-      if (client.active_)
+      if (client.active_) {
         client.write();
+      }
       return socket;
     });
     us_socket_context_on_close(0, context, [](us_socket_t *socket, int, void *) {
@@ -352,14 +369,15 @@ public:
 
   void close()
   {
-    if (!socket_)
+    if (!socket_) {
       closed();
-    else if (!us_socket_is_established(0, socket_)) {
+    } else if (!us_socket_is_established(0, socket_)) {
       us_socket_close_connecting(0, socket_);
       socket_ = nullptr;
       closed();
-    } else
+    } else {
       us_socket_close(0, socket_, 0, nullptr);
+    }
   }
 
   bool send_buffer(int bytes)

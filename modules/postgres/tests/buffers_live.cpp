@@ -100,8 +100,9 @@ static weave::Task<void> primitives(pg::Connection &database)
   int rows = 0;
   while (auto event = co_await exchange.next()) {
     if (auto *result = std::get_if<pg::ResultSet>(&*event)) {
-      for (const auto &row : result->rows)
+      for (const auto &row : result->rows) {
         check(row.get<int>("value") == ++rows);
+      }
     }
   }
   check(rows == 3 && exchange.finish().has_value());
@@ -224,16 +225,18 @@ int main()
   const std::array profiles{plain, secured};
   for (const auto &options : profiles) {
     auto result = ctx->run(weave::timeout(std::chrono::seconds{20}, exercise(options)));
-    if (!result)
+    if (!result) {
       return weave::report_error(result.error());
+    }
   }
 #ifdef WEAVE_POSTGRES_TEST_RUNTIME
   for (auto layout : support::io_layouts) {
     auto runtime = weave::Runtime::create({.workers = 4, .io_layout = layout});
     check(runtime.has_value());
     auto result = runtime->run(exercise(secured));
-    if (!result)
+    if (!result) {
       return weave::report_error(result.error());
+    }
   }
 #endif
 
@@ -256,8 +259,9 @@ int main()
   for (;;) {
     auto received = blocking->read_copy(buffer);
     check(received.has_value());
-    if (!*received)
+    if (!*received) {
       break;
+    }
     text.append(reinterpret_cast<const char *>(buffer.data()), (*received)->size);
   }
   check(text == std::string(20, 'z') + "\n");

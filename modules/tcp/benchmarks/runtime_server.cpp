@@ -67,11 +67,13 @@ static asio::awaitable<void> asio_server(tcp::acceptor &listener, Workload confi
 {
   for (;;) {
     auto [error, client] = co_await listener.async_accept(use_result);
-    if (error)
+    if (error) {
       std::abort();
+    }
     client.set_option(tcp::no_delay(true), error);
-    if (error)
+    if (error) {
       std::abort();
+    }
     asio::co_spawn(listener.get_executor(), asio_session(std::move(client), config), asio::detached);
   }
 }
@@ -92,37 +94,45 @@ int main(int argc, char **argv)
     return 1;
   }
   config.uneven = uneven != 0;
-  if (mask && !SetProcessAffinityMask(GetCurrentProcess(), mask))
+  if (mask && !SetProcessAffinityMask(GetCurrentProcess(), mask)) {
     return 1;
+  }
   const std::string_view backend{argv[1]};
   if (backend == "weave" || backend == "weave-shared") {
     const auto layout = backend == "weave" ? weave::IoLayout::sharded : weave::IoLayout::shared;
     auto runtime = weave::Runtime::create(
       {.workers = workers, .scheduler = weave::Scheduler::work_stealing, .io_layout = layout});
-    if (!runtime)
+    if (!runtime) {
       return weave::report_error(runtime.error());
+    }
     auto result = runtime->run(weave_server(config, workers));
     return result ? 0 : weave::report_error(result.error());
   }
-  if (backend != "asio")
+  if (backend != "asio") {
     return 1;
+  }
   bench::AsioPool pool(workers, false);
   tcp::acceptor listener(pool.context(0));
   asio::error_code error;
   listener.open(tcp::v4(), error);
-  if (!error)
+  if (!error) {
     listener.bind(tcp::endpoint(asio::ip::address_v4::loopback(), 0), error);
-  if (!error)
+  }
+  if (!error) {
     listener.listen(SOMAXCONN_HINT(8192), error);
-  if (error)
+  }
+  if (error) {
     return 1;
+  }
   const auto endpoint = listener.local_endpoint(error);
-  if (error)
+  if (error) {
     return 1;
+  }
   asio::co_spawn(pool.context(0), asio_server(listener, config), asio::detached);
   std::printf("{\"port\":%u,\"workers\":%u}\n", static_cast<unsigned>(endpoint.port()), workers);
   std::fflush(stdout);
   // The external supervisor ends each server after sampling its process counters.
-  for (;;)
+  for (;;) {
     Sleep(INFINITE);
+  }
 }

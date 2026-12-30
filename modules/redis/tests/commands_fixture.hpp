@@ -20,8 +20,9 @@ static std::string bulk(std::string_view text)
 static std::string array(std::initializer_list<std::string> values)
 {
   std::string wire = "*" + std::to_string(values.size()) + "\r\n";
-  for (const auto &value : values)
+  for (const auto &value : values) {
     wire += value;
+  }
   return wire;
 }
 
@@ -112,8 +113,9 @@ static weave::Task<void> serve(
   }
   const auto script = exchanges(protocol);
   for (const auto &exchange : script) {
-    if (!selected.empty() && std::find(selected.begin(), selected.end(), exchange.command.front()) == selected.end())
+    if (!selected.empty() && std::find(selected.begin(), selected.end(), exchange.command.front()) == selected.end()) {
       continue;
+    }
     co_await peer.expect(exchange.command);
     co_await peer.send(exchange.reply, true);
   }
@@ -159,8 +161,9 @@ static weave::Task<void> exercise(Client &db, Protocol protocol)
 
   auto members = co_await db.smembers("set");
   REQUIRE(members.size() == 1);
-  if (members.size() == 1)
+  if (members.size() == 1) {
     CHECK(members[0] == "two");
+  }
   const auto infinity = std::numeric_limits<weave::f64>::infinity();
   std::vector<weave::redis::ScoredMember> scores{
     {1.2345678901234567, "precise"},
@@ -190,8 +193,9 @@ static weave::Task<void> exercise(Client &db, Protocol protocol)
   if (entries.size() == 2) {
     CHECK(entries[0].id == "1-0");
     REQUIRE(entries[0].fields.size() == 1);
-    if (entries[0].fields.size() == 1)
+    if (entries[0].fields.size() == 1) {
       CHECK(entries[0].fields[0].second == binary);
+    }
   }
   co_await db.xgroup_create("events", "group", "0", true);
   std::vector<weave::redis::StreamOffset> streams{{"events", "0-0"}, {"other", "$"}};
@@ -226,8 +230,9 @@ static weave::Task<void> exercise(Client &db, Protocol protocol)
   CHECK(pending.first_id == "1-0");
   CHECK(pending.last_id == "3-0");
   REQUIRE(pending.consumers.size() == 1);
-  if (pending.consumers.size() == 1)
+  if (pending.consumers.size() == 1) {
     CHECK(pending.consumers[0].count == 2);
+  }
 
   auto none = co_await db.xpending("events", "empty");
   CHECK(none.count == 0);
@@ -248,8 +253,9 @@ static weave::Task<void> exercise(Client &db, Protocol protocol)
 
   auto failed = co_await weave::as_result(db.hset("wrongtype", {{"f", "v"}}));
   CHECK_FALSE(failed);
-  if (!failed)
+  if (!failed) {
     CHECK(failed.error() == ClientError::server_error);
+  }
   CHECK(db.open());
   co_await db.ping();
   co_await db.disconnect();

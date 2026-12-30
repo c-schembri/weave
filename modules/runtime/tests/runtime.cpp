@@ -66,16 +66,18 @@ TEST_CASE_TEMPLATE("Runtime schedules and drains both modes without TCP", Layout
     std::vector<weave::JoinHandle<int>> handles;
     for (int i = 0; i < 128; ++i) {
       auto handle = runtime->spawn([&, i](weave::Context &context) -> weave::Task<int> {
-        for (int n = 0; n < 8; ++n)
+        for (int n = 0; n < 8; ++n) {
           co_await context.yield();
+        }
         ++completed;
         co_return i;
       });
       REQUIRE(handle);
       handles.push_back(std::move(*handle));
     }
-    for (int i = 0; i < 128; ++i)
+    for (int i = 0; i < 128; ++i) {
       CHECK(std::move(handles[i]).get() == i);
+    }
     runtime->join();
     CHECK(completed == 128);
   }
@@ -91,8 +93,9 @@ TEST_CASE_TEMPLATE("Runtime joins nested failures through IO executor routing", 
         co_await context.yield();
         co_await weave::fail(std::errc::operation_canceled);
       });
-      if (!inner)
+      if (!inner) {
         co_await weave::fail(inner.error());
+      }
       co_await std::move(*inner);
       FAIL("A failed child must skip the parent's remaining body");
     });
@@ -106,8 +109,9 @@ TEST_CASE_TEMPLATE("Runtime joins nested failures through IO executor routing", 
 
 static weave::Task<int> observed_runtime_failure(weave::Context &ctx, bool delayed)
 {
-  if (delayed)
+  if (delayed) {
     co_await ctx.yield();
+  }
   co_return std::unexpected(std::make_error_code(std::errc::io_error));
 }
 
@@ -129,8 +133,9 @@ TEST_CASE_TEMPLATE(
         });
       });
       REQUIRE(job);
-      if (i % 4 < 2)
+      if (i % 4 < 2) {
         handles.push_back(std::move(*job));
+      }
     }
     runtime->join();
     CHECK(observed == 64);
@@ -317,8 +322,9 @@ TEST_CASE_TEMPLATE(
     for (int i = 0; i < 256; ++i) {
       runtime->detach(
         [&, i](weave::Context &ctx) -> weave::Task<std::unique_ptr<RuntimeDetachedValue>> {
-          if (i % 2)
+          if (i % 2) {
             co_await ctx.yield();
+          }
           co_return std::make_unique<RuntimeDetachedValue>(destroyed, submitter);
         },
         [capture = std::make_unique<RuntimeDetachedValue>(handlers, submitter)](weave::Error) noexcept {
@@ -470,13 +476,15 @@ TEST_CASE_TEMPLATE(
     std::vector<std::thread> producers;
     for (int i = 0; i < 4; ++i) {
       producers.emplace_back([&] {
-        for (int j = 0; j < 128; ++j)
+        for (int j = 0; j < 128; ++j) {
           submit();
+        }
       });
     }
     runtime->request_stop();
-    for (auto &producer : producers)
+    for (auto &producer : producers) {
       producer.join();
+    }
     runtime->shutdown();
     CHECK(started > 0);
     CHECK(failed <= started);
@@ -557,8 +565,9 @@ TEST_CASE_TEMPLATE(
     REQUIRE(runtime);
     auto result = runtime->run([&](weave::Context &ctx) -> weave::Task<void> {
       runtime->detach([&](weave::Context &worker) -> weave::Task<void> {
-        while (!release.load(std::memory_order_acquire) && !worker.stop_requested())
+        while (!release.load(std::memory_order_acquire) && !worker.stop_requested()) {
           co_await worker.yield();
+        }
         ++finished;
       });
       co_await ctx.yield();
@@ -583,8 +592,9 @@ TEST_CASE_TEMPLATE(
     {
       auto runtime = support::create_runtime<Layout>({.workers = 4, .scheduler = scheduler});
       REQUIRE(runtime);
-      for (int i = 0; i < 128; ++i)
+      for (int i = 0; i < 128; ++i) {
         runtime->detach(runtime_owned_value(std::make_unique<RuntimeDetachedValue>(destroyed, caller)));
+      }
     }
     CHECK(destroyed == 128);
   }
@@ -609,13 +619,15 @@ TEST_CASE_TEMPLATE(
             [&, i, error, owner, capture = std::make_unique<RuntimeDetachedValue>(values, caller)](
               weave::Context &current) mutable -> weave::Task<std::unique_ptr<RuntimeDetachedValue>> {
               for (int n = 0; n < 8; ++n) {
-                if (scheduler == weave::Scheduler::worker_affine)
+                if (scheduler == weave::Scheduler::worker_affine) {
                   CHECK(std::this_thread::get_id() == owner);
+                }
                 co_await current.yield();
               }
               ++completed;
-              if (i % 2)
+              if (i % 2) {
                 co_await weave::fail(error);
+              }
               co_return std::move(capture);
             },
             [&, error, capture = std::make_unique<RuntimeDetachedValue>(handlers, caller)](
@@ -673,8 +685,9 @@ TEST_CASE_TEMPLATE(
     auto parent = runtime->spawn_on(0, [&](weave::Context &ctx) -> weave::Task<bool> {
       if (local) {
         auto child = ctx.spawn(submit);
-        if (!child)
+        if (!child) {
           co_await weave::fail(child.error());
+        }
         co_return co_await std::move(*child);
       }
       co_return co_await submit(ctx);
@@ -752,8 +765,9 @@ TEST_CASE_TEMPLATE(
         const auto destination = 1 + index % 3;
         auto operation = [&, index, pinned, destination](weave::Context &ctx) -> weave::Task<void> {
           for (int turn = 0; turn < 4; ++turn) {
-            if (pinned && std::this_thread::get_id() != owners[destination])
+            if (pinned && std::this_thread::get_id() != owners[destination]) {
               ++violations;
+            }
             co_await ctx.yield();
           }
           ++executions[index];
@@ -766,10 +780,11 @@ TEST_CASE_TEMPLATE(
         auto on_error = [&](weave::Error) noexcept {
           ++violations;
         };
-        if (pinned)
+        if (pinned) {
           runtime->detach_on(destination, std::move(operation), on_error);
-        else
+        } else {
           runtime->detach(std::move(operation), on_error);
+        }
       }
       // Test-only blocking forces thieves to publish and service their transferred batches.
       std::unique_lock lock(mutex);
@@ -782,6 +797,7 @@ TEST_CASE_TEMPLATE(
   }
   runtime->join();
   CHECK(violations == 0);
-  for (const auto &executed : executions)
+  for (const auto &executed : executions) {
     CHECK(executed.load() == rounds);
+  }
 }

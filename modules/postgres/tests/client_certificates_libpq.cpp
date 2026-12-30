@@ -22,8 +22,9 @@ static std::string keyword_value(std::string_view input)
 {
   std::string output{"'"};
   for (char value : input) {
-    if (value == '\'' || value == '\\')
+    if (value == '\'' || value == '\\') {
       output += '\\';
+    }
     output += value;
   }
   output += '\'';
@@ -80,8 +81,9 @@ int main(int argc, char **argv)
     check(PQstatus(connection.get()) == CONNECTION_BAD);
     check(std::string_view(PQerrorMessage(connection.get())).find("certificate") != std::string_view::npos);
   } else {
-    if (PQstatus(connection.get()) != CONNECTION_OK)
+    if (PQstatus(connection.get()) != CONNECTION_OK) {
       std::fprintf(stderr, "Certificate native connection: %s", PQerrorMessage(connection.get()));
+    }
     check(PQstatus(connection.get()) == CONNECTION_OK && PQsslInUse(connection.get()) == !plaintext);
     PQreset(connection.get());
     check(PQstatus(connection.get()) == CONNECTION_OK && PQsslInUse(connection.get()) == !plaintext);

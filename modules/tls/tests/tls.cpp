@@ -38,18 +38,21 @@ struct Fragmented {
 
   weave::Task<std::size_t> read(std::span<std::byte> buffer)
   {
-    if (read_failure && *read_failure)
+    if (read_failure && *read_failure) {
       co_await weave::fail(std::make_error_code(std::errc::io_error));
+    }
 
-    if (read_capacity && !buffer.empty())
+    if (read_capacity && !buffer.empty()) {
       *read_capacity = buffer.size();
+    }
     co_return co_await socket.read(buffer.first((std::min)(buffer.size(), std::size_t{257})));
   }
 
   weave::Task<void> write_all(std::span<const std::byte> buffer)
   {
-    if (write_sizes)
+    if (write_sizes) {
       write_sizes->push_back(buffer.size());
+    }
 
     if (write_gate) {
       auto permit = co_await write_gate->acquire();
@@ -92,12 +95,14 @@ static weave::Task<void> server(
     co_return;
   }
 
-  if (mode == Mode::truncated)
+  if (mode == Mode::truncated) {
     co_return;
+  }
 
   std::array<std::byte, 4096> buffer;
-  while (auto count = co_await peer.read(buffer))
+  while (auto count = co_await peer.read(buffer)) {
     co_await peer.write_all(std::span{buffer}.first(count));
+  }
 
   co_await peer.shutdown();
 }
@@ -154,15 +159,17 @@ static weave::Task<void> client(
     std::array<std::byte, 1> buffer;
     auto result = co_await weave::as_result(peer.read(buffer));
     REQUIRE_FALSE(result);
-    if (result)
+    if (result) {
       co_return;
+    }
     CHECK(result.error().value() == error.value());
     CHECK(result.error().category() == error.category());
 
     auto retry = co_await weave::as_result(peer.read(buffer));
     REQUIRE_FALSE(retry);
-    if (retry)
+    if (retry) {
       co_return;
+    }
     CHECK(retry.error().value() == error.value());
     CHECK(retry.error().category() == error.category());
     REQUIRE(peer.close());
@@ -183,8 +190,9 @@ static weave::Task<void> client(
   if (mode == Mode::write_cancel || mode == Mode::bulk_write_cancel || mode == Mode::shutdown_cancel) {
     auto held = writes.try_acquire();
     REQUIRE((held));
-    if (!held)
+    if (!held) {
       co_return;
+    }
 
     std::vector<std::byte> buffer(mode == Mode::bulk_write_cancel ? 65536 : 8);
     auto operation = mode == Mode::shutdown_cancel ? peer.shutdown() : peer.write_all(buffer);
@@ -233,8 +241,9 @@ static weave::Task<void> client(
   // output budget must drain each record before encrypting the next one.
   if (mode == Mode::limited_echo) {
     CHECK(write_sizes.size() == 4);
-    for (auto size : write_sizes)
+    for (auto size : write_sizes) {
       CHECK(size <= 17 * 1024);
+    }
   } else {
     CHECK(write_sizes.size() == 2);
     if (!write_sizes.empty()) {
@@ -278,8 +287,9 @@ static weave::Task<void> capture(
 {
   result = co_await weave::as_result(std::move(task));
 
-  if (release)
+  if (release) {
     release->close();
+  }
 }
 
 TEST_CASE("TLS adapters verify peers, preserve duplex IO, and drain cancellation")
@@ -287,8 +297,9 @@ TEST_CASE("TLS adapters verify peers, preserve duplex IO, and drain cancellation
   fixture::Certificates certificates;
   auto ctx = weave::Context::create();
   REQUIRE((ctx));
-  if (!ctx)
+  if (!ctx) {
     return;
+  }
 
   const std::array versions{weave::TlsVersion::tls12, weave::TlsVersion::tls13};
   for (auto version : versions) {
@@ -308,8 +319,9 @@ TEST_CASE("TLS adapters verify peers, preserve duplex IO, and drain cancellation
         .max_version = version,
         .limits = {.buffered_input = 32768, .buffered_output = 32768, .certificate_chain = 16384}});
     REQUIRE((server_tls && client_tls && limited_tls));
-    if (!server_tls || !client_tls || !limited_tls)
+    if (!server_tls || !client_tls || !limited_tls) {
       return;
+    }
 
     const std::array modes{
       Mode::echo,
@@ -326,8 +338,9 @@ TEST_CASE("TLS adapters verify peers, preserve duplex IO, and drain cancellation
       INFO("mode=", static_cast<int>(mode));
       auto listener = weave::tcp::listen(*ctx, "127.0.0.1", 0);
       REQUIRE((listener));
-      if (!listener)
+      if (!listener) {
         return;
+      }
 
       weave::Result<void> accepted;
       weave::Result<void> connected;
@@ -342,13 +355,15 @@ TEST_CASE("TLS adapters verify peers, preserve duplex IO, and drain cancellation
           &release));
       REQUIRE((ctx->run(weave::timeout(5s, std::move(task)))));
 
-      if (mode == Mode::truncated)
+      if (mode == Mode::truncated) {
         REQUIRE((!connected && connected.error() == weave::TlsError::truncated));
-      else
+      } else {
         REQUIRE((connected));
+      }
 
-      if (mode == Mode::echo || mode == Mode::limited_echo)
+      if (mode == Mode::echo || mode == Mode::limited_echo) {
         REQUIRE((accepted));
+      }
     }
   }
 
@@ -370,10 +385,12 @@ TEST_CASE("TLS adapters verify peers, preserve duplex IO, and drain cancellation
     REQUIRE((listener));
 
     std::string name = "localhost";
-    if (scenario == Rejection::wrong_name)
+    if (scenario == Rejection::wrong_name) {
       name = "wrong.invalid";
-    if (scenario == Rejection::wrong_ip)
+    }
+    if (scenario == Rejection::wrong_ip) {
       name = "127.0.0.2";
+    }
 
     weave::Result<void> accepted;
     weave::Result<void> connected;
@@ -384,8 +401,9 @@ TEST_CASE("TLS adapters verify peers, preserve duplex IO, and drain cancellation
 
     REQUIRE((ctx->run(weave::timeout(5s, std::move(task)))));
     REQUIRE((!connected));
-    if (scenario != Rejection::alpn)
+    if (scenario != Rejection::alpn) {
       REQUIRE((connected.error() == weave::TlsError::certificate_verification));
+    }
   }
 }
 
@@ -469,13 +487,15 @@ static void transfer(weave::detail::TlsEngine &source, weave::detail::TlsEngine 
   for (;;) {
     auto count = source.output(buffer);
     REQUIRE(count);
-    if (!count || !*count)
+    if (!count || !*count) {
       return;
+    }
 
     auto accepted = destination.input(std::span{buffer}.first(*count));
     REQUIRE(accepted);
-    if (!accepted)
+    if (!accepted) {
       return;
+    }
   }
 }
 
@@ -486,32 +506,38 @@ static bool transfer_small(weave::detail::TlsEngine &source, weave::detail::TlsE
   for (;;) {
     auto pending = source.has_output();
     REQUIRE(pending);
-    if (!pending)
+    if (!pending) {
       return false;
+    }
     auto count = source.output(buffer);
     REQUIRE(count);
-    if (!count)
+    if (!count) {
       return false;
+    }
     CHECK(*pending == (*count != 0));
-    if (!*count)
+    if (!*count) {
       break;
+    }
     auto accepted = destination.input(std::span{buffer}.first(*count));
     REQUIRE(accepted);
-    if (!accepted)
+    if (!accepted) {
       return false;
+    }
     ++drains;
   }
   REQUIRE(drains > 1);
-  if (drains <= 1)
+  if (drains <= 1) {
     return false;
+  }
 
   for (int repeat = 0; repeat < 2; ++repeat) {
     auto pending = source.has_output();
     auto count = source.output(buffer);
     REQUIRE(pending);
     REQUIRE(count);
-    if (!pending || !count)
+    if (!pending || !count) {
       return false;
+    }
     CHECK_FALSE(*pending);
     CHECK(*count == 0);
   }
@@ -533,115 +559,134 @@ TEST_CASE("TLS output accounting preserves partial drains and buffered close_not
       {.ca_file = certificates.ca, .min_version = version, .max_version = version});
     REQUIRE(server_credentials);
     REQUIRE(client_credentials);
-    if (!server_credentials || !client_credentials)
+    if (!server_credentials || !client_credentials) {
       return;
+    }
 
     auto server = weave::detail::TlsEngine::create(*server_credentials, true, "");
     auto client = weave::detail::TlsEngine::create(*client_credentials, false, "localhost");
     REQUIRE(server);
     REQUIRE(client);
-    if (!server || !client)
+    if (!server || !client) {
       return;
+    }
 
     bool server_ready = false;
     bool client_ready = false;
     for (int step = 0; step < 100 && (!server_ready || !client_ready); ++step) {
-      if (!client_ready)
+      if (!client_ready) {
         client_ready = client->handshake().action == weave::detail::TlsAction::ready;
+      }
       transfer(*client, *server);
 
-      if (!server_ready)
+      if (!server_ready) {
         server_ready = server->handshake().action == weave::detail::TlsAction::ready;
+      }
       transfer(*server, *client);
     }
     REQUIRE(server_ready);
     REQUIRE(client_ready);
-    if (!server_ready || !client_ready)
+    if (!server_ready || !client_ready) {
       return;
+    }
 
     constexpr std::array message{std::byte{17}, std::byte{37}, std::byte{73}, std::byte{93}};
     constexpr std::array next_message{std::byte{129}, std::byte{151}, std::byte{179}};
     std::array<std::byte, message.size()> plaintext{};
     auto waiting = client->read(plaintext);
     REQUIRE(waiting.action == weave::detail::TlsAction::input);
-    if (waiting.action != weave::detail::TlsAction::input)
+    if (waiting.action != weave::detail::TlsAction::input) {
       return;
+    }
     auto needed = client->needs_input(waiting.generation);
     REQUIRE(needed);
-    if (!needed)
+    if (!needed) {
       return;
+    }
     CHECK(*needed);
 
     auto written = server->write(message);
     REQUIRE(written.action == weave::detail::TlsAction::ready);
-    if (written.action != weave::detail::TlsAction::ready)
+    if (written.action != weave::detail::TlsAction::ready) {
       return;
+    }
     CHECK(written.transferred == message.size());
 
     written = server->write(next_message);
     REQUIRE(written.action == weave::detail::TlsAction::ready);
-    if (written.action != weave::detail::TlsAction::ready)
+    if (written.action != weave::detail::TlsAction::ready) {
       return;
+    }
     CHECK(written.transferred == next_message.size());
 
     auto shutdown = server->shutdown(false);
     REQUIRE(shutdown.action == weave::detail::TlsAction::ready);
-    if (shutdown.action != weave::detail::TlsAction::ready)
+    if (shutdown.action != weave::detail::TlsAction::ready) {
       return;
+    }
 
     // Both application records and close_notify arrive before any application read.
     auto drained = transfer_small(*server, *client);
     REQUIRE(drained);
-    if (!drained)
+    if (!drained) {
       return;
+    }
     needed = client->needs_input(waiting.generation);
     REQUIRE(needed);
-    if (!needed)
+    if (!needed) {
       return;
+    }
     CHECK_FALSE(*needed);
 
     auto read = client->read(plaintext);
     REQUIRE(read.action == weave::detail::TlsAction::ready);
-    if (read.action != weave::detail::TlsAction::ready)
+    if (read.action != weave::detail::TlsAction::ready) {
       return;
+    }
     CHECK(read.transferred == message.size());
     CHECK(plaintext == message);
     CHECK(read.generation != waiting.generation);
     needed = client->needs_input(read.generation);
     REQUIRE(needed);
-    if (!needed)
+    if (!needed) {
       return;
+    }
     CHECK(*needed);
 
     const auto received_generation = read.generation;
     std::array<std::byte, next_message.size()> next_plaintext{};
     read = client->read(next_plaintext);
     REQUIRE(read.action == weave::detail::TlsAction::ready);
-    if (read.action != weave::detail::TlsAction::ready)
+    if (read.action != weave::detail::TlsAction::ready) {
       return;
+    }
     CHECK(read.transferred == next_message.size());
     CHECK(next_plaintext == next_message);
     CHECK(read.generation == received_generation);
 
     auto pending = client->has_output();
     REQUIRE(pending);
-    if (!pending)
+    if (!pending) {
       return;
+    }
     CHECK_FALSE(*pending);
 
     // No more transport bytes will arrive. The next attempt must consume existing input.
     shutdown = client->shutdown(true);
     REQUIRE(shutdown.action == weave::detail::TlsAction::output);
-    if (shutdown.action != weave::detail::TlsAction::output)
+    if (shutdown.action != weave::detail::TlsAction::output) {
       return;
+    }
     CHECK(client->shutdown(true).action == weave::detail::TlsAction::ready);
     pending = client->has_output();
     REQUIRE(pending);
-    if (!pending)
+    if (!pending) {
       return;
+    }
     REQUIRE(*pending);
-    if (!*pending)
+    if (!*pending) {
       return;
+    }
 
     // A live terminal error takes precedence over the queued client close_notify.
     const auto error = std::make_error_code(std::errc::operation_canceled);
@@ -651,8 +696,9 @@ TEST_CASE("TLS output accounting preserves partial drains and buffered close_not
     auto failed_output = client->output(unused);
     REQUIRE_FALSE(failed_pending);
     REQUIRE_FALSE(failed_output);
-    if (failed_pending || failed_output)
+    if (failed_pending || failed_output) {
       return;
+    }
     CHECK(failed_pending.error() == error);
     CHECK(failed_output.error() == error);
   }
@@ -670,8 +716,9 @@ TEST_CASE("TLS I/O boundaries clear stale and zero-code OpenSSL errors")
     auto credentials = weave::TlsContext::client(
       {.ca_file = certificates.ca, .min_version = version, .max_version = version});
     REQUIRE(credentials);
-    if (!credentials)
+    if (!credentials) {
       return;
+    }
 
     for (bool zero_code : zero_code_slots) {
       for (bool write_first : write_first_modes) {
@@ -680,15 +727,17 @@ TEST_CASE("TLS I/O boundaries clear stale and zero-code OpenSSL errors")
         CAPTURE(write_first);
         auto engine = weave::detail::TlsEngine::create(*credentials, false, "localhost");
         REQUIRE(engine);
-        if (!engine)
+        if (!engine) {
           return;
+        }
 
         auto seed_errors = [zero_code] {
           ERR_clear_error();
-          if (zero_code)
+          if (zero_code) {
             ERR_new();
-          else
+          } else {
             ERR_raise(ERR_LIB_USER, 1);
+          }
         };
         std::array<std::byte, 1> plaintext{};
         std::array<std::byte, 32768> ciphertext{};
@@ -696,19 +745,22 @@ TEST_CASE("TLS I/O boundaries clear stale and zero-code OpenSSL errors")
         seed_errors();
         auto waiting = write_first ? engine->write(plaintext) : engine->read(plaintext);
         REQUIRE(waiting.action == weave::detail::TlsAction::input);
-        if (waiting.action != weave::detail::TlsAction::input)
+        if (waiting.action != weave::detail::TlsAction::input) {
           return;
+        }
         // Unlike peek, pop also observes an occupied slot whose error code is zero.
         CHECK(ERR_pop() == 0);
 
         seed_errors();
         auto count = engine->output(ciphertext);
         REQUIRE(count);
-        if (!count)
+        if (!count) {
           return;
+        }
         REQUIRE(*count >= 6);
-        if (*count < 6)
+        if (*count < 6) {
           return;
+        }
         CHECK(ciphertext[0] == std::byte{0x16});
         CHECK(ciphertext[5] == std::byte{0x01});
         CHECK(ERR_pop() == 0);
@@ -716,15 +768,17 @@ TEST_CASE("TLS I/O boundaries clear stale and zero-code OpenSSL errors")
         seed_errors();
         auto accepted = engine->input(std::as_bytes(std::span{malformed}));
         REQUIRE(accepted);
-        if (!accepted)
+        if (!accepted) {
           return;
+        }
         CHECK(ERR_pop() == 0);
 
         seed_errors();
         auto failed = write_first ? engine->write(plaintext) : engine->read(plaintext);
         REQUIRE(failed.action == weave::detail::TlsAction::failed);
-        if (failed.action != weave::detail::TlsAction::failed)
+        if (failed.action != weave::detail::TlsAction::failed) {
           return;
+        }
         const auto native_error = ERR_peek_last_error();
         CHECK(native_error != 0);
         CHECK(ERR_GET_LIB(native_error) == ERR_LIB_SSL);

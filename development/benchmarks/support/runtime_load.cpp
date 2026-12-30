@@ -26,8 +26,9 @@ struct CpuTime {
     FILETIME created{}, exited{}, kernel{}, user{};
     ULONG64 cycles = 0;
     if (!GetProcessTimes(GetCurrentProcess(), &created, &exited, &kernel, &user) ||
-      !QueryProcessCycleTime(GetCurrentProcess(), &cycles))
+      !QueryProcessCycleTime(GetCurrentProcess(), &cycles)) {
       std::abort();
+    }
     auto ticks = [](FILETIME time) {
       return (std::uint64_t{time.dwHighDateTime} << 32) | time.dwLowDateTime;
     };
@@ -47,8 +48,9 @@ struct Control {
 
   void fail(std::size_t id, const char *stage, asio::error_code error, std::size_t transferred, std::size_t expected)
   {
-    if (reported.exchange(true, std::memory_order_relaxed))
+    if (reported.exchange(true, std::memory_order_relaxed)) {
       return;
+    }
     std::fprintf(
       stderr,
       "Connection %zu failed: stage=%s code=%d category=%s message=%s transferred=%zu expected=%zu\n",
@@ -102,8 +104,9 @@ struct Connection {
     std::size_t capacity)
       : socket(context), gate(context), tx(config.bytes), rx(config.bytes), worker(owner), id(id)
   {
-    for (std::size_t i = 0; i < tx.size(); ++i)
+    for (std::size_t i = 0; i < tx.size(); ++i) {
       tx[i] = static_cast<std::byte>((id * 31 + i * 17) & 255);
+    }
     const auto seed = static_cast<std::uint64_t>(id + 1);
     std::memcpy(tx.data(), &seed, sizeof(seed));
     expected = tx;
@@ -116,8 +119,9 @@ struct Connection {
 static asio::awaitable<bool> exchange(Connection &connection, Control &control, bool record)
 {
   const auto start = Clock::now();
-  if (!record)
+  if (!record) {
     connection.stage.store(Connection::Stage::warmup_write, std::memory_order_relaxed);
+  }
   auto [send_error, sent] = co_await asio::async_write(connection.socket, asio::buffer(connection.tx), use_result);
   if (send_error || sent != connection.tx.size()) {
     control.fail(
@@ -128,8 +132,9 @@ static asio::awaitable<bool> exchange(Connection &connection, Control &control, 
       connection.tx.size());
     co_return false;
   }
-  if (!record)
+  if (!record) {
     connection.stage.store(Connection::Stage::warmup_read, std::memory_order_relaxed);
+  }
   auto [read_error, received] = co_await asio::async_read(connection.socket, asio::buffer(connection.rx), use_result);
   if (read_error || received != connection.rx.size()) {
     control.fail(
@@ -145,8 +150,9 @@ static asio::awaitable<bool> exchange(Connection &connection, Control &control, 
       .fail(connection.id, "validation", std::make_error_code(std::errc::bad_message), received, connection.rx.size());
     co_return false;
   }
-  if (record)
+  if (record) {
     connection.latency.push_back(std::chrono::duration<double, std::micro>(Clock::now() - start).count());
+  }
   co_return true;
 }
 
@@ -184,8 +190,9 @@ static asio::awaitable<void> session(Connection &connection, Control &control)
     }
   }
   connection.stage.store(Connection::Stage::waiting, std::memory_order_relaxed);
-  if (control.ready.fetch_add(1, std::memory_order_acq_rel) + 1 == control.count)
+  if (control.ready.fetch_add(1, std::memory_order_acq_rel) + 1 == control.count) {
     SetEvent(control.ready_event);
+  }
   auto [gate_error] = co_await connection.gate.async_wait(use_result);
   if (gate_error != asio::error::operation_aborted) {
     control.fail(connection.id, "gate", gate_error, 0, 0);
@@ -231,8 +238,9 @@ static void report_progress(
         connection->warmed.load(std::memory_order_relaxed));
     }
   }
-  for (std::size_t i = 0; i < stages.size(); ++i)
+  for (std::size_t i = 0; i < stages.size(); ++i) {
     std::fprintf(stderr, "Stage %s: %zu connections\n", Connection::names[i], stages[i]);
+  }
   std::fflush(stderr);
 }
 
@@ -241,11 +249,13 @@ int main(int argc, char **argv)
   if (argc == 4 && std::string_view{argv[1]} == "--scaling-cpu-masks") {
     std::size_t server_cores = 0, client_cores = 0;
     if (!bench::stress::number(argv[2], server_cores) || !bench::stress::number(argv[3], client_cores) ||
-      !server_cores || server_cores > 32 || !client_cores || client_cores > 32)
+      !server_cores || server_cores > 32 || !client_cores || client_cores > 32) {
       return 1;
+    }
     const auto topology = experiment::cpu_topology();
-    if (!topology.allowed || topology.cores.empty())
+    if (!topology.allowed || topology.cores.empty()) {
       return 1;
+    }
     const auto available = std::count_if(topology.cores.begin(), topology.cores.end(), [&](const auto core) {
       return (core & topology.allowed) != 0;
     });
@@ -259,8 +269,9 @@ int main(int argc, char **argv)
   }
   if (argc == 2 && std::string_view{argv[1]} == "--cpu-masks") {
     const auto masks = experiment::isolated_cpus();
-    if (!masks.client || !masks.peer)
+    if (!masks.client || !masks.peer) {
       return 1;
+    }
     std::printf(
       "{\"client\":%llu,\"server\":%llu}\n",
       static_cast<unsigned long long>(masks.client),
@@ -286,11 +297,13 @@ int main(int argc, char **argv)
     return 1;
   }
   config.uneven = uneven != 0;
-  if (mask && !SetProcessAffinityMask(GetCurrentProcess(), mask))
+  if (mask && !SetProcessAffinityMask(GetCurrentProcess(), mask)) {
     return 1;
+  }
   Control control{.warmup = std::chrono::milliseconds(warmup_ms), .count = count, .port = port};
-  if (!control.ready_event || !control.done_event)
+  if (!control.ready_event || !control.done_event) {
     return 1;
+  }
   bench::AsioPool pool(workers, true);
   std::vector<std::unique_ptr<Connection>> connections;
   connections.reserve(count);
@@ -305,8 +318,9 @@ int main(int argc, char **argv)
         control.errors.fetch_add(1, std::memory_order_relaxed);
         SetEvent(control.ready_event);
       }
-      if (control.done.fetch_add(1, std::memory_order_acq_rel) + 1 == control.count)
+      if (control.done.fetch_add(1, std::memory_order_acq_rel) + 1 == control.count) {
         SetEvent(control.done_event);
+      }
     });
   }
   const auto ready_wait = WaitForSingleObject(control.ready_event, 20000);
@@ -318,16 +332,18 @@ int main(int argc, char **argv)
   std::puts("READY");
   std::fflush(stdout);
   std::string command;
-  if (!std::getline(std::cin, command) || command != "GO")
+  if (!std::getline(std::cin, command) || command != "GO") {
     ExitProcess(2);
+  }
   const auto before = CpuTime::read();
   const auto start = Clock::now();
   control.deadline = start + std::chrono::milliseconds(duration_ms);
   for (std::size_t worker = 0; worker < workers; ++worker) {
     asio::post(pool.context(worker), [&, worker] {
       for (auto &connection : connections) {
-        if (connection->worker == worker)
+        if (connection->worker == worker) {
           connection->gate.cancel();
+        }
       }
     });
   }
@@ -348,11 +364,13 @@ int main(int argc, char **argv)
     least = std::min(least, size);
     most = std::max(most, size);
   }
-  if (!samples || !least)
+  if (!samples || !least) {
     ExitProcess(2);
+  }
   latency.reserve(samples);
-  for (const auto &connection : connections)
+  for (const auto &connection : connections) {
     latency.insert(latency.end(), connection->latency.begin(), connection->latency.end());
+  }
   std::sort(latency.begin(), latency.end());
   auto percentile = [&](double quantile) {
     return latency[static_cast<std::size_t>(std::ceil(quantile * samples)) - 1];
@@ -377,8 +395,9 @@ int main(int argc, char **argv)
     latency.back());
   std::fflush(stdout);
   // Keep sockets open so the server actively closes first, avoiding client TIME_WAIT buildup.
-  if (!std::getline(std::cin, command) || command != "STOP")
+  if (!std::getline(std::cin, command) || command != "STOP") {
     ExitProcess(2);
+  }
   const auto cleanup_start = Clock::now();
   std::fprintf(stderr, "Cleanup: closing %zu sockets\n", connections.size());
   std::fflush(stderr);

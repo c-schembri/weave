@@ -41,8 +41,9 @@ static weave::Task<void> session(pg::Options options, bool live = false)
   auto connection = co_await pg::connect(options);
   std::string sent;
   check(connection.on_trace({.handler = [&](const pg::TraceMessage &message) noexcept {
-    if (message.direction == pg::TraceDirection::frontend)
+    if (message.direction == pg::TraceDirection::frontend) {
       sent += message.kind;
+    }
   }}));
 
   {
@@ -98,8 +99,9 @@ static weave::Task<void> session(pg::Options options, bool live = false)
     co_await weave::when_all(pipeline->receive(), pipeline->send());
     check(sent == "PBDEHPBDESHH");
     const std::array ids{*first, *second, *barrier};
-    for (auto id : ids)
+    for (auto id : ids) {
       check((co_await pipeline->next())->id == id);
+    }
     check(!(co_await pipeline->next()) && pipeline->finish());
   }
   sent.clear();
@@ -127,8 +129,9 @@ static weave::Task<void> session(pg::Options options, bool live = false)
   check(connection.on_trace({}));
   co_await connection.disconnect();
 
-  if (live)
+  if (live) {
     co_return;
+  }
 
   options.limits.message_bytes = 1024;
   options.limits.result_bytes = 1024;
@@ -138,8 +141,9 @@ static weave::Task<void> session(pg::Options options, bool live = false)
     auto pipeline = limited.pipeline();
     check(pipeline);
     constexpr unsigned accepted = 1024 / 5;
-    for (unsigned index = 0; index < accepted; ++index)
+    for (unsigned index = 0; index < accepted; ++index) {
       check(pipeline->request_flush());
+    }
     auto denied = pipeline->request_flush();
     check(!denied && denied.error() == pg::Error::resource_limit);
     co_await pipeline->flush();
@@ -243,13 +247,14 @@ static weave::Task<void> terminal(pg::Options options, std::string_view scenario
     check(!live && (scenario == "eof" || scenario == "bad"));
     check(pipeline->execute({scenario == "eof" ? "EOF" : "BAD"}) && pipeline->request_flush());
     auto failed = co_await weave::as_result(pipeline->flush());
-    if (!failed)
+    if (!failed) {
       std::printf(
         "Terminal Flush failure: scenario=%.*s code=%d category=%s\n",
         static_cast<int>(scenario.size()),
         scenario.data(),
         failed.error().value(),
         failed.error().category().name());
+    }
     expected = scenario == "eof" ? std::make_error_code(std::errc::connection_reset)
                                  : pg::make_error_code(pg::Error::protocol);
     check(!failed && failed.error() == expected);
@@ -270,13 +275,14 @@ static void blocking_terminal(pg::Options options, std::string_view scenario)
   auto pipeline = connection->pipeline();
   check(pipeline && pipeline->execute({scenario == "eof" ? "EOF" : "BAD"}) && pipeline->request_flush());
   auto failed = pipeline->flush();
-  if (!failed)
+  if (!failed) {
     std::printf(
       "Terminal Flush failure: scenario=%.*s code=%d category=%s\n",
       static_cast<int>(scenario.size()),
       scenario.data(),
       failed.error().value(),
       failed.error().category().name());
+  }
   auto expected = scenario == "eof" ? std::make_error_code(std::errc::connection_reset)
                                     : pg::make_error_code(pg::Error::protocol);
   check(!failed && failed.error() == expected && !connection->open());
@@ -299,8 +305,9 @@ int main()
   std::printf("%s\n%s\n%s\n", certificates.ca.c_str(), certificates.leaf.c_str(), certificates.private_key.c_str());
   std::fflush(stdout);
   std::array<std::string, 5> input;
-  for (auto &line : input)
+  for (auto &line : input) {
     std::getline(std::cin, line);
+  }
   std::printf("Owned certificate fixture: %s\n", certificates.directory.string().c_str());
   auto port = weave::parse_port(input[0]);
   auto address = weave::IpAddress::parse(input[3]);
@@ -337,8 +344,9 @@ int main()
       check(job);
       jobs.push_back(std::move(*job));
     }
-    for (auto &job : jobs)
+    for (auto &job : jobs) {
       check(std::move(job).get());
+    }
   }
 #else
   constexpr unsigned workers = 0;
@@ -364,10 +372,11 @@ int main(int argc, char **argv)
   std::string scenario = delimiter == std::string::npos ? "normal" : mode.substr(delimiter + 1);
   mode.resize(delimiter == std::string::npos ? mode.size() : delimiter);
   if (mode == "blocking") {
-    if (scenario == "normal")
+    if (scenario == "normal") {
       blocking(options);
-    else
+    } else {
       blocking_terminal(options, scenario);
+    }
   } else if (mode == "context") {
     auto ctx = weave::Context::create();
     check(ctx);
@@ -388,8 +397,9 @@ int main(int argc, char **argv)
       check(job);
       jobs.push_back(std::move(*job));
     }
-    for (auto &job : jobs)
+    for (auto &job : jobs) {
       check(std::move(job).get());
+    }
 #else
     check(false);
 #endif

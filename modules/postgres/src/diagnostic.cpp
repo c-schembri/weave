@@ -20,8 +20,9 @@ public:
 
   void append(std::string_view text)
   {
-    if (full_)
+    if (full_) {
       return;
+    }
     if (text.size() > limit_ - text_.size()) {
       full_ = true;
       return;
@@ -31,8 +32,9 @@ public:
 
   void spaces(std::size_t count)
   {
-    if (full_)
+    if (full_) {
       return;
+    }
     if (count > limit_ - text_.size()) {
       full_ = true;
       return;
@@ -60,8 +62,9 @@ public:
 
   Result<std::string> finish()
   {
-    if (full_)
+    if (full_) {
       return std::unexpected(make_error_code(Error::resource_limit));
+    }
     return std::move(text_);
   }
 
@@ -141,52 +144,62 @@ Result<void> validate_options(const DiagnosticFormat &options)
     return std::unexpected(std::make_error_code(std::errc::invalid_argument));
   }
   auto info = encoding_info(options.encoding);
-  if (!info)
+  if (!info) {
     return std::unexpected(info.error());
+  }
   return {};
 }
 
 Result<std::size_t> position(const std::optional<std::string_view> &field)
 {
-  if (!field)
+  if (!field) {
     return std::size_t{0};
-  if (field->empty())
+  }
+  if (field->empty()) {
     return std::unexpected(std::make_error_code(std::errc::invalid_argument));
+  }
 
   std::size_t number = 0;
   auto parsed = std::from_chars(field->data(), field->data() + field->size(), number);
-  if (parsed.ec != std::errc{} || parsed.ptr != field->data() + field->size() || !number)
+  if (parsed.ec != std::errc{} || parsed.ptr != field->data() + field->size() || !number) {
     return std::unexpected(std::make_error_code(std::errc::invalid_argument));
+  }
   return number;
 }
 
 Result<DiagnosticFields> diagnostic_fields(const Diagnostic &diagnostic, const DiagnosticFormat &options)
 {
-  if (diagnostic.fields.size() > 255)
+  if (diagnostic.fields.size() > 255) {
     return std::unexpected(make_error_code(Error::resource_limit));
+  }
 
   DiagnosticFields fields{};
   std::size_t bytes = 0;
   for (const auto &[code, value] : diagnostic.fields) {
     auto index = static_cast<u8>(code);
-    if (!index || fields[index])
+    if (!index || fields[index]) {
       return std::unexpected(std::make_error_code(std::errc::invalid_argument));
-    if (value.size() > options.input_bytes - bytes)
+    }
+    if (value.size() > options.input_bytes - bytes) {
       return std::unexpected(make_error_code(Error::resource_limit));
+    }
 
     bytes += value.size();
     fields[index] = value;
   }
-  if (options.query && options.query->size() > options.input_bytes - bytes)
+  if (options.query && options.query->size() > options.input_bytes - bytes) {
     return std::unexpected(make_error_code(Error::resource_limit));
+  }
 
   for (const auto &[code, value] : diagnostic.fields) {
-    if (auto valid = validate_text(value, options.encoding); !valid)
+    if (auto valid = validate_text(value, options.encoding); !valid) {
       return std::unexpected(valid.error());
+    }
   }
   if (options.query) {
-    if (auto valid = validate_text(*options.query, options.encoding); !valid)
+    if (auto valid = validate_text(*options.query, options.encoding); !valid) {
       return std::unexpected(valid.error());
+    }
   }
   if (fields['C']) {
     const auto state = *fields['C'];
@@ -198,8 +211,9 @@ Result<DiagnosticFields> diagnostic_fields(const Diagnostic &diagnostic, const D
   }
   const std::array positions{'P', 'p'};
   for (auto code : positions) {
-    if (auto parsed = position(fields[code]); !parsed)
+    if (auto parsed = position(fields[code]); !parsed) {
       return std::unexpected(parsed.error());
+    }
   }
   return fields;
 }
@@ -212,11 +226,13 @@ struct DisplayCharacter {
 Result<DisplayCharacter> display_character(std::string_view text, Encoding encoding)
 {
   auto bytes = character_size(text, encoding);
-  if (!bytes)
+  if (!bytes) {
     return std::unexpected(bytes.error());
+  }
   auto width = character_width(text, encoding);
-  if (!width)
+  if (!width) {
     return std::unexpected(width.error());
+  }
   return DisplayCharacter{*bytes, static_cast<std::size_t>(std::max(i32{1}, *width))};
 }
 
@@ -234,33 +250,40 @@ Result<void> cursor(DiagnosticText &output, std::string_view query, std::size_t 
   // Locate the line and cursor without allocating an index for the whole query.
   while (offset < query.size()) {
     auto glyph = display_character(query.substr(offset), encoding);
-    if (!glyph)
+    if (!glyph) {
       return std::unexpected(glyph.error());
+    }
     const auto byte = query[offset];
     const bool newline = glyph->bytes == 1 && (byte == '\r' || byte == '\n');
-    if (character == target)
+    if (character == target) {
       cursor_width = line_width;
+    }
 
     if (newline) {
-      if (character >= target)
+      if (character >= target) {
         break;
-      if (byte == '\r' || !previous_cr)
+      }
+      if (byte == '\r' || !previous_cr) {
         ++line;
+      }
       start = offset + glyph->bytes;
       line_width = 0;
     } else {
-      if (glyph->width > std::numeric_limits<std::size_t>::max() - line_width)
+      if (glyph->width > std::numeric_limits<std::size_t>::max() - line_width) {
         return std::unexpected(make_error_code(Error::resource_limit));
+      }
       line_width += glyph->width;
     }
     previous_cr = newline && byte == '\r';
     offset += glyph->bytes;
     ++character;
   }
-  if (target > character)
+  if (target > character) {
     return {};
-  if (target == character)
+  }
+  if (target == character) {
     cursor_width = line_width;
+  }
 
   const auto line_end = offset;
   const auto line_start = start;
@@ -269,24 +292,28 @@ Result<void> cursor(DiagnosticText &output, std::string_view query, std::size_t 
   std::size_t start_width = 0;
   if (line_width > 60) {
     std::size_t width_limit = 60;
-    if (cursor_width > 50)
+    if (cursor_width > 50) {
       width_limit = line_width - cursor_width <= 10 ? line_width : cursor_width + 10;
+    }
 
     end = start;
     end_width = 0;
     while (end < line_end) {
       auto glyph = display_character(query.substr(end), encoding);
-      if (!glyph)
+      if (!glyph) {
         return std::unexpected(glyph.error());
-      if (glyph->width > width_limit - end_width)
+      }
+      if (glyph->width > width_limit - end_width) {
         break;
+      }
       end += glyph->bytes;
       end_width += glyph->width;
     }
     while (end_width - start_width > 60) {
       auto glyph = display_character(query.substr(start), encoding);
-      if (!glyph)
+      if (!glyph) {
         return std::unexpected(glyph.error());
+      }
       start += glyph->bytes;
       start_width += glyph->width;
     }
@@ -296,18 +323,21 @@ Result<void> cursor(DiagnosticText &output, std::string_view query, std::size_t 
   auto digits = output.number(line);
   output.append(": ");
   const bool left_cut = start != line_start;
-  if (left_cut)
+  if (left_cut) {
     output.append("...");
+  }
   for (auto displayed = start; displayed < end;) {
     auto glyph = display_character(query.substr(displayed), encoding);
-    if (!glyph)
+    if (!glyph) {
       return std::unexpected(glyph.error());
+    }
     auto text = query.substr(displayed, glyph->bytes);
     output.append(text == "\t" ? std::string_view{" "} : text);
     displayed += glyph->bytes;
   }
-  if (end != line_end)
+  if (end != line_end) {
     output.append("...");
+  }
   output.append("\n");
   auto prefix_width = 7 + digits + (left_cut ? 3 : 0);
   output.spaces(prefix_width + (cursor_width - start_width));
@@ -325,15 +355,18 @@ bool error_severity(const DiagnosticFields &fields)
 
 Result<std::string> Diagnostic::format(DiagnosticFormat options) const
 {
-  if (auto valid = validate_options(options); !valid)
+  if (auto valid = validate_options(options); !valid) {
     return std::unexpected(valid.error());
+  }
   auto parsed = diagnostic_fields(*this, options);
-  if (!parsed)
+  if (!parsed) {
     return std::unexpected(parsed.error());
+  }
 
   DiagnosticText output{options.output_bytes};
-  if (fields.empty())
+  if (fields.empty()) {
     return output.finish();
+  }
   const auto &values = *parsed;
   if (values['S']) {
     output.append(*values['S']);
@@ -351,15 +384,17 @@ Result<std::string> Diagnostic::format(DiagnosticFormat options) const
     output.append(*values['C']);
     output.append(": ");
   }
-  if (values['M'])
+  if (values['M']) {
     output.append(*values['M']);
+  }
 
   auto position_field = values['P'] ? values['P'] : values['p'];
   std::optional<std::string_view> query;
-  if (values['P'])
+  if (values['P']) {
     query = options.query;
-  else if (values['p'])
+  } else if (values['p']) {
     query = values['q'];
+  }
   if (position_field && (!query || options.verbosity == DiagnosticVerbosity::terse)) {
     output.append(" at character ");
     output.append(*position_field);
@@ -369,11 +404,13 @@ Result<std::string> Diagnostic::format(DiagnosticFormat options) const
   if (options.verbosity != DiagnosticVerbosity::terse) {
     if (query) {
       auto location = position(position_field);
-      if (!location)
+      if (!location) {
         return std::unexpected(location.error());
+      }
       if (*location) {
-        if (auto displayed = cursor(output, *query, *location, options.encoding); !displayed)
+        if (auto displayed = cursor(output, *query, *location, options.encoding); !displayed) {
           return std::unexpected(displayed.error());
+        }
       }
     }
     output.field("DETAIL:  ", values['D']);
@@ -391,8 +428,9 @@ Result<std::string> Diagnostic::format(DiagnosticFormat options) const
       std::pair{'c', std::string_view{"COLUMN NAME:  "}},
       std::pair{'d', std::string_view{"DATATYPE NAME:  "}},
       std::pair{'n', std::string_view{"CONSTRAINT NAME:  "}}};
-    for (const auto &[code, label] : labels)
+    for (const auto &[code, label] : labels) {
       output.field(label, values[code]);
+    }
 
     if (values['R'] || values['F'] || values['L']) {
       output.append("LOCATION:  ");
@@ -413,54 +451,66 @@ Result<std::string> Diagnostic::format(DiagnosticFormat options) const
 
 Result<std::string> Failure::format(DiagnosticFormat options) const
 {
-  if (auto valid = validate_options(options); !valid)
+  if (auto valid = validate_options(options); !valid) {
     return std::unexpected(valid.error());
-  if (!error && !diagnostic.fields.empty())
+  }
+  if (!error && !diagnostic.fields.empty()) {
     return std::unexpected(std::make_error_code(std::errc::invalid_argument));
+  }
 
   DiagnosticText output{options.output_bytes};
-  if (error)
+  if (error) {
     error_text(output, error);
+  }
   options.output_bytes = output.remaining();
   auto text = diagnostic.format(options);
-  if (!text)
+  if (!text) {
     return std::unexpected(text.error());
+  }
   output.append(*text);
   return output.finish();
 }
 
 Result<std::string> ConnectionReport::format(DiagnosticFormat options) const
 {
-  if (auto valid = validate_options(options); !valid)
+  if (auto valid = validate_options(options); !valid) {
     return std::unexpected(valid.error());
-  if (attempts.size() > max_attempts)
+  }
+  if (attempts.size() > max_attempts) {
     return std::unexpected(make_error_code(Error::resource_limit));
+  }
 
   std::size_t remaining = options.input_bytes;
   auto charge = [&](std::size_t bytes) {
-    if (bytes > remaining)
+    if (bytes > remaining) {
       return false;
+    }
     remaining -= bytes;
     return true;
   };
-  if (options.query && !charge(options.query->size()))
+  if (options.query && !charge(options.query->size())) {
     return std::unexpected(make_error_code(Error::resource_limit));
+  }
   for (const auto &attempt : attempts) {
-    if (!attempt.error || attempt.elapsed < std::chrono::microseconds::zero())
+    if (!attempt.error || attempt.elapsed < std::chrono::microseconds::zero()) {
       return std::unexpected(std::make_error_code(std::errc::invalid_argument));
-    if (!charge(attempt.host.size()))
+    }
+    if (!charge(attempt.host.size())) {
       return std::unexpected(make_error_code(Error::resource_limit));
+    }
     for (const auto &[code, value] : attempt.diagnostic.fields) {
-      if (!charge(value.size()))
+      if (!charge(value.size())) {
         return std::unexpected(make_error_code(Error::resource_limit));
+      }
     }
   }
 
   DiagnosticText output{options.output_bytes};
   for (const auto &attempt : attempts) {
     auto stage = stage_name(attempt.stage);
-    if (!stage)
+    if (!stage) {
       return std::unexpected(stage.error());
+    }
     if (!attempt.host.empty()) {
       output.append("Host ");
       quoted(output, attempt.host);
@@ -483,11 +533,13 @@ Result<std::string> ConnectionReport::format(DiagnosticFormat options) const
     auto policy = options;
     policy.output_bytes = output.remaining();
     auto diagnostic = attempt.diagnostic.format(policy);
-    if (!diagnostic)
+    if (!diagnostic) {
       return std::unexpected(diagnostic.error());
+    }
     output.append(*diagnostic);
-    if (attempt.diagnostic_truncated)
+    if (attempt.diagnostic_truncated) {
       output.append("Server diagnostic omitted by capture limit.\n");
+    }
   }
   if (completed || error) {
     if (error) {
@@ -497,8 +549,9 @@ Result<std::string> ConnectionReport::format(DiagnosticFormat options) const
       output.append("Connection established.\n");
     }
   }
-  if (truncated)
+  if (truncated) {
     output.append("Connection history truncated.\n");
+  }
   return output.finish();
 }
 

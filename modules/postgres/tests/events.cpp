@@ -165,8 +165,9 @@ static weave::Task<pg::ResultSet> observe(pg::Options options, std::shared_ptr<S
 {
   auto connection = co_await pg::connect(options);
   auto key = connection.on_event("audit", handler(stats));
-  if (key)
+  if (key) {
     stats->key = *key;
+  }
   check(bool(key) && stats->registered == 1 && stats->lifetime == 0);
   auto duplicate = connection.on_event("audit", handler(stats));
   check(!duplicate && duplicate.error() == std::errc::file_exists && stats->lifetime == 1);
@@ -208,8 +209,9 @@ static weave::Task<pg::ResultSet> observe(pg::Options options, std::shared_ptr<S
   check(batch[0].result->event_data(*key) && batch[1].result->event_data(*key));
   auto pipeline = connection.pipeline();
   check(bool(pipeline) && !connection.set_event_data(*key, {}));
-  for (unsigned index = 0; index < 8; ++index)
+  for (unsigned index = 0; index < 8; ++index) {
     check(bool(pipeline->execute({"SELECT 1"})));
+  }
   check(bool(pipeline->sync()));
   co_await weave::when_all(pipeline->send(), pipeline->receive());
   unsigned delivered = 0;
@@ -259,8 +261,9 @@ static weave::Task<void> reject(pg::Options options)
   auto rejected = connection.on_event(
     "rejected",
     [state = std::make_unique<unsigned>(7), &registration_destroyed](pg::Event &event) noexcept -> weave::Result<void> {
-      if (event.kind == pg::EventKind::connection_destroy)
+      if (event.kind == pg::EventKind::connection_destroy) {
         ++registration_destroyed;
+      }
       event.data = std::make_shared<unsigned>(3);
       return std::unexpected(std::make_error_code(std::errc::permission_denied));
     });
@@ -271,28 +274,34 @@ static weave::Task<void> reject(pg::Options options)
       event.data = std::make_shared<unsigned>(1);
       return std::unexpected(std::make_error_code(std::errc::permission_denied));
     }
-    if (event.kind == pg::EventKind::result_copy)
+    if (event.kind == pg::EventKind::result_copy) {
       ++copies;
-    if (event.kind == pg::EventKind::result_destroy)
+    }
+    if (event.kind == pg::EventKind::result_destroy) {
       ++destroyed;
+    }
     return {};
   });
   auto second = connection.on_event("copy-reject", [&](pg::Event &event) noexcept -> weave::Result<void> {
-    if (event.kind == pg::EventKind::result_create)
+    if (event.kind == pg::EventKind::result_create) {
       event.data = std::make_shared<unsigned>(2);
+    }
     if (event.kind == pg::EventKind::result_copy) {
       ++copies;
       return std::unexpected(std::make_error_code(std::errc::permission_denied));
     }
-    if (event.kind == pg::EventKind::result_destroy)
+    if (event.kind == pg::EventKind::result_destroy) {
       ++destroyed;
+    }
     return {};
   });
   auto shared = connection.on_event("shared", [](pg::Event &event) noexcept -> weave::Result<void> {
-    if (event.kind == pg::EventKind::result_create)
+    if (event.kind == pg::EventKind::result_create) {
       event.data = std::make_shared<unsigned>(7);
-    if (event.kind == pg::EventKind::result_copy)
+    }
+    if (event.kind == pg::EventKind::result_copy) {
       event.data = *event.source_data;
+    }
     return {};
   });
   check(first && second && shared && *first != *second);
@@ -337,8 +346,9 @@ static void selective(const pg::ResultSet &source, const std::shared_ptr<Stats> 
               const auto &actual = result.rows[row][index];
               const auto &expected = source.rows[row][index];
               check(actual.is_null() == expected.is_null() && actual.format == expected.format);
-              if (!actual.is_null())
+              if (!actual.is_null()) {
                 check(actual.bytes() == expected.bytes());
+              }
             }
           }
           result.rows.front().front().data = "mutated";
@@ -349,10 +359,11 @@ static void selective(const pg::ResultSet &source, const std::shared_ptr<Stats> 
           check(stats->copied == copied + static_cast<unsigned>(observers));
           auto state = result.event_data(stats->key);
           check(state.has_value() == observers);
-          if (observers)
+          if (observers) {
             check(state->get() != source.event_data(stats->key)->get());
-          else
+          } else {
             check(state.error() == std::errc::invalid_argument);
+          }
         }
       }
     }
@@ -394,8 +405,9 @@ static pg::ResultSet remaining(pg::ResultSet result, const std::shared_ptr<Stats
       }
     });
   }
-  for (auto &worker : workers)
+  for (auto &worker : workers) {
     worker.join();
+  }
   check(stats->active == 0);
   return result.copy({.observers = false});
 }
@@ -404,11 +416,13 @@ static weave::Result<void> blocking(pg::Options options)
 {
   auto stats = std::make_shared<Stats>();
   auto connection = pg::BlockingConnection::connect(options);
-  if (!connection)
+  if (!connection) {
     return std::unexpected(connection.error());
+  }
   auto key = connection->on_event("audit", handler(stats));
-  if (key)
+  if (key) {
     stats->key = *key;
+  }
   check(bool(key) && connection->event_data(*key));
   auto result = connection->execute("SELECT 1");
   check(result && result->event_data(*key));
@@ -473,8 +487,9 @@ int main(int argc, char **argv)
   std::string mode = argv[2];
   if (mode == "blocking") {
     auto result = blocking(options);
-    if (!result)
+    if (!result) {
       return weave::report_error(result.error());
+    }
     std::printf("Selective-copy controls passed: %u checks\n", checks.load());
     return 0;
   }
@@ -482,8 +497,9 @@ int main(int argc, char **argv)
     auto ctx = weave::Context::create();
     check(bool(ctx));
     auto result = ctx->run(mode == "reject" ? reject(options) : reentrant(options));
-    if (!result)
+    if (!result) {
       return weave::report_error(result.error());
+    }
     std::printf("Selective-copy controls passed: %u checks\n", checks.load());
     return 0;
   }
@@ -493,8 +509,9 @@ int main(int argc, char **argv)
       auto ctx = weave::Context::create();
       check(bool(ctx));
       auto result = ctx->run(observe(options, stats));
-      if (!result)
+      if (!result) {
         return weave::report_error(result.error());
+      }
       auto bare = remaining(std::move(*result), stats);
       check(stats->lifetime == 2 && bare.rows.front().front().bytes() == std::string_view{"a\0b", 3});
       check(!bare.event_data(stats->key));
@@ -518,8 +535,9 @@ int main(int argc, char **argv)
       }
       for (std::size_t root = 0; root < jobs.size(); ++root) {
         auto result = std::move(jobs[root]).get();
-        if (!result)
+        if (!result) {
           return weave::report_error(result.error());
+        }
         auto bare = remaining(std::move(*result), states[root]);
         check(bare.rows.front().front().bytes() == std::string_view{"a\0b", 3});
         check(!bare.event_data(states[root]->key));

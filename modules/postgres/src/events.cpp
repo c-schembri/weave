@@ -106,8 +106,9 @@ Result<void> EventReceiver::invoke(Event &event)
 void EventAccess::create(ResultSet &result, Connection &connection, const std::vector<EventEntry> &entries)
 {
   weave::detail::require(!result.events_);
-  if (entries.empty())
+  if (entries.empty()) {
     return;
+  }
 
   result.events_ = std::make_unique<ResultEvents>(ResultAccess::schema(result));
   ResultDispatch dispatch{*result.events_};
@@ -122,25 +123,30 @@ void EventAccess::create(ResultSet &result, Connection &connection, const std::v
       &result,
       nullptr,
       &entry.data};
-    if (auto accepted = entry.receiver->invoke(event); accepted)
+    if (auto accepted = entry.receiver->invoke(event); accepted) {
       result.events_->entries.push_back(std::move(created));
+    }
   }
 }
 
 Result<void> EventAccess::attach(ResultSet &result, Connection &connection, const std::vector<EventEntry> &entries)
 {
-  if (dispatching_event || (result.events_ && result.events_->invoking))
+  if (dispatching_event || (result.events_ && result.events_->invoking)) {
     return std::unexpected(make_error_code(Error::busy));
-  if (entries.empty())
+  }
+  if (entries.empty()) {
     return {};
+  }
 
-  if (!result.events_)
+  if (!result.events_) {
     result.events_ = std::make_unique<ResultEvents>(ResultAccess::schema(result));
+  }
   ResultDispatch dispatch{*result.events_};
   Result<void> status;
   for (const auto &entry : entries) {
-    if (find_event(result.events_->entries, entry.receiver->id) != result.events_->entries.end())
+    if (find_event(result.events_->entries, entry.receiver->id) != result.events_->entries.end()) {
       continue;
+    }
 
     EventEntry created{entry.receiver, {}};
     Event event{
@@ -152,18 +158,20 @@ Result<void> EventAccess::attach(ResultSet &result, Connection &connection, cons
       &result,
       nullptr,
       &entry.data};
-    if (auto accepted = entry.receiver->invoke(event); accepted)
+    if (auto accepted = entry.receiver->invoke(event); accepted) {
       result.events_->entries.push_back(std::move(created));
-    else if (status)
+    } else if (status) {
       status = std::unexpected(accepted.error());
+    }
   }
   return status;
 }
 
 void EventAccess::copy(ResultSet &result, const ResultSet &source)
 {
-  if (!source.events_)
+  if (!source.events_) {
     return;
+  }
 
   weave::detail::require(!source.events_->invoking);
   result.events_ = std::make_unique<ResultEvents>(ResultAccess::schema(result));
@@ -179,15 +187,17 @@ void EventAccess::copy(ResultSet &result, const ResultSet &source)
       &result,
       &source,
       &entry.data};
-    if (auto accepted = entry.receiver->invoke(event); accepted)
+    if (auto accepted = entry.receiver->invoke(event); accepted) {
       result.events_->entries.push_back(std::move(copied));
+    }
   }
 }
 
 void EventAccess::destroy(ResultSet &result) noexcept
 {
-  if (!result.events_)
+  if (!result.events_) {
     return;
+  }
 
   {
     ResultDispatch dispatch{*result.events_};
@@ -205,14 +215,17 @@ ConnectionEvents::ConnectionEvents(Connection &connection) : owner(&connection)
 
 Result<EventId> ConnectionEvents::add(std::string name, EventHandler handler)
 {
-  if (invoking())
+  if (invoking()) {
     return std::unexpected(make_error_code(Error::busy));
-  if (name.empty() || name.find('\0') != std::string::npos || !handler)
+  }
+  if (name.empty() || name.find('\0') != std::string::npos || !handler) {
     return std::unexpected(std::make_error_code(std::errc::invalid_argument));
+  }
   if (std::ranges::any_of(entries, [&name](const auto &entry) {
         return entry.receiver->name == name;
-      }))
+      })) {
     return std::unexpected(std::make_error_code(std::errc::file_exists));
+  }
 
   auto sequence = event_sequence.fetch_add(1, std::memory_order_relaxed);
   weave::detail::require(sequence != std::numeric_limits<u64>::max());
@@ -230,8 +243,9 @@ Result<EventId> ConnectionEvents::add(std::string name, EventHandler handler)
 
   registering = true;
   Event event{EventKind::registered, id, entry.receiver->name, entry.data, owner};
-  if (auto accepted = entry.receiver->invoke(event); !accepted)
+  if (auto accepted = entry.receiver->invoke(event); !accepted) {
     return std::unexpected(accepted.error());
+  }
 
   entries.push_back(std::move(entry));
   return id;
@@ -247,19 +261,22 @@ bool ConnectionEvents::invoking() const noexcept
 Result<EventData> ConnectionEvents::data(EventId id) const
 {
   auto entry = find_event(entries, id);
-  if (entry == entries.end())
+  if (entry == entries.end()) {
     return std::unexpected(std::make_error_code(std::errc::invalid_argument));
+  }
   return entry->data;
 }
 
 Result<void> ConnectionEvents::set_data(EventId id, EventData data)
 {
-  if (invoking())
+  if (invoking()) {
     return std::unexpected(make_error_code(Error::busy));
+  }
 
   auto entry = find_event(entries, id);
-  if (entry == entries.end())
+  if (entry == entries.end()) {
     return std::unexpected(std::make_error_code(std::errc::invalid_argument));
+  }
   entry->data = std::move(data);
   return {};
 }
@@ -359,8 +376,9 @@ ResultSet ResultSet::copy(ResultCopyOptions options) const
   ResultSet result{schema_storage_.heap()};
   copy_fields(result, *this, options);
 
-  if (options.observers)
+  if (options.observers) {
     detail::EventAccess::copy(result, *this);
+  }
   return result;
 }
 
@@ -383,19 +401,24 @@ std::size_t ResultSet::memory_size() const
   add(rows.get_allocator().arena());
   add(command.get_allocator().arena());
   add(parameter_types.get_allocator().arena());
-  if (row_schema_)
+  if (row_schema_) {
     add(row_schema_->columns.get_allocator().arena());
-  if (events_)
+  }
+  if (events_) {
     add(events_->entries.get_allocator().arena());
-  for (const auto &column : columns)
+  }
+  for (const auto &column : columns) {
     add(column.name.get_allocator().arena());
+  }
   for (const auto &row : rows) {
     add(row.get_allocator().arena());
-    if (const auto &metadata = detail::RowAccess::schema(row))
+    if (const auto &metadata = detail::RowAccess::schema(row)) {
       add(metadata->columns.get_allocator().arena());
+    }
     for (const auto &value : row) {
-      if (const auto *storage = value.data->storage())
+      if (const auto *storage = value.data->storage()) {
         count(storage, storage->bytes());
+      }
     }
   }
   return total;
@@ -403,25 +426,30 @@ std::size_t ResultSet::memory_size() const
 
 Result<EventData> ResultSet::event_data(EventId id) const
 {
-  if (!events_)
+  if (!events_) {
     return std::unexpected(std::make_error_code(std::errc::invalid_argument));
+  }
 
   auto entry = find_event(events_->entries, id);
-  if (entry == events_->entries.end())
+  if (entry == events_->entries.end()) {
     return std::unexpected(std::make_error_code(std::errc::invalid_argument));
+  }
   return entry->data;
 }
 
 Result<void> ResultSet::set_event_data(EventId id, EventData data)
 {
-  if (events_ && events_->invoking)
+  if (events_ && events_->invoking) {
     return std::unexpected(make_error_code(Error::busy));
-  if (!events_)
+  }
+  if (!events_) {
     return std::unexpected(std::make_error_code(std::errc::invalid_argument));
+  }
 
   auto entry = find_event(events_->entries, id);
-  if (entry == events_->entries.end())
+  if (entry == events_->entries.end()) {
     return std::unexpected(std::make_error_code(std::errc::invalid_argument));
+  }
   entry->data = std::move(data);
   return {};
 }

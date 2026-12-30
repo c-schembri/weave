@@ -69,8 +69,9 @@ static weave::Task<void> exercise(weave::Context &ctx, pg::Options options, std:
     auto job = ctx.spawn(connection.describe_portal("probe"), {.cancel = cancellation.token()});
     check(job.has_value());
     check(co_await markers.receive() == 1);
-    while (ctx.metrics().submitted == ctx.metrics().completed)
+    while (ctx.metrics().submitted == ctx.metrics().completed) {
       co_await ctx.yield();
+    }
     auto pending = ctx.metrics();
     check(pending.submitted == pending.completed + 1);
     auto competing = co_await weave::as_result(connection.query("must_not_send"));
@@ -124,16 +125,18 @@ static weave::Result<void> blocking(pg::Options options)
   auto reusable = connection->query("NOOP");
   check(reusable && reusable->size() == 1);
   auto finished = connection->disconnect();
-  if (!finished)
+  if (!finished) {
     return std::unexpected(finished.error());
+  }
   columns(*result);
   return {};
 }
 
 int main(int argc, char **argv)
 {
-  if (argc != 3)
+  if (argc != 3) {
     return 1;
+  }
   auto port = weave::parse_port(argv[1]);
   check(port.has_value());
   pg::Options options{.host = "127.0.0.1", .port = *port, .user = "test", .plaintext = true};
@@ -141,8 +144,9 @@ int main(int argc, char **argv)
   std::string mode = argv[2];
   if (mode == "blocking") {
     auto result = blocking(options);
-    if (!result)
+    if (!result) {
       return weave::report_error(result.error());
+    }
   }
 #if defined(WEAVE_POSTGRES_TEST_RUNTIME)
   else if (mode.ends_with("affine") || mode.ends_with("stealing")) {
@@ -161,8 +165,9 @@ int main(int argc, char **argv)
     }
     for (auto &job : jobs) {
       auto result = std::move(job).get();
-      if (!result)
+      if (!result) {
         return weave::report_error(result.error());
+      }
     }
   }
 #endif
@@ -170,8 +175,9 @@ int main(int argc, char **argv)
     auto ctx = weave::Context::create();
     check(ctx.has_value());
     auto result = ctx->run(weave::timeout(10s, exercise(*ctx, options, mode)));
-    if (!result)
+    if (!result) {
       return weave::report_error(result.error());
+    }
   }
   std::printf("Portal session controls passed: %u checks\n", checks.load());
 }

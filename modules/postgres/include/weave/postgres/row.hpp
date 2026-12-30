@@ -26,11 +26,12 @@ struct OptionalValue<std::optional<T>> : std::true_type {
 
 template <class T>
 inline constexpr bool primitive_value = [] {
-  if constexpr (OptionalValue<T>::value)
+  if constexpr (OptionalValue<T>::value) {
     return primitive_value<typename OptionalValue<T>::Type>;
-  else
+  } else {
     return (std::is_integral_v<T> && sizeof(T) <= 8) || std::same_as<T, float> || std::same_as<T, double> ||
       std::same_as<T, std::string> || std::same_as<T, std::string_view>;
+  }
 }();
 
 } // namespace detail
@@ -90,77 +91,97 @@ struct Value {
   Result<T> as() const
   {
     if constexpr (detail::OptionalValue<T>::value) {
-      if (!data)
+      if (!data) {
         return T{};
+      }
       auto decoded = as<typename detail::OptionalValue<T>::Type>();
-      if (!decoded)
+      if (!decoded) {
         return std::unexpected(decoded.error());
+      }
       return T{std::move(*decoded)};
     } else {
-      if (!data)
+      if (!data) {
         return std::unexpected(make_error_code(DecodeError::null_value));
-      if (format != Format::text && format != Format::binary)
+      }
+      if (format != Format::text && format != Format::binary) {
         return std::unexpected(make_error_code(DecodeError::unsupported_type));
+      }
 
       if constexpr (std::same_as<T, bool>) {
         return boolean_value();
       } else if constexpr (std::same_as<T, std::string_view> || std::same_as<T, std::string>) {
         auto decoded = text_value();
-        if (!decoded)
+        if (!decoded) {
           return std::unexpected(decoded.error());
+        }
         return T{*decoded};
       } else if constexpr (std::is_integral_v<T>) {
         using Number = std::conditional_t<std::is_signed_v<T>, i64, u64>;
         Number number = 0;
         if (format == Format::binary) {
           auto decoded = binary_number();
-          if (!decoded)
+          if (!decoded) {
             return std::unexpected(decoded.error());
+          }
           if constexpr (!std::is_signed_v<T>) {
-            if (*decoded < 0)
+            if (*decoded < 0) {
               return std::unexpected(make_error_code(DecodeError::out_of_range));
+            }
           }
           number = static_cast<Number>(*decoded);
         } else {
           auto text = bytes();
-          if (text.empty())
+          if (text.empty()) {
             return std::unexpected(make_error_code(DecodeError::invalid_value));
+          }
           auto decoded = std::from_chars(text.data(), text.data() + text.size(), number);
-          if (decoded.ec == std::errc::result_out_of_range)
+          if (decoded.ec == std::errc::result_out_of_range) {
             return std::unexpected(make_error_code(DecodeError::out_of_range));
-          if (decoded.ec != std::errc{} || decoded.ptr != text.data() + text.size())
+          }
+          if (decoded.ec != std::errc{} || decoded.ptr != text.data() + text.size()) {
             return std::unexpected(make_error_code(DecodeError::invalid_value));
+          }
         }
         if (number < static_cast<Number>(std::numeric_limits<T>::min()) ||
-          number > static_cast<Number>(std::numeric_limits<T>::max()))
+          number > static_cast<Number>(std::numeric_limits<T>::max())) {
           return std::unexpected(make_error_code(DecodeError::out_of_range));
+        }
         return static_cast<T>(number);
       } else {
         T number = 0;
         if (format == Format::binary) {
           auto decoded = binary_floating();
-          if (!decoded)
+          if (!decoded) {
             return std::unexpected(decoded.error());
-          if (std::isfinite(*decoded) && std::abs(*decoded) > std::numeric_limits<T>::max())
+          }
+          if (std::isfinite(*decoded) && std::abs(*decoded) > std::numeric_limits<T>::max()) {
             return std::unexpected(make_error_code(DecodeError::out_of_range));
+          }
           number = static_cast<T>(*decoded);
-          if (*decoded != 0 && number == 0)
+          if (*decoded != 0 && number == 0) {
             return std::unexpected(make_error_code(DecodeError::out_of_range));
+          }
         } else {
           auto text = bytes();
-          if (text == "Infinity")
+          if (text == "Infinity") {
             return std::numeric_limits<T>::infinity();
-          if (text == "-Infinity")
+          }
+          if (text == "-Infinity") {
             return -std::numeric_limits<T>::infinity();
-          if (text == "NaN")
+          }
+          if (text == "NaN") {
             return std::numeric_limits<T>::quiet_NaN();
-          if (text.empty())
+          }
+          if (text.empty()) {
             return std::unexpected(make_error_code(DecodeError::invalid_value));
+          }
           auto decoded = std::from_chars(text.data(), text.data() + text.size(), number);
-          if (decoded.ec == std::errc::result_out_of_range)
+          if (decoded.ec == std::errc::result_out_of_range) {
             return std::unexpected(make_error_code(DecodeError::out_of_range));
-          if (decoded.ec != std::errc{} || decoded.ptr != text.data() + text.size())
+          }
+          if (decoded.ec != std::errc{} || decoded.ptr != text.data() + text.size()) {
             return std::unexpected(make_error_code(DecodeError::invalid_value));
+          }
         }
         return number;
       }
@@ -172,14 +193,17 @@ struct Value {
     requires(std::is_integral_v<T> && !std::same_as<T, bool>)
   Result<T> integer() const noexcept
   {
-    if (format != Format::text)
+    if (format != Format::text) {
       return std::unexpected(std::make_error_code(std::errc::operation_not_supported));
-    if (!data)
+    }
+    if (!data) {
       return std::unexpected(std::make_error_code(std::errc::invalid_argument));
+    }
     T value{};
     auto parsed = std::from_chars(data->data(), data->data() + data->size(), value);
-    if (parsed.ec != std::errc{} || parsed.ptr != data->data() + data->size())
+    if (parsed.ec != std::errc{} || parsed.ptr != data->data() + data->size()) {
       return std::unexpected(std::make_error_code(std::errc::invalid_argument));
+    }
     return value;
   }
 
@@ -188,11 +212,13 @@ struct Value {
     requires(std::is_integral_v<T> && !std::same_as<T, bool> && sizeof(T) <= 8)
   Result<T> binary_integer() const noexcept
   {
-    if (format != Format::binary || !data || data->size() != sizeof(T))
+    if (format != Format::binary || !data || data->size() != sizeof(T)) {
       return std::unexpected(std::make_error_code(std::errc::invalid_argument));
+    }
     std::make_unsigned_t<T> value = 0;
-    for (auto byte : *data)
+    for (auto byte : *data) {
       value = static_cast<std::make_unsigned_t<T>>((value << 8) | static_cast<unsigned char>(byte));
+    }
     return std::bit_cast<T>(value);
   }
 
@@ -228,8 +254,9 @@ public:
     requires detail::primitive_value<T>
   Result<T> as() const
   {
-    if (!value_)
+    if (!value_) {
       return std::unexpected(error_);
+    }
     return value_->as<T>();
   }
 
@@ -279,8 +306,9 @@ public:
   template <class T>
   Result<T> binary_integer() const
   {
-    if (!value_)
+    if (!value_) {
       return std::unexpected(error_);
+    }
     return value_->binary_integer<T>();
   }
 

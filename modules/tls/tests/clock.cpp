@@ -13,10 +13,12 @@ extern "C" std::time_t __real_time(std::time_t *output);
 
 extern "C" std::time_t __wrap_time(std::time_t *output)
 {
-  if (!coarse_time)
+  if (!coarse_time) {
     return __real_time(output);
-  if (output)
+  }
+  if (output) {
     *output = *coarse_time;
+  }
   return *coarse_time;
 }
 
@@ -25,12 +27,15 @@ static bool transfer(weave::detail::TlsEngine &from, weave::detail::TlsEngine &t
   std::array<std::byte, 32768> buffer;
   for (;;) {
     auto count = from.output(buffer);
-    if (!count)
+    if (!count) {
       return false;
-    if (*count == 0)
+    }
+    if (*count == 0) {
       return true;
-    if (!to.input(std::span{buffer}.first(*count)))
+    }
+    if (!to.input(std::span{buffer}.first(*count))) {
       return false;
+    }
   }
 }
 
@@ -41,22 +46,27 @@ static bool handshake(weave::detail::TlsEngine &client, weave::detail::TlsEngine
   for (unsigned step = 0; step < 100; ++step) {
     if (!connected) {
       auto result = client.handshake();
-      if (result.action == weave::detail::TlsAction::failed)
+      if (result.action == weave::detail::TlsAction::failed) {
         return false;
+      }
       connected = result.action == weave::detail::TlsAction::ready;
     }
-    if (!transfer(client, server))
+    if (!transfer(client, server)) {
       return false;
+    }
     if (!accepted) {
       auto result = server.handshake();
-      if (result.action == weave::detail::TlsAction::failed)
+      if (result.action == weave::detail::TlsAction::failed) {
         return false;
+      }
       accepted = result.action == weave::detail::TlsAction::ready;
     }
-    if (!transfer(server, client))
+    if (!transfer(server, client)) {
       return false;
-    if (connected && accepted)
+    }
+    if (connected && accepted) {
       return true;
+    }
   }
   return false;
 }
@@ -80,8 +90,9 @@ TEST_CASE("TLS sessions use coherent realtime rather than a lagging coarse time(
         {.ca_file = certificates.ca, .min_version = version, .max_version = version, .session_resumption = true});
       REQUIRE(server_context);
       REQUIRE(client_context);
-      if (!server_context || !client_context)
+      if (!server_context || !client_context) {
         return;
+      }
 
       const auto before = std::chrono::duration_cast<std::chrono::seconds>(
         std::chrono::system_clock::now().time_since_epoch())
@@ -90,8 +101,9 @@ TEST_CASE("TLS sessions use coherent realtime rather than a lagging coarse time(
       auto client = weave::detail::TlsEngine::create(*client_context, false, "localhost");
       REQUIRE(server);
       REQUIRE(client);
-      if (!server || !client)
+      if (!server || !client) {
         return;
+      }
       REQUIRE(handshake(*client, *server));
 
       std::array byte{std::byte{1}};
@@ -110,8 +122,9 @@ TEST_CASE("TLS sessions use coherent realtime rather than a lagging coarse time(
       CHECK(std::time(nullptr) == *coarse_time);
       auto session = client->session();
       REQUIRE(session);
-      if (!session)
+      if (!session) {
         return;
+      }
       CHECK(session->available());
       CHECK(session->remaining() > std::chrono::seconds{0});
 

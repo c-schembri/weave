@@ -10,14 +10,15 @@ static void initialize(std::vector<std::byte> &tx, bool many, std::size_t connec
 {
   for (std::size_t i = 0; i < tx.size(); ++i) {
     std::size_t value;
-    if (many)
+    if (many) {
       value = (connection * 31 + i * 17) & 255;
-    else if (serial)
+    } else if (serial) {
       value = 0x5a;
-    else if (multicore)
+    } else if (multicore) {
       value = 0x59;
-    else
+    } else {
       value = i % 251;
+    }
 
     tx[i] = static_cast<std::byte>(value);
   }
@@ -66,8 +67,9 @@ static void native_local(benchmark::State &state)
                                       }
                                     }};
 
-        for (auto &client : group.clients)
+        for (auto &client : group.clients) {
           client->exchange(1, false, completed);
+        }
       }
     }
   } driver{state, group};
@@ -76,19 +78,22 @@ static void native_local(benchmark::State &state)
   group.loop.post(start);
   group.loop.run();
   for (const auto &client : group.clients) {
-    if (client->tx != client->rx)
+    if (client->tx != client->rx) {
       state.SkipWithError("Native payload mismatch");
+    }
   }
   group.close();
   for (auto &peer : peers) {
     peer->join();
-    if (!peer->ok())
+    if (!peer->ok()) {
       state.SkipWithError("Echo peer failed");
+    }
   }
   state.SetItemsProcessed(state.iterations() * Count);
   state.SetBytesProcessed(state.iterations() * Count * state.range(0) * 2);
-  if constexpr (Count != 1)
+  if constexpr (Count != 1) {
     state.counters["connections"] = Count;
+  }
 }
 
 template <class Client, bool Many>
@@ -110,9 +115,9 @@ static void native_tcp(benchmark::State &state)
   bool setup_ok = true;
   for (std::size_t i = 0; i < count; ++i) {
     weave::u16 port;
-    if constexpr (Many)
+    if constexpr (Many) {
       port = async_peer->port(i);
-    else {
+    } else {
       peers.push_back(std::make_unique<support::EchoPeer>());
       port = peers.back()->port();
     }
@@ -126,11 +131,13 @@ static void native_tcp(benchmark::State &state)
   std::vector<std::future<bool>> jobs;
   jobs.reserve(count);
   auto batch = [&](std::size_t repetitions) {
-    for (std::size_t i = 0; i < count; ++i)
+    for (std::size_t i = 0; i < count; ++i) {
       jobs.push_back(pool.exchange(i, repetitions, Many));
+    }
     bool ok = true;
-    for (auto &job : jobs)
+    for (auto &job : jobs) {
       ok = job.get() && ok;
+    }
     jobs.clear();
     return ok;
   };
@@ -149,26 +156,31 @@ static void native_tcp(benchmark::State &state)
       benchmark::ClobberMemory();
     }
   }
-  if constexpr (Many)
+  if constexpr (Many) {
     async_peer->stop();
+  }
   pool.stop();
   for (std::size_t i = 0; i < count && setup_ok; ++i) {
-    if (pool.client(i).tx != pool.client(i).rx)
+    if (pool.client(i).tx != pool.client(i).rx) {
       state.SkipWithError("Native payload mismatch");
+    }
   }
   if constexpr (Many) {
-    if (!async_peer->wait_idle() || async_peer->error())
+    if (!async_peer->wait_idle() || async_peer->error()) {
       state.SkipWithError("Async echo peer failed to drain");
+    }
     state.counters["connections"] = static_cast<weave::f64>(count);
     state.counters["client_workers"] = static_cast<weave::f64>(workers);
     state.counters["peer_workers"] = 4;
     state.counters["roundtrips_per_connection"] = rounds;
   } else {
     for (auto &peer : peers) {
-      if (setup_ok)
+      if (setup_ok) {
         peer->join();
-      if (!peer->ok())
+      }
+      if (!peer->ok()) {
         state.SkipWithError("Echo peer failed");
+      }
     }
   }
   state.SetItemsProcessed(state.iterations() * count * rounds);

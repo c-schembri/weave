@@ -9,8 +9,9 @@ static weave::Task<void> echo(weave::TcpStream transport, const weave::TlsContex
   auto client = co_await weave::tls::server(std::move(transport), credentials);
   std::array<std::byte, 4096> buffer;
 
-  while (auto received = co_await client.read(buffer))
+  while (auto received = co_await client.read(buffer)) {
     co_await client.write_all(std::span{buffer}.first(received));
+  }
 
   co_await client.shutdown();
 }
@@ -39,18 +40,22 @@ int main(int argc, char **argv)
   }
 
   auto port = weave::parse_port(argc == 4 ? argv[3] : "8443");
-  if (!port)
+  if (!port) {
     return weave::report_error(port.error());
+  }
 
   auto credentials = weave::TlsContext::server({.certificate_file = argv[1], .private_key_file = argv[2]});
-  if (!credentials)
+  if (!credentials) {
     return weave::report_error(credentials.error());
+  }
 
   auto ctx = weave::Context::create();
-  if (!ctx)
+  if (!ctx) {
     return weave::report_error(ctx.error());
+  }
 
   auto result = ctx->run(serve(*credentials, *port));
-  if (!result)
+  if (!result) {
     return weave::report_error(result.error());
+  }
 }

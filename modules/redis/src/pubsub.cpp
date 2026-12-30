@@ -17,8 +17,9 @@ Task<Subscription> Subscription::establish(Options options, std::vector<std::str
 {
   const bool valid_mode = mode == SubscriptionMode::channels || mode == SubscriptionMode::patterns ||
     mode == SubscriptionMode::sharded;
-  if (names.empty() || !valid_mode)
+  if (names.empty() || !valid_mode) {
     co_await fail(make_error_code(ClientError::invalid_command));
+  }
 
   auto connection = co_await redis::connect(std::move(options));
   co_await Connection::subscription_update_impl(Connection::Borrow{connection}, std::move(names), mode, false);
@@ -30,8 +31,9 @@ Task<Subscription> subscribe(Options options, std::vector<std::string> names, Su
 {
   const auto deadline = options.connect_timeout;
   auto task = Subscription::establish(std::move(options), std::move(names), mode);
-  if (deadline.count() <= 0)
+  if (deadline.count() <= 0) {
     return task;
+  }
 
   return timeout(deadline, std::move(task));
 }
@@ -95,12 +97,14 @@ Result<BlockingSubscription> BlockingSubscription::subscribe(
   SubscriptionMode mode)
 {
   auto driver = std::make_unique<Driver>();
-  if (!driver->ctx)
+  if (!driver->ctx) {
     return std::unexpected(driver->ctx.error());
+  }
 
   auto subscription = driver->ctx->run(redis::subscribe(std::move(options), std::move(names), mode));
-  if (!subscription)
+  if (!subscription) {
     return std::unexpected(subscription.error());
+  }
   driver->subscription.emplace(std::move(*subscription));
 
   return BlockingSubscription{std::move(driver)};
@@ -138,8 +142,9 @@ Result<void> BlockingSubscription::disconnect()
 
 Result<void> BlockingSubscription::close() noexcept
 {
-  if (!driver_)
+  if (!driver_) {
     return {};
+  }
   return driver_->subscription->close();
 }
 
@@ -150,8 +155,9 @@ bool BlockingSubscription::open() const noexcept
 
 Result<std::optional<Failure>> BlockingSubscription::last_failure() const
 {
-  if (!driver_)
+  if (!driver_) {
     return std::optional<Failure>{};
+  }
   return driver_->subscription->last_failure();
 }
 

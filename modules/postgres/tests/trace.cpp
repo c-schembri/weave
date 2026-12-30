@@ -77,8 +77,9 @@ static weave::Task<void> peer(weave::TcpListener &listener)
         check(message.error() == std::errc::connection_reset, "Reset closes its original session");
         break;
       }
-      if (message->kind == 'X')
+      if (message->kind == 'X') {
         break;
+      }
       check(message->kind == 'Q', "Simple query");
       std::string text{reinterpret_cast<const char *>(message->body.data()), message->body.size()};
       outgoing.bytes.clear();
@@ -91,8 +92,9 @@ static weave::Task<void> peer(weave::TcpListener &listener)
         outgoing.message('Z', ready);
       }
       co_await client.write_all(outgoing.bytes);
-      if (text.starts_with("INJECT"))
+      if (text.starts_with("INJECT")) {
         break;
+      }
     }
   }
 }
@@ -190,7 +192,8 @@ int main()
   auto invalid = ctx->run(pg::connect(options, {}, {.content = static_cast<pg::TraceContent>(99)}));
   check(!invalid && invalid.error() == std::errc::invalid_argument, "Invalid startup trace rejected before I/O");
   auto result = ctx->run(weave::timeout(10s, weave::when_all(peer(*listener), client(options))));
-  if (!result)
+  if (!result) {
     return weave::report_error(result.error());
+  }
   std::cout << "Trace: redaction, bounds, reset, deferred lifetime and rejection passed\n";
 }

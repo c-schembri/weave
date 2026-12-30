@@ -26,8 +26,9 @@ static std::string integer(weave::i64 value)
 static std::string array(std::vector<std::string> values)
 {
   std::string wire = "*" + std::to_string(values.size()) + "\r\n";
-  for (const auto &value : values)
+  for (const auto &value : values) {
     wire += value;
+  }
   return wire;
 }
 
@@ -36,8 +37,9 @@ static std::string map(Protocol protocol, std::vector<std::string> pairs)
   auto wire = array(pairs);
   if (protocol == Protocol::resp3) {
     wire = "%" + std::to_string(pairs.size() / 2) + "\r\n";
-    for (const auto &pair : pairs)
+    for (const auto &pair : pairs) {
       wire += pair;
+    }
   }
   return wire;
 }
@@ -66,8 +68,9 @@ static std::string key(bool high)
 {
   for (std::size_t index = 0;; ++index) {
     auto candidate = "key" + std::to_string(index);
-    if ((weave::redis::key_slot(candidate) >= 8192) == high)
+    if ((weave::redis::key_slot(candidate) >= 8192) == high) {
       return candidate;
+    }
   }
 }
 
@@ -197,8 +200,9 @@ static weave::Task<void> routing(
 
     auto cross_slot = co_await weave::as_result(cluster.execute({"MGET", low, high}, {1, 2}));
     CHECK_FALSE(cross_slot);
-    if (!cross_slot)
+    if (!cross_slot) {
       CHECK(cross_slot.error() == ClientError::cross_slot);
+    }
 
     auto values = co_await cluster.execute({"MGET", one, two}, {1, 2});
     CHECK(values.kind == weave::redis::ValueKind::array);
@@ -222,19 +226,22 @@ static weave::Task<void> routing(
     co_await cluster.refresh();
     auto refreshed = cluster.topology();
     REQUIRE((refreshed && refreshed->size() == 1));
-    if (refreshed && refreshed->size() == 1)
+    if (refreshed && refreshed->size() == 1) {
       CHECK(refreshed->front().primary.port == c.local_port());
+    }
     CHECK(co_await cluster.get(high) == "refreshed");
     CHECK((co_await cluster.execute({"PING"}, {})).text == "PONG");
 
     auto error = co_await weave::as_result(cluster.get("wrongtype"));
     CHECK_FALSE(error);
-    if (!error)
+    if (!error) {
       CHECK(error.error() == ClientError::server_error);
+    }
     auto diagnostic = cluster.last_failure();
     REQUIRE((diagnostic && *diagnostic));
-    if (diagnostic && *diagnostic)
+    if (diagnostic && *diagnostic) {
       CHECK((*diagnostic)->code == "WRONGTYPE");
+    }
     CHECK((co_await cluster.execute({"PING"}, {})).text == "PONG");
     co_await cluster.disconnect();
     CHECK_FALSE(cluster.open());
@@ -278,8 +285,9 @@ TEST_CASE("Redis Cluster slot hashing preserves native hash-tag edge cases and b
   CHECK(key_slot("{}later{tag}") != key_slot("tag"));
   CHECK(key_slot(std::string_view{"{a\0b}:x", 7}) == key_slot(std::string_view{"a\0b", 3}));
   weave::redis::detail::RouteTable table;
-  for (weave::u16 slot = 0; slot < 16384; ++slot)
+  for (weave::u16 slot = 0; slot < 16384; ++slot) {
     CHECK(table.assign(slot, {"node-a", 6379}, 2));
+  }
   CHECK(table.assign(1, {"node-b", 6379}, 2));
   CHECK(table.assign(1, {"node-c", 6379}, 2));
   CHECK(table.routes.size() == 2);
@@ -291,13 +299,15 @@ TEST_CASE("Redis Cluster discovery validates duplicate maps, slot overlaps, endp
 {
   auto ctx = weave::Context::create();
   REQUIRE(ctx);
-  if (!ctx)
+  if (!ctx) {
     return;
+  }
   const Server source{"source.example", 6379};
   auto modern = decode(*ctx, array({shard(Protocol::resp3, 0, 16383, 6380, true)}));
   REQUIRE(modern);
-  if (!modern)
+  if (!modern) {
     return;
+  }
   auto table = weave::redis::detail::cluster_shards(*modern, source, 2, false);
   REQUIRE(table);
   if (table) {
@@ -308,15 +318,17 @@ TEST_CASE("Redis Cluster discovery validates duplicate maps, slot overlaps, endp
     *ctx,
     array({shard(Protocol::resp2, 0, 8192, 6379), shard(Protocol::resp2, 8192, 16383, 6380)}));
   REQUIRE(overlap);
-  if (overlap)
+  if (overlap) {
     CHECK_FALSE(weave::redis::detail::cluster_shards(*overlap, source, 2, true));
+  }
   auto legacy = decode(*ctx, array({array({integer(0), integer(16383), array({"_\r\n", integer(6380), bulk("id")})})}));
   REQUIRE(legacy);
   if (legacy) {
     auto result = weave::redis::detail::cluster_slots(*legacy, source, 1);
     REQUIRE(result);
-    if (result)
+    if (result) {
       CHECK(result->find(16383)->host == source.host);
+    }
     legacy->elements[0].elements[2].elements[0] = {.kind = weave::redis::ValueKind::bulk_string, .text = "?"};
     CHECK_FALSE(weave::redis::detail::cluster_slots(*legacy, source, 1));
   }
@@ -325,8 +337,9 @@ TEST_CASE("Redis Cluster discovery validates duplicate maps, slot overlaps, endp
     {bulk("slots"), array({integer(0), integer(1)}), bulk("slots"), array({}), bulk("nodes"), array({})});
   auto malformed = decode(*ctx, array({duplicate}));
   REQUIRE(malformed);
-  if (malformed)
+  if (malformed) {
     CHECK_FALSE(weave::redis::detail::cluster_shards(*malformed, source, 2, true));
+  }
   auto too_many = decode(
     *ctx,
     array({shard(Protocol::resp3, 0, 8191, 6379), shard(Protocol::resp3, 8192, 16383, 6380)}));
@@ -334,8 +347,9 @@ TEST_CASE("Redis Cluster discovery validates duplicate maps, slot overlaps, endp
   if (too_many) {
     auto result = weave::redis::detail::cluster_shards(*too_many, source, 1, true);
     CHECK_FALSE(result);
-    if (!result)
+    if (!result) {
       CHECK(result.error() == ClientError::resource_limit);
+    }
   }
 }
 
@@ -362,8 +376,9 @@ TEST_CASE("Redis Cluster parses exact redirection slots and IPv4, IPv6 or inheri
     "MOVED 1 [::1:6379",
     "MOVED 1 /path:6379",
     "MOVED  1 host:6379"};
-  for (const auto &message : malformed)
+  for (const auto &message : malformed) {
     CHECK_FALSE(weave::redis::detail::cluster_redirection({"MOVED", message}, source));
+  }
 }
 
 static weave::Task<void> legacy_and_preflight(std::string unsupported)
@@ -406,22 +421,25 @@ static weave::Task<void> legacy_and_preflight(std::string unsupported)
     for (const auto &command : blocked) {
       auto result = co_await weave::as_result(cluster.execute(command, {}));
       CHECK_FALSE(result);
-      if (!result)
+      if (!result) {
         CHECK(result.error() == ClientError::unsupported);
+      }
     }
     const std::vector<std::vector<std::size_t>> indexes{{0}, {2}, {999}};
     for (const auto &keys : indexes) {
       auto result = co_await weave::as_result(cluster.execute({"GET", "a"}, keys));
       CHECK_FALSE(result);
-      if (!result)
+      if (!result) {
         CHECK(result.error() == ClientError::invalid_command);
+      }
     }
 
     auto oversized = co_await weave::as_result(
       cluster.set("a", std::string(options.connection.max_request_bytes, 'x')));
     CHECK_FALSE(oversized);
-    if (!oversized)
+    if (!oversized) {
       CHECK(oversized.error() == ClientError::resource_limit);
+    }
     weave::redis::Command input{"GET", "original"};
     auto deferred = cluster.execute(input, {1});
     input[1] = "mutated";
@@ -432,8 +450,9 @@ static weave::Task<void> legacy_and_preflight(std::string unsupported)
 
     auto result = co_await weave::as_result(std::move(closed));
     CHECK_FALSE(result);
-    if (!result)
+    if (!result) {
       CHECK(result.error() == ClientError::closed);
+    }
   };
 
   co_await weave::when_all(server(), client());
@@ -484,12 +503,14 @@ static weave::Task<void> lost_write()
     for (auto error : errors) {
       auto failed = co_await weave::as_result(cluster.set("key", "not-retried"));
       CHECK_FALSE(failed);
-      if (!failed)
+      if (!failed) {
         CHECK(failed.error() == ClientError::server_error);
+      }
       auto diagnostic = cluster.last_failure();
       REQUIRE((diagnostic && *diagnostic));
-      if (diagnostic && *diagnostic)
+      if (diagnostic && *diagnostic) {
         CHECK((*diagnostic)->code == error);
+      }
     }
     co_await cluster.disconnect();
   };
@@ -516,8 +537,9 @@ static weave::Task<void> redirects(std::string reply, ClientError expected, std:
     for (std::size_t index = 0; index <= hops; ++index) {
       co_await peer.expect({"GET", "key"});
       co_await peer.send(reply.empty() ? generated : reply);
-      if (expected == ClientError::protocol)
+      if (expected == ClientError::protocol) {
         break;
+      }
     }
     co_await peer.eof();
   };
@@ -528,8 +550,9 @@ static weave::Task<void> redirects(std::string reply, ClientError expected, std:
     auto cluster = co_await weave::redis::Cluster::connect(options);
     auto result = co_await weave::as_result(cluster.get("key"));
     CHECK_FALSE(result);
-    if (!result)
+    if (!result) {
       CHECK(result.error() == expected);
+    }
     CHECK(cluster.close());
   };
 
@@ -670,8 +693,9 @@ static weave::Task<void> failed_refresh()
     for (auto error : errors) {
       auto failed = co_await weave::as_result(cluster.refresh());
       CHECK_FALSE(failed);
-      if (!failed)
+      if (!failed) {
         CHECK(failed.error() == error);
+      }
       auto topology = cluster.topology();
       REQUIRE((topology && topology->size() == 1));
       if (topology && topology->size() == 1) {
@@ -702,10 +726,11 @@ static weave::Task<void> cancelled(bool refresh)
     Peer peer{socket};
     co_await peer.expect({"CLUSTER", "SHARDS"});
     co_await peer.send(array({shard(Protocol::resp2, 0, 16383, listener.local_port())}));
-    if (refresh)
+    if (refresh) {
       co_await peer.expect({"CLUSTER", "SHARDS"});
-    else
+    } else {
       co_await peer.expect({"SET", "key", "pending"});
+    }
     co_await ready.send(1);
     co_await peer.eof();
   };
@@ -720,21 +745,24 @@ static weave::Task<void> cancelled(bool refresh)
       children.cancel();
       auto job = children.spawn(std::move(deferred));
       REQUIRE(job);
-      if (job)
+      if (job) {
         static_cast<void>(co_await weave::as_result(children.join()));
+      }
     };
 
     auto precancelled = co_await weave::as_result(weave::scope(unstarted));
     CHECK_FALSE(precancelled);
-    if (!precancelled)
+    if (!precancelled) {
       CHECK(precancelled.error() == std::errc::operation_canceled);
+    }
 
     auto body = [&](weave::TaskScope &children) -> weave::Task<void> {
       auto operation = [&]() -> weave::Task<void> {
-        if (refresh)
+        if (refresh) {
           co_await cluster.refresh();
-        else
+        } else {
           co_await cluster.set("key", "pending");
+        }
       };
 
       auto cancel = [&]() -> weave::Task<void> {
@@ -743,8 +771,9 @@ static weave::Task<void> cancelled(bool refresh)
 
         auto busy = co_await weave::as_result(cluster.get("busy"));
         CHECK_FALSE(busy);
-        if (!busy)
+        if (!busy) {
           CHECK(busy.error() == ClientError::busy);
+        }
         children.cancel();
       };
 
@@ -753,8 +782,9 @@ static weave::Task<void> cancelled(bool refresh)
 
     auto stopped = co_await weave::as_result(weave::scope(body));
     CHECK_FALSE(stopped);
-    if (!stopped)
+    if (!stopped) {
       CHECK(stopped.error() == std::errc::operation_canceled);
+    }
     auto topology = cluster.topology();
     CHECK((topology && topology->size() == 1));
     CHECK(cluster.close());
@@ -793,10 +823,11 @@ static weave::Task<void> asking_failure(bool cancel)
     auto socket = co_await b.accept();
     Peer peer{socket};
     co_await peer.expect({"ASKING"});
-    if (cancel)
+    if (cancel) {
       co_await ready.send(1);
-    else
+    } else {
       co_await peer.send("+NOT-OK\r\n");
+    }
     // No application command can follow a failed or cancelled ASKING exchange.
     co_await peer.eof();
   };
@@ -822,13 +853,15 @@ static weave::Task<void> asking_failure(bool cancel)
 
       auto stopped = co_await weave::as_result(weave::scope(body));
       CHECK_FALSE(stopped);
-      if (!stopped)
+      if (!stopped) {
         CHECK(stopped.error() == std::errc::operation_canceled);
+      }
     } else {
       auto failed = co_await weave::as_result(cluster.get("key"));
       CHECK_FALSE(failed);
-      if (!failed)
+      if (!failed) {
         CHECK(failed.error() == ClientError::protocol);
+      }
     }
     CHECK(co_await cluster.get("key") == "original-route");
     co_await cluster.disconnect();
@@ -847,8 +880,9 @@ TEST_CASE("Redis Cluster rejects invalid seeds, nonzero databases and resource c
 {
   auto ctx = weave::Context::create();
   REQUIRE(ctx);
-  if (!ctx)
+  if (!ctx) {
     return;
+  }
   std::vector<weave::redis::ClusterOptions> cases(7);
   cases[0].seeds.clear();
   cases[1].connection.database = 1;
@@ -860,8 +894,9 @@ TEST_CASE("Redis Cluster rejects invalid seeds, nonzero databases and resource c
   for (auto &options : cases) {
     auto result = ctx->run(weave::redis::Cluster::connect(std::move(options)));
     CHECK_FALSE(result);
-    if (!result)
+    if (!result) {
       CHECK(result.error() == ClientError::invalid_options);
+    }
   }
   CHECK(ctx->metrics().submitted == 0);
 }
@@ -883,8 +918,9 @@ static weave::Task<void> setup_deadline()
     options.connection.connect_timeout = 50ms;
     auto result = co_await weave::as_result(weave::redis::Cluster::connect(options));
     CHECK_FALSE(result);
-    if (!result)
+    if (!result) {
       CHECK(result.error() == std::errc::timed_out);
+    }
   };
 
   co_await weave::when_all(server(), client());
@@ -926,12 +962,14 @@ static weave::Task<void> terminal_seed_error(const weave::TlsContext *server_tls
     auto client = [&]() -> weave::Task<void> {
       weave::redis::ClusterOptions options{.seeds = {{"127.0.0.1", a.local_port()}, {"127.0.0.1", b.local_port()}}};
       options.connection.plaintext = server_tls == nullptr;
-      if (client_tls)
+      if (client_tls) {
         options.connection.tls = *client_tls;
+      }
       auto result = co_await weave::as_result(weave::redis::Cluster::connect(options));
       CHECK_FALSE(result);
-      if (!result && !server_tls)
+      if (!result && !server_tls) {
         CHECK(result.error() == ClientError::server_error);
+      }
       children.cancel();
     };
 
@@ -1000,19 +1038,22 @@ TEST_CASE("Redis blocking Cluster drives the same routing engine on the calling 
     };
 
     auto result = ctx->run(weave::timeout(5s, body()));
-    if (!result)
+    if (!result) {
       error = result.error();
+    }
   });
   const auto selected = port.get();
   REQUIRE(selected != 0);
-  if (!selected)
+  if (!selected) {
     return;
+  }
   weave::redis::ClusterOptions options{.seeds = {{"127.0.0.1", selected}}};
   options.connection.plaintext = true;
   auto cluster = weave::redis::BlockingCluster::connect(options);
   REQUIRE(cluster);
-  if (!cluster)
+  if (!cluster) {
     return;
+  }
   auto value = cluster->get("key");
   CHECK((value && !*value));
   CHECK(cluster->set("key", "value"));

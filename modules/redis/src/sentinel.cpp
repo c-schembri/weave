@@ -14,8 +14,9 @@ namespace {
 Result<void> managed_batch(const std::vector<Command> &commands)
 {
   for (const auto &command : commands) {
-    if (auto checked = detail::validate_managed_command(command); !checked)
+    if (auto checked = detail::validate_managed_command(command); !checked) {
       return checked;
+    }
   }
 
   return {};
@@ -52,25 +53,29 @@ struct Sentinel::Impl {
   Result<void> check() const
   {
     weave::detail::ContextAccess::check_execution(*context);
-    if (closed)
+    if (closed) {
       return std::unexpected(make_error_code(ClientError::closed));
-    if (busy)
+    }
+    if (busy) {
       return std::unexpected(make_error_code(ClientError::busy));
+    }
     return {};
   }
 
   void remember(Connection &source)
   {
     auto failure = source.last_failure();
-    if (failure)
+    if (failure) {
       diagnostic = std::move(*failure);
+    }
   }
 
   Result<void> retire() noexcept
   {
     needs_discovery = true;
-    if (connection)
+    if (connection) {
       return connection->close();
+    }
     return {};
   }
 
@@ -94,8 +99,9 @@ struct Sentinel::Impl {
     }
 
     auto address = detail::sentinel_primary(*reply);
-    if (!address)
+    if (!address) {
       co_await fail(address.error());
+    }
 
     Query result{std::move(*address), {}};
     if (result.primary && options.discover_sentinels) {
@@ -106,8 +112,9 @@ struct Sentinel::Impl {
         co_await fail(peers.error());
       }
       auto parsed = detail::sentinel_peers(*peers, options.max_sentinels);
-      if (!parsed)
+      if (!parsed) {
         co_await fail(parsed.error());
+      }
 
       result.peers = std::move(*parsed);
     }
@@ -131,10 +138,12 @@ struct Sentinel::Impl {
     }
 
     auto primary = detail::sentinel_role(*role);
-    if (!primary)
+    if (!primary) {
       co_await fail(primary.error());
-    if (!*primary)
+    }
+    if (!*primary) {
       co_return std::nullopt;
+    }
 
     co_return std::optional<Connection>{std::move(candidate)};
   }
@@ -143,17 +152,20 @@ struct Sentinel::Impl {
   {
     auto proposed = options.sentinels;
     for (const auto &peer : peers) {
-      if (std::find(proposed.begin(), proposed.end(), peer) != proposed.end())
+      if (std::find(proposed.begin(), proposed.end(), peer) != proposed.end()) {
         continue;
-      if (proposed.size() == options.max_sentinels)
+      }
+      if (proposed.size() == options.max_sentinels) {
         return std::unexpected(make_error_code(ClientError::resource_limit));
+      }
 
       proposed.push_back(peer);
     }
 
     const auto found = std::find(proposed.begin(), proposed.end(), source);
-    if (found != proposed.end())
+    if (found != proposed.end()) {
       std::rotate(proposed.begin(), found, found + 1);
+    }
     options.sentinels = std::move(proposed);
 
     return {};
@@ -161,8 +173,9 @@ struct Sentinel::Impl {
 
   Task<void> discover()
   {
-    if (auto result = retire(); !result)
+    if (auto result = retire(); !result) {
       co_await fail(result.error());
+    }
 
     connection.reset();
 
@@ -177,27 +190,32 @@ struct Sentinel::Impl {
         auto found = co_await as_result(timeout(options.sentinel.connect_timeout, query(source, phase)));
         if (!found) {
           // An AUTH-stage transport loss/timeout is not evidence that credentials may be retried elsewhere.
-          if (!Connection::retryable_connect_failure(found.error(), phase))
+          if (!Connection::retryable_connect_failure(found.error(), phase)) {
             co_await fail(found.error());
+          }
           continue;
         }
 
         replied = true;
-        if (auto merged = merge(source, found->peers); !merged)
+        if (auto merged = merge(source, found->peers); !merged) {
           co_await fail(merged.error());
-        if (!found->primary)
+        }
+        if (!found->primary) {
           continue;
+        }
 
         service_known = true;
         phase = Connection::ConnectPhase::setup;
         auto verified = co_await as_result(timeout(options.connection.connect_timeout, verify(*found->primary, phase)));
         if (!verified) {
-          if (!Connection::retryable_connect_failure(verified.error(), phase))
+          if (!Connection::retryable_connect_failure(verified.error(), phase)) {
             co_await fail(verified.error());
+          }
           continue;
         }
-        if (!*verified)
+        if (!*verified) {
           continue;
+        }
 
         connection.emplace(std::move(**verified));
         last_primary = std::move(found->primary);
@@ -206,10 +224,12 @@ struct Sentinel::Impl {
         co_return;
       }
 
-      if (!replied)
+      if (!replied) {
         co_await fail(make_error_code(ClientError::sentinel_unreachable));
-      if (!service_known)
+      }
+      if (!service_known) {
         co_await fail(make_error_code(ClientError::unknown_service));
+      }
 
       co_await sleep_for(options.retry_interval);
     }
@@ -218,8 +238,9 @@ struct Sentinel::Impl {
 
 Sentinel::Borrow::Borrow(Sentinel &client) noexcept : impl(client.impl_.get())
 {
-  if (impl)
+  if (impl) {
     impl->borrowers.fetch_add(1, std::memory_order_relaxed);
+  }
 }
 
 Sentinel::Borrow::Borrow(Borrow &&other) noexcept : impl(std::exchange(other.impl, nullptr))
@@ -228,8 +249,9 @@ Sentinel::Borrow::Borrow(Borrow &&other) noexcept : impl(std::exchange(other.imp
 
 Sentinel::Borrow::~Borrow()
 {
-  if (impl)
+  if (impl) {
     impl->borrowers.fetch_sub(1, std::memory_order_relaxed);
+  }
 }
 
 Sentinel::Sentinel(std::unique_ptr<Impl> impl) noexcept : impl_(std::move(impl))
@@ -253,22 +275,26 @@ Task<Sentinel> Sentinel::establish(SentinelOptions options)
     options.sentinels.size() > options.max_sentinels;
   const bool invalid_deadlines = options.discovery_timeout.count() <= 0 || options.retry_interval.count() <= 0;
   if (options.service.empty() || options.sentinels.empty() || invalid_capacity || invalid_deadlines ||
-    options.sentinel.database != 0)
+    options.sentinel.database != 0) {
     co_await fail(make_error_code(ClientError::invalid_options));
+  }
 
   for (const auto &server : options.sentinels) {
-    if (!detail::valid_server(server))
+    if (!detail::valid_server(server)) {
       co_await fail(make_error_code(ClientError::invalid_options));
+    }
   }
 
   options.sentinel.host = options.sentinels.front().host;
   options.sentinel.port = options.sentinels.front().port;
   options.connection.host = "127.0.0.1";
   options.connection.port = 6379;
-  if (auto configured = Connection::configure(options.sentinel); !configured)
+  if (auto configured = Connection::configure(options.sentinel); !configured) {
     co_await fail(configured.error());
-  if (auto configured = Connection::configure(options.connection); !configured)
+  }
+  if (auto configured = Connection::configure(options.connection); !configured) {
     co_await fail(configured.error());
+  }
 
   auto impl = std::make_unique<Impl>(std::move(options));
   co_await impl->discover();
@@ -280,8 +306,9 @@ Task<Sentinel> Sentinel::connect(SentinelOptions options)
 {
   const auto deadline = options.discovery_timeout;
   auto task = establish(std::move(options));
-  if (deadline.count() <= 0)
+  if (deadline.count() <= 0) {
     return task;
+  }
 
   return timeout(deadline, std::move(task));
 }
@@ -293,22 +320,26 @@ Task<T> Sentinel::call_impl(
   std::tuple<Args...> arguments,
   Result<void> preflight)
 {
-  if (!borrow.impl)
+  if (!borrow.impl) {
     co_await fail(make_error_code(ClientError::closed));
+  }
 
   auto &impl = *borrow.impl;
-  if (auto checked = impl.check(); !checked)
+  if (auto checked = impl.check(); !checked) {
     co_await fail(checked.error());
+  }
 
   co_await cancellation_point();
-  if (!preflight)
+  if (!preflight) {
     co_await fail(preflight.error());
+  }
 
   impl.busy = true;
   Impl::Guard guard{impl};
   impl.diagnostic.reset();
-  if (impl.needs_discovery || !impl.connection || !impl.connection->open())
+  if (impl.needs_discovery || !impl.connection || !impl.connection->open()) {
     co_await timeout(impl.options.discovery_timeout, impl.discover());
+  }
 
   auto task = std::apply(
     [&](auto &&...args) {
@@ -324,34 +355,41 @@ Task<T> Sentinel::call_impl(
     rediscover = rediscover || impl.diagnostic->code == "READONLY" || impl.diagnostic->code == "EXECABORT";
   }
   if constexpr (std::is_same_v<T, Value>) {
-    if (result)
+    if (result) {
       rediscover = rediscover || detail::readonly_reply(*result);
+    }
   } else if constexpr (std::is_same_v<T, std::vector<Value>>) {
     if (result) {
-      for (const auto &value : *result)
+      for (const auto &value : *result) {
         rediscover = rediscover || detail::readonly_reply(value);
+      }
     }
   }
-  if (rediscover)
+  if (rediscover) {
     static_cast<void>(impl.retire());
+  }
 
-  if (!result)
+  if (!result) {
     co_await fail(result.error());
+  }
 
-  if constexpr (std::is_void_v<T>)
+  if constexpr (std::is_void_v<T>) {
     co_return;
-  else
+  } else {
     co_return std::move(*result);
+  }
 }
 
 Task<void> Sentinel::refresh_impl(Borrow borrow)
 {
-  if (!borrow.impl)
+  if (!borrow.impl) {
     co_await fail(make_error_code(ClientError::closed));
+  }
 
   auto &impl = *borrow.impl;
-  if (auto checked = impl.check(); !checked)
+  if (auto checked = impl.check(); !checked) {
     co_await fail(checked.error());
+  }
 
   co_await cancellation_point();
 
@@ -365,52 +403,62 @@ Task<void> Sentinel::refresh_impl(Borrow borrow)
 Task<void> Sentinel::refresh()
 {
   auto task = refresh_impl(Borrow{*this});
-  if (!impl_)
+  if (!impl_) {
     return task;
+  }
 
   return timeout(impl_->options.discovery_timeout, std::move(task));
 }
 
 Result<std::optional<Server>> Sentinel::primary() const
 {
-  if (!impl_)
+  if (!impl_) {
     return std::unexpected(make_error_code(ClientError::closed));
-  if (impl_->busy)
+  }
+  if (impl_->busy) {
     return std::unexpected(make_error_code(ClientError::busy));
+  }
 
   return impl_->last_primary;
 }
 
 Result<std::vector<Server>> Sentinel::sentinels() const
 {
-  if (!impl_)
+  if (!impl_) {
     return std::unexpected(make_error_code(ClientError::closed));
-  if (impl_->busy)
+  }
+  if (impl_->busy) {
     return std::unexpected(make_error_code(ClientError::busy));
+  }
 
   return impl_->options.sentinels;
 }
 
 Result<std::optional<Value>> Sentinel::take_push()
 {
-  if (!impl_ || impl_->closed)
+  if (!impl_ || impl_->closed) {
     return std::unexpected(make_error_code(ClientError::closed));
-  if (impl_->busy)
+  }
+  if (impl_->busy) {
     return std::unexpected(make_error_code(ClientError::busy));
-  if (!impl_->connection)
+  }
+  if (!impl_->connection) {
     return std::optional<Value>{};
+  }
 
   return impl_->connection->take_push();
 }
 
 Task<void> Sentinel::disconnect_impl(Borrow borrow)
 {
-  if (!borrow.impl || borrow.impl->closed)
+  if (!borrow.impl || borrow.impl->closed) {
     co_return;
+  }
 
   auto &impl = *borrow.impl;
-  if (auto checked = impl.check(); !checked)
+  if (auto checked = impl.check(); !checked) {
     co_await fail(checked.error());
+  }
 
   co_await cancellation_point();
 
@@ -427,8 +475,9 @@ Task<void> Sentinel::disconnect_impl(Borrow borrow)
     }
   } close{impl};
 
-  if (impl.connection)
+  if (impl.connection) {
     co_await impl.connection->disconnect();
+  }
 }
 
 Task<void> Sentinel::disconnect()
@@ -438,10 +487,12 @@ Task<void> Sentinel::disconnect()
 
 Result<void> Sentinel::close() noexcept
 {
-  if (!impl_)
+  if (!impl_) {
     return {};
-  if (impl_->busy)
+  }
+  if (impl_->busy) {
     return std::unexpected(make_error_code(ClientError::busy));
+  }
   impl_->closed = true;
   return impl_->retire();
 }
@@ -453,10 +504,12 @@ bool Sentinel::open() const noexcept
 
 Result<std::optional<Failure>> Sentinel::last_failure() const
 {
-  if (!impl_)
+  if (!impl_) {
     return std::optional<Failure>{};
-  if (impl_->busy)
+  }
+  if (impl_->busy) {
     return std::unexpected(make_error_code(ClientError::busy));
+  }
   return impl_->diagnostic;
 }
 
@@ -802,12 +855,14 @@ BlockingSentinel::~BlockingSentinel() = default;
 Result<BlockingSentinel> BlockingSentinel::connect(SentinelOptions options)
 {
   auto driver = std::make_unique<Driver>();
-  if (!driver->ctx)
+  if (!driver->ctx) {
     return std::unexpected(driver->ctx.error());
+  }
 
   auto client = driver->ctx->run(Sentinel::connect(std::move(options)));
-  if (!client)
+  if (!client) {
     return std::unexpected(client.error());
+  }
   driver->client.emplace(std::move(*client));
 
   return BlockingSentinel{std::move(driver)};
@@ -1114,8 +1169,9 @@ Result<void> BlockingSentinel::disconnect()
 
 Result<void> BlockingSentinel::close() noexcept
 {
-  if (!driver_)
+  if (!driver_) {
     return {};
+  }
   return driver_->client->close();
 }
 

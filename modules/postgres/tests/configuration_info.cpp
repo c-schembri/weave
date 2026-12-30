@@ -292,8 +292,9 @@ static void loaded(std::string_view mode, const std::filesystem::path &root)
     configuration.service_file.clear();
     configuration.password_file.clear();
   }
-  if (mode == "missing")
+  if (mode == "missing") {
     configuration.service = "missing";
+  }
 
   std::string pattern(177, 'q');
   fixture::CredentialPattern credentials(pattern);
@@ -332,12 +333,14 @@ static void loaded(std::string_view mode, const std::filesystem::path &root)
 int main(int argc, char **argv)
 {
   check(OpenSSL_version_num() == OPENSSL_VERSION_NUMBER);
-  if (argc != 3)
+  if (argc != 3) {
     return 1;
+  }
   std::string_view mode = argv[1];
-  if (mode == "direct")
+  if (mode == "direct") {
     direct();
-  else
+  } else {
     loaded(mode, argv[2]);
+  }
   std::printf("Configuration values passed: %u checks; OpenSSL: %s\n", checks, OpenSSL_version(OPENSSL_VERSION));
 }

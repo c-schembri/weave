@@ -32,8 +32,9 @@ static weave::Task<void> exercise(weave::Context &ctx, pg::Options options, std:
   pg::Trace trace{
     .handler =
       [&](const pg::TraceMessage &message) noexcept {
-        if (message.direction == pg::TraceDirection::frontend && message.kind == 'Q' && message.redacted)
+        if (message.direction == pg::TraceDirection::frontend && message.kind == 'Q' && message.redacted) {
           sensitive = true;
+        }
         if (sensitive) {
           check(message.redacted && message.payload.empty() && !message.truncated);
           ++secret_frames;
@@ -50,18 +51,23 @@ static weave::Task<void> exercise(weave::Context &ctx, pg::Options options, std:
   });
   check(observer.has_value());
   pg::PasswordOptions policy;
-  if (mode == "explicit_scram" || mode == "explicit_md5" || mode == "limit")
+  if (mode == "explicit_scram" || mode == "explicit_md5" || mode == "limit") {
     policy.algorithm = mode == "explicit_md5" ? pg::PasswordAlgorithm::md5 : pg::PasswordAlgorithm::scram_sha256;
-  if (mode == "normal_md5")
+  }
+  if (mode == "normal_md5") {
     policy.allow_md5 = true;
+  }
 
   std::string user = "test";
-  if (mode == "quote_utf8")
+  if (mode == "quote_utf8") {
     user = "na\xc3\xafve\"role";
-  if (mode == "quote_sjis")
+  }
+  if (mode == "quote_sjis") {
     user = "\x83\x5c\"role";
-  if (mode == "limit")
+  }
+  if (mode == "limit") {
     user = std::string(1000, 'u');
+  }
   std::string password(127, '~');
 
   if (mode == "cancel_show" || mode == "cancel_alter") {
@@ -75,8 +81,9 @@ static weave::Task<void> exercise(weave::Context &ctx, pg::Options options, std:
     auto marker = co_await markers.receive();
     check(marker == 1);
     // The peer acknowledged the query and withholds completion. Observe native pending I/O, not a timed guess.
-    while (ctx.metrics().submitted == ctx.metrics().completed)
+    while (ctx.metrics().submitted == ctx.metrics().completed) {
       co_await ctx.yield();
+    }
     auto pending = ctx.metrics();
     check(pending.submitted == pending.completed + 1);
     auto busy = co_await weave::as_result(connection.query("NOOP"));
@@ -89,8 +96,9 @@ static weave::Task<void> exercise(weave::Context &ctx, pg::Options options, std:
     check(witness.cleansed());
     auto drained = ctx.metrics();
     check(drained.submitted == drained.completed);
-    if (mode == "cancel_alter")
+    if (mode == "cancel_alter") {
       check(secret_frames >= 2);
+    }
     co_return;
   }
 
@@ -104,14 +112,15 @@ static weave::Task<void> exercise(weave::Context &ctx, pg::Options options, std:
   if (mode == "unknown_algorithm" || mode == "missing_encoding" || mode == "unknown_encoding" ||
     mode == "policy_encoding" || mode == "limit" || mode == "sql_error") {
     std::error_code expected;
-    if (mode == "missing_encoding")
+    if (mode == "missing_encoding") {
       expected = pg::make_error_code(pg::Error::protocol);
-    else if (mode == "limit")
+    } else if (mode == "limit") {
       expected = pg::make_error_code(pg::Error::resource_limit);
-    else if (mode == "sql_error")
+    } else if (mode == "sql_error") {
       expected = pg::sql_error("42501");
-    else
+    } else {
       expected = std::make_error_code(std::errc::operation_not_supported);
+    }
     check(!result && result.error() == expected && connection.open());
   } else {
     check(result && result->command == "ALTER ROLE" && connection.open());
@@ -125,17 +134,20 @@ static weave::Task<void> exercise(weave::Context &ctx, pg::Options options, std:
 
 int main(int argc, char **argv)
 {
-  if (argc != 3)
+  if (argc != 3) {
     return 1;
+  }
   auto port = weave::parse_port(argv[1]);
   check(port.has_value());
   pg::Options options{.host = "127.0.0.1", .port = *port, .user = "test", .plaintext = true};
-  if (std::string_view{argv[2]} == "limit")
+  if (std::string_view{argv[2]} == "limit") {
     options.limits.message_bytes = 1024;
+  }
   auto ctx = weave::Context::create();
   check(ctx.has_value());
   auto result = ctx->run(weave::timeout(10s, exercise(*ctx, options, argv[2])));
-  if (!result)
+  if (!result) {
     return weave::report_error(result.error());
+  }
   std::printf("Password session controls passed: %u checks\n", checks);
 }

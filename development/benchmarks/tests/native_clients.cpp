@@ -43,8 +43,9 @@ static Outcome exchange(support::CallbackGroup<Client> &group, std::size_t round
   support::CallbackLoop::Command command{&start, [](void *data) {
                                            auto &start = *static_cast<Start *>(data);
                                            start.client.exchange(start.rounds, true, start.outcome.callback());
-                                           if (start.cancel)
+                                           if (start.cancel) {
                                              start.client.close();
+                                           }
                                          }};
   group.loop.post(command);
   group.loop.run();
@@ -74,8 +75,9 @@ public:
       asio::ip::tcp::socket socket(context_);
       asio::error_code error;
       acceptor_.accept(socket, error);
-      if (error)
+      if (error) {
         return;
+      }
       std::array<char, 1024> buffer{};
       asio::read(socket, asio::buffer(buffer), error);
       if (corrupt && !error) {
@@ -109,8 +111,9 @@ TEST_CASE_TEMPLATE(
     CAPTURE(size);
     support::EchoPeer peer(997);
     support::CallbackGroup<Client> group(1, size);
-    for (std::size_t i = 0; i < size; ++i)
+    for (std::size_t i = 0; i < size; ++i) {
       group.clients[0]->tx[i] = static_cast<std::byte>(i % 251);
+    }
     REQUIRE(group.connect(0, peer.port()));
     REQUIRE(group.clients[0]->send_buffer(1024));
     auto result = exchange(group, 3);
@@ -219,10 +222,12 @@ TEST_CASE_TEMPLATE(
   REQUIRE(peer.wait_connected(32));
   for (int batch = 0; batch < 12; ++batch) {
     std::vector<std::future<bool>> jobs;
-    for (std::size_t i = 0; i < 32; ++i)
+    for (std::size_t i = 0; i < 32; ++i) {
       jobs.push_back(pool.exchange(i, 8, true));
-    for (auto &job : jobs)
+    }
+    for (auto &job : jobs) {
       REQUIRE(job.get());
+    }
   }
   peer.stop();
   pool.stop();
@@ -240,14 +245,17 @@ TEST_CASE_TEMPLATE(
   REQUIRE_FALSE(peer.error());
   support::CallbackPool<Client> pool(2, 4, 1 << 20);
   std::vector<std::future<bool>> jobs;
-  for (std::size_t i = 0; i < 4; ++i)
+  for (std::size_t i = 0; i < 4; ++i) {
     REQUIRE(pool.connect(i, peer.port(i)).get());
+  }
   REQUIRE(peer.wait_connected(4));
-  for (std::size_t i = 0; i < 4; ++i)
+  for (std::size_t i = 0; i < 4; ++i) {
     jobs.push_back(pool.exchange(i, 100, true));
+  }
   pool.stop();
-  for (auto &job : jobs)
+  for (auto &job : jobs) {
     CHECK_FALSE(job.get());
+  }
   peer.stop();
 }
 

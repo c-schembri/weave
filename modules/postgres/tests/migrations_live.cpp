@@ -40,8 +40,9 @@ static weave::Task<void> lock_checks(
   for (;;) {
     auto locks = co_await observer.execute(
       "SELECT EXISTS(SELECT 1 FROM pg_locks WHERE locktype='advisory' AND pid=" + std::to_string(owner) + ")");
-    if (locks.rows.front().front().bytes() == "t")
+    if (locks.rows.front().front().bytes() == "t") {
       break;
+    }
     co_await weave::sleep_for(std::chrono::milliseconds{1});
   }
   db::MigrationFailure failure;
@@ -57,8 +58,9 @@ static weave::Task<void> lock_checks(
       db::migrate(observer, manifest, {.history_table = "migration_parallel"})));
   check(!stopped && stopped.error() == std::errc::timed_out);
   // A deadline can arrive during a query rather than a timer, legitimately retiring the observer session.
-  if (observer.open())
+  if (observer.open()) {
     co_await observer.execute("SELECT pg_advisory_unlock(81234567::bigint)");
+  }
 }
 
 static weave::Task<void> exercise(pg::Options options)
@@ -285,11 +287,13 @@ int main()
   auto ctx = weave::Context::create();
   check(ctx.has_value());
   auto result = ctx->run(exercise(options));
-  if (!result)
+  if (!result) {
     return weave::report_error(result.error());
+  }
   auto descriptions = ctx->run(schema_operations(options));
-  if (!descriptions)
+  if (!descriptions) {
     return weave::report_error(descriptions.error());
+  }
   auto secured = options;
   weave::TlsClientOptions policy;
   policy.ca_file = files.ca;
@@ -300,8 +304,9 @@ int main()
   secured.tls = std::move(*credentials);
   secured.plaintext = false;
   auto encrypted = ctx->run(exercise(secured));
-  if (!encrypted)
+  if (!encrypted) {
     return weave::report_error(encrypted.error());
+  }
 
 #ifdef WEAVE_POSTGRES_TEST_RUNTIME
   const std::array schedulers{weave::Scheduler::worker_affine, weave::Scheduler::work_stealing};
@@ -310,8 +315,9 @@ int main()
       auto runtime = weave::Runtime::create({.workers = 4, .scheduler = scheduler, .io_layout = layout});
       check(runtime.has_value());
       auto executed = runtime->run(exercise(secured));
-      if (!executed)
+      if (!executed) {
         return weave::report_error(executed.error());
+      }
     }
   }
 #endif

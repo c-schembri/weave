@@ -40,8 +40,9 @@ static void weave_cpu_benchmark(benchmark::State &state, weave::Scheduler schedu
     return;
   }
   weave::u64 expected = 0;
-  for (std::size_t i = 0; i < jobs_per_batch; ++i)
+  for (std::size_t i = 0; i < jobs_per_batch; ++i) {
     expected ^= skew ? skew_work(i + 1, workers) : integer_work(i + 1);
+  }
   std::vector<weave::JoinHandle<weave::u64>> jobs;
   jobs.reserve(jobs_per_batch);
   for (auto _ : state) {
@@ -73,8 +74,9 @@ static void asio_cpu_benchmark(benchmark::State &state, bool skew = false, bool 
   const auto workers = static_cast<std::size_t>(state.range(0));
   AsioPool pool(workers, sharded);
   weave::u64 expected = 0;
-  for (std::size_t i = 0; i < jobs_per_batch; ++i)
+  for (std::size_t i = 0; i < jobs_per_batch; ++i) {
     expected ^= skew ? skew_work(i + 1, workers) : integer_work(i + 1);
+  }
   std::vector<std::future<weave::u64>> jobs;
   jobs.reserve(jobs_per_batch);
   for (auto _ : state) {
@@ -83,8 +85,9 @@ static void asio_cpu_benchmark(benchmark::State &state, bool skew = false, bool 
         asio::co_spawn(pool.context(i), skew ? asio_skew(i + 1, workers) : asio_cpu(i + 1), asio::use_future));
     }
     weave::u64 result = 0;
-    for (auto &job : jobs)
+    for (auto &job : jobs) {
       result ^= job.get();
+    }
     jobs.clear();
     benchmark::DoNotOptimize(result);
     if (result != expected) {

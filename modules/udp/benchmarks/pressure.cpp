@@ -50,31 +50,37 @@ struct Load {
     auto end = start + duration;
     for (;;) {
       auto now = Clock::now();
-      if (now >= end)
+      if (now >= end) {
         break;
+      }
       auto elapsed = std::chrono::duration_cast<std::chrono::nanoseconds>(now - start).count();
       auto due = std::uint64_t(elapsed) * rate / 1000000000;
-      if (due < next)
+      if (due < next) {
         continue;
+      }
       next = due + 1;
       const auto size = Mixed ? mixed_bytes(sent) : bytes;
-      if constexpr (Mixed)
+      if constexpr (Mixed) {
         handle = clients.sockets[sent % peer_count].native_handle();
+      }
       Packet<Mixed> packet;
       packet[0] = sent;
       packet[1] = stamp();
-      for (unsigned i = 2; i < size / sizeof(packet[0]); ++i)
+      for (unsigned i = 2; i < size / sizeof(packet[0]); ++i) {
         packet[i] = packet[0] ^ packet[1] ^ i;
-      if (::send(handle, reinterpret_cast<const char *>(packet.data()), int(size), 0) != int(size))
+      }
+      if (::send(handle, reinterpret_cast<const char *>(packet.data()), int(size), 0) != int(size)) {
         failed("load send");
+      }
       ++sent;
     }
     offered_seconds = std::chrono::duration<double>(Clock::now() - start).count();
     sender_ns = Cpu::read().ns - initial.ns;
     // Allow queued traffic to drain before the one-byte termination packet.
     std::this_thread::sleep_for(40ms);
-    if (::send(handle, ".", 1, 0) != 1)
+    if (::send(handle, ".", 1, 0) != 1) {
       failed("termination");
+    }
   }
 
   template <bool Mixed>
@@ -86,28 +92,35 @@ struct Load {
     auto initial = Cpu::read();
     for (;;) {
       unsigned peer = Mixed ? ready.next() : 0;
-      if (peer == peer_count)
+      if (peer == peer_count) {
         break;
+      }
       std::array<std::uint64_t, Packet<Mixed>{}.size() + 1> reply;
       auto n = ::recv(ready.descriptors[peer].fd, reinterpret_cast<char *>(reply.data()), sizeof(reply), 0);
       auto at = stamp();
       if (n < 0) {
 #ifdef _WIN32
-        if (WSAGetLastError() == WSAETIMEDOUT)
+        const bool timed_out = WSAGetLastError() == WSAETIMEDOUT;
 #else
-        if (errno == EAGAIN || errno == EWOULDBLOCK)
+        const bool timed_out = errno == EAGAIN || errno == EWOULDBLOCK;
 #endif
+        if (timed_out) {
           break;
+        }
         failed("load receive");
       }
       if (n < 16 || reply[0] >= rate || seen[reply[0]] || reply[1] > at ||
-          n != int(Mixed ? mixed_bytes(reply[0]) : bytes) || (Mixed && reply[0] % peer_count != peer))
+        n != int(Mixed ? mixed_bytes(reply[0]) : bytes) || (Mixed && reply[0] % peer_count != peer)) {
         failed("invalid or duplicate echo");
-      for (unsigned i = 2; i < unsigned(n) / sizeof(reply[0]); ++i)
-        if (reply[i] != (reply[0] ^ reply[1] ^ i))
+      }
+      for (unsigned i = 2; i < unsigned(n) / sizeof(reply[0]); ++i) {
+        if (reply[i] != (reply[0] ^ reply[1] ^ i)) {
           failed("corrupt payload");
-      if constexpr (Mixed)
+        }
+      }
+      if constexpr (Mixed) {
         ++clients.received[peer];
+      }
       seen[reply[0]] = true;
       latencies.push_back(at - reply[1]);
     }
@@ -119,8 +132,12 @@ struct Load {
   {
     auto start = Clock::now() + 25ms;
     const bool mixed = clients.sockets.size() > 1;
-    std::jthread receiver([this, mixed] { mixed ? receive_replies<true>() : receive_replies<false>(); });
-    std::jthread sender([this, start, mixed] { mixed ? send_packets<true>(start) : send_packets<false>(start); });
+    std::jthread receiver([this, mixed] {
+      mixed ? receive_replies<true>() : receive_replies<false>();
+    });
+    std::jthread sender([this, start, mixed] {
+      mixed ? send_packets<true>(start) : send_packets<false>(start);
+    });
     auto initial = Cpu::read();
     run();
     auto final = Cpu::read();
@@ -128,19 +145,29 @@ struct Load {
     sender.join();
     receiver.join();
     auto count = latencies.size();
-    if (!count || count > sent || sent > rate || offered_seconds > 0.5 || stopped < start + duration)
+    if (!count || count > sent || sent > rate || offered_seconds > 0.5 || stopped < start + duration) {
       failed("invalid observation");
+    }
     std::sort(latencies.begin(), latencies.end());
     auto cycles = final.cycles > initial.cycles ? final.cycles - initial.cycles : 0;
     std::printf(
       R"({"cpus":[%u,%u,%u],"seconds":%.9f,"sent":%u,"received":%zu,"server_ns":%llu,"cycles":%llu,)"
       R"("sender_ns":%llu,"receiver_ns":%llu,"p50_us":%.3f,"p99_us":%.3f)",
-      cores.server, cores.sender, cores.receiver, offered_seconds, sent, count,
-      static_cast<unsigned long long>(final.ns - initial.ns), static_cast<unsigned long long>(cycles),
-      static_cast<unsigned long long>(sender_ns), static_cast<unsigned long long>(receiver_ns),
-      latencies[(count - 1) / 2] / 1000., latencies[count - 1 - count / 100] / 1000.);
-    if (mixed)
+      cores.server,
+      cores.sender,
+      cores.receiver,
+      offered_seconds,
+      sent,
+      count,
+      static_cast<unsigned long long>(final.ns - initial.ns),
+      static_cast<unsigned long long>(cycles),
+      static_cast<unsigned long long>(sender_ns),
+      static_cast<unsigned long long>(receiver_ns),
+      latencies[(count - 1) / 2] / 1000.,
+      latencies[count - 1 - count / 100] / 1000.);
+    if (mixed) {
       clients.report();
+    }
   }
 };
 
@@ -157,10 +184,18 @@ void profile(weave::Context &ctx, weave::UdpSocket &socket)
 {
   const auto frames = weave::detail::frame_metrics;
   const auto metrics = ctx.metrics();
-  auto receive = frame_bytes([&] { return socket.receive_from({}); });
-  auto send = frame_bytes([&] { return socket.send_to({}, {}); });
-  auto receive_batch = frame_bytes([&] { return socket.receive_batch({}); });
-  auto send_batch = frame_bytes([&] { return socket.send_batch({}); });
+  auto receive = frame_bytes([&] {
+    return socket.receive_from({});
+  });
+  auto send = frame_bytes([&] {
+    return socket.send_to({}, {});
+  });
+  auto receive_batch = frame_bytes([&] {
+    return socket.receive_batch({});
+  });
+  auto send_batch = frame_bytes([&] {
+    return socket.send_batch({});
+  });
   // Windows counts fairness posts as submitted; Linux only counts native SQEs.
   auto callbacks = metrics.submitted;
 #ifdef _WIN32
@@ -169,12 +204,16 @@ void profile(weave::Context &ctx, weave::UdpSocket &socket)
   std::printf(
     R"(,"frames":%llu,"requested_bytes":%llu,"heap_allocations":%llu,"cache_hits":%llu,)"
     R"("callbacks":%llu,"inline":%llu,"frame_bytes":[%llu,%llu,%llu,%llu])",
-    static_cast<unsigned long long>(frames.allocations), static_cast<unsigned long long>(frames.bytes),
-    static_cast<unsigned long long>(frames.heap_allocations), static_cast<unsigned long long>(frames.cache_hits),
+    static_cast<unsigned long long>(frames.allocations),
+    static_cast<unsigned long long>(frames.bytes),
+    static_cast<unsigned long long>(frames.heap_allocations),
+    static_cast<unsigned long long>(frames.cache_hits),
     static_cast<unsigned long long>(callbacks),
     static_cast<unsigned long long>(metrics.inline_completions),
-    static_cast<unsigned long long>(receive), static_cast<unsigned long long>(send),
-    static_cast<unsigned long long>(receive_batch), static_cast<unsigned long long>(send_batch));
+    static_cast<unsigned long long>(receive),
+    static_cast<unsigned long long>(send),
+    static_cast<unsigned long long>(receive_batch),
+    static_cast<unsigned long long>(send_batch));
 }
 #endif
 
@@ -183,43 +222,52 @@ void profile(weave::Context &ctx, weave::UdpSocket &socket)
 int main(int argc, char **argv)
 {
 #ifndef _WIN32
-  if (argc == 2 && std::string_view(argv[1]) == "gro-probe")
+  if (argc == 2 && std::string_view(argv[1]) == "gro-probe") {
     return probe_gro();
+  }
 #endif
-  if (argc != 3 && argc != 4)
+  if (argc != 3 && argc != 4) {
     return 2;
+  }
   std::string_view backend = argv[1], offered = argv[2];
   const bool mixed = argc == 4;
-  if (mixed && (std::string_view(argv[3]) != "mixed" || (backend != "weave" && backend != "asio")))
+  if (mixed && (std::string_view(argv[3]) != "mixed" || (backend != "weave" && backend != "asio"))) {
     return 2;
+  }
   unsigned rate{};
   auto parsed = std::from_chars(offered.data(), offered.data() + offered.size(), rate);
-  if (parsed.ec != std::errc{} || parsed.ptr != offered.data() + offered.size() || rate < 1000 || rate > 1000000)
+  if (parsed.ec != std::errc{} || parsed.ptr != offered.data() + offered.size() || rate < 1000 || rate > 1000000) {
     return 2;
+  }
   auto cores = placement();
   pin(cores.server);
   std::size_t replies = 0;
   if (backend == "weave" || backend == "single" || backend == "multi") {
     auto ctx = weave::Context::create();
-    if (!ctx)
+    if (!ctx) {
       failed("Context", ctx.error());
+    }
     auto socket = weave::udp::bind(*ctx, {weave::IpAddress::loopback_v4(), 0}, {.multishot = backend == "multi"});
-    if (!socket)
+    if (!socket) {
       failed("bind", socket.error());
+    }
     auto local = socket->local_endpoint();
-    if (!local)
+    if (!local) {
       failed("endpoint", local.error());
+    }
     Load load(cores, rate, local->port, mixed);
     load.measure([&] {
       auto result = ctx->run(weave_echo(*socket, backend != "single", &replies));
-      if (!result)
+      if (!result) {
         failed("Weave echo", result.error());
+      }
     });
     if (backend == "multi") {
 #if defined(WEAVE_HAS_MULTISHOT_RECVMSG)
       auto &state = weave::detail::IoAccess::state(*ctx);
-      if (!state.receive_group_ || state.multishot_unavailable_ || !state.receive_group_->count)
+      if (!state.receive_group_ || state.multishot_unavailable_ || !state.receive_group_->count) {
         failed("multishot fallback, not a native measurement");
+      }
 #else
       failed("multishot unavailable");
 #endif
@@ -232,19 +280,25 @@ int main(int argc, char **argv)
     Udp::socket socket(io, {asio::ip::address_v4::loopback(), 0});
     socket.non_blocking(true);
     asio::co_spawn(io, asio_echo(socket, backend == "asio", &replies), [](std::exception_ptr error) {
-      if (error)
+      if (error) {
         failed("Asio echo");
+      }
     });
     Load load(cores, rate, socket.local_endpoint().port(), mixed);
-    load.measure([&] { io.run(); });
+    load.measure([&] {
+      io.run();
+    });
   } else if (backend == "native") {
     NativeEcho server;
     Load load(cores, rate, server.number);
-    load.measure([&] { server.run(); });
+    load.measure([&] {
+      server.run();
+    });
   } else {
     return 2;
   }
-  if (backend != "native")
+  if (backend != "native") {
     std::printf(R"(,"server_replies":%zu)", replies);
+  }
   std::puts("}");
 }

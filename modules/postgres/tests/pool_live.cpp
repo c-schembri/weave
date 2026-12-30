@@ -49,8 +49,9 @@ static weave::Task<void> exercise(pg::Options options)
       "(SELECT count(*)=0 FROM pg_prepared_statements), "
       "(SELECT count(*)=0 FROM pg_listening_channels()), "
       "(SELECT count(*)=0 FROM pg_locks WHERE pid=pg_backend_pid() AND locktype='advisory')");
-    for (const auto &value : clean.front().rows.front())
+    for (const auto &value : clean.front().rows.front()) {
       check(value.bytes() == "t");
+    }
 
     co_await database->query("BEGIN");
     auto bad = co_await weave::as_result(database->query("SELECT missing_pool_column"));
@@ -108,8 +109,9 @@ int main()
   const std::array profiles{plain, secured};
   for (const auto &options : profiles) {
     auto result = ctx->run(weave::timeout(std::chrono::seconds{10}, exercise(options)));
-    if (!result)
+    if (!result) {
       return weave::report_error(result.error());
+    }
   }
 
 #ifdef WEAVE_POSTGRES_TEST_RUNTIME
@@ -126,8 +128,9 @@ int main()
       }
       for (auto &job : jobs) {
         auto result = std::move(job).get();
-        if (!result)
+        if (!result) {
           return weave::report_error(result.error());
+        }
       }
     }
   }

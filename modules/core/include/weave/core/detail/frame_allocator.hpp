@@ -46,18 +46,20 @@ inline void *frame_heap_allocate(std::size_t size, std::size_t alignment)
   auto *memory = alignment > __STDCPP_DEFAULT_NEW_ALIGNMENT__
     ? ::operator new(size, std::align_val_t{alignment}, std::nothrow)
     : ::operator new(size, std::nothrow);
-  if (!memory)
+  if (!memory) {
     std::abort();
+  }
 
   return memory;
 }
 
 inline void frame_heap_free(void *memory, std::size_t alignment) noexcept
 {
-  if (alignment > __STDCPP_DEFAULT_NEW_ALIGNMENT__)
+  if (alignment > __STDCPP_DEFAULT_NEW_ALIGNMENT__) {
     ::operator delete(memory, std::align_val_t{alignment});
-  else
+  } else {
     ::operator delete(memory);
+  }
 }
 
 // Only dead frames enter the cache. No frame points back to its allocating thread.
@@ -114,8 +116,9 @@ public:
 
   void *allocate(std::size_t size, std::size_t alignment = __STDCPP_DEFAULT_NEW_ALIGNMENT__)
   {
-    if (size > max_size || alignment > __STDCPP_DEFAULT_NEW_ALIGNMENT__)
+    if (size > max_size || alignment > __STDCPP_DEFAULT_NEW_ALIGNMENT__) {
       return frame_heap_allocate(size, alignment);
+    }
 
     const auto i = index(size);
     const auto capacity = std::size_t{128} << i;
@@ -160,8 +163,9 @@ public:
   std::size_t cached_frames() const noexcept
   {
     std::size_t count = 0;
-    for (const auto &bucket : buckets_)
+    for (const auto &bucket : buckets_) {
       count += bucket.count;
+    }
 
     return count;
   }
@@ -220,8 +224,9 @@ inline void *allocate_frame(std::size_t size, std::size_t alignment)
 #if WEAVE_RECYCLE_FRAMES
   // Other TLS destructors may still create/destroy coroutines after cache teardown.
   if (!frame_cache_stopped) {
-    if (!frame_cache_registered)
+    if (!frame_cache_registered) {
       register_frame_cache();
+    }
     return frame_cache.allocate(size, alignment);
   }
 
@@ -235,8 +240,9 @@ inline void deallocate_frame(void *memory, std::size_t size, std::size_t alignme
 {
 #if WEAVE_RECYCLE_FRAMES
   if (!frame_cache_stopped) {
-    if (!frame_cache_registered)
+    if (!frame_cache_registered) {
       register_frame_cache();
+    }
     frame_cache.deallocate(memory, size, alignment);
     return;
   }

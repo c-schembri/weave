@@ -125,10 +125,12 @@ static void factories(fixture::Certificates &files, const std::string &client_ke
     client.private_key_password_provider = *wrong;
     auto failed = weave::TlsContext::client(client);
     check(!failed);
-    if (length == 4096)
+    if (length == 4096) {
       check(failed.error() == weave::make_error_code(weave::TlsError::resource_limit));
-    if (length < 4096)
+    }
+    if (length < 4096) {
       check(allocation->cleansed());
+    }
     check(pattern.dirty_releases() == 0);
     allocation.reset();
   }
@@ -153,10 +155,12 @@ static void factories(fixture::Certificates &files, const std::string &client_ke
     }
   };
   std::array<std::thread, 4> threads;
-  for (auto &thread : threads)
+  for (auto &thread : threads) {
     thread = std::thread(task);
-  for (auto &thread : threads)
+  }
+  for (auto &thread : threads) {
     thread.join();
+  }
   check(concurrent_calls == 64);
 
   auto lifetime = std::make_shared<int>(1);
@@ -187,10 +191,11 @@ static void factories(fixture::Certificates &files, const std::string &client_ke
     client.private_key_password_provider = *edge;
     auto decoded = weave::TlsContext::client(std::move(client));
     // Oversized secrets must fail without truncation, not decrypt using a prefix.
-    if (password.size() == 2000)
+    if (password.size() == 2000) {
       check(!decoded && decoded.error() == weave::make_error_code(weave::TlsError::resource_limit));
-    else
+    } else {
       check(decoded.has_value());
+    }
   }
 }
 

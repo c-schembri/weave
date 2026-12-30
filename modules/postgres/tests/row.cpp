@@ -16,8 +16,9 @@ static pg::Value text(std::string_view bytes)
 static pg::Value binary(weave::u64 bits, std::size_t size, weave::u32 type)
 {
   std::array<char, 8> bytes{};
-  for (std::size_t index = 0; index < size; ++index)
+  for (std::size_t index = 0; index < size; ++index) {
     bytes[index] = static_cast<char>((bits >> ((size - index - 1) * 8)) & 0xff);
+  }
   return {storage::ResultText{std::string_view{bytes.data(), size}}, pg::Format::binary, type};
 }
 
@@ -25,8 +26,9 @@ template <class T>
 static void rejects(const weave::Result<T> &result, pg::DecodeError error)
 {
   CHECK_FALSE(result);
-  if (!result)
+  if (!result) {
     CHECK(result.error() == pg::make_error_code(error));
+  }
 }
 
 static pg::ResultSet sample()
@@ -57,8 +59,9 @@ TEST_CASE("PostgreSQL primitive text conversions preserve types ranges and NULL"
   rejects(text("-1").as<weave::u64>(), pg::DecodeError::invalid_value);
 
   const std::array malformed{"", " 42", "42 ", "+42", "42x", "4.2"};
-  for (const auto *input : malformed)
+  for (const auto *input : malformed) {
     rejects(text(input).as<int>(), pg::DecodeError::invalid_value);
+  }
 
   CHECK(text("1.25").as<float>() == 1.25F);
   CHECK(text("-1.25e2").as<double>() == -125.0);
@@ -175,8 +178,9 @@ TEST_CASE("PostgreSQL field selectors helpers and readers share checked conversi
 
   auto column = result.column("weight");
   REQUIRE(column);
-  if (!column)
+  if (!column) {
     return;
+  }
   CHECK(column->index() == 1);
   CHECK(row[*column].as<double>() == 1.25);
   CHECK(row.get<double>(*column) == 1.25);
@@ -211,8 +215,9 @@ TEST_CASE("PostgreSQL wire rows retain primitive metadata after descriptor destr
     body.integer(42);
     auto decoded = storage::row(body.bytes, columns);
     REQUIRE(decoded);
-    if (!decoded)
+    if (!decoded) {
       return;
+    }
     retained = std::move(*decoded);
   }
   CHECK(retained["id"].integer<weave::i64>() == 42);

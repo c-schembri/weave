@@ -53,8 +53,9 @@ TEST_CASE_TEMPLATE(
       co_await socket.write_all(payload);
       co_await peer.read_exactly(std::span{buffer}.first(payload.size()));
       CHECK(std::equal(payload.begin(), payload.end(), buffer.begin()));
-      if (auto status = peer.shutdown_send(); !status)
+      if (auto status = peer.shutdown_send(); !status) {
         co_await weave::fail(status.error());
+      }
       CHECK(co_await socket.read(buffer) == 0);
     };
     CHECK(runtime->run(operation));
@@ -152,18 +153,21 @@ TEST_CASE_TEMPLATE(
           co_await weave::sleep_for(100us);
         });
         REQUIRE(job);
-        if (n % 3 == 0)
+        if (n % 3 == 0) {
           std::this_thread::yield();
-        if (n % 3 != 2)
+        }
+        if (n % 3 != 2) {
           job->cancel();
+        }
         auto result = std::move(*job).get();
         CHECK((result || result.error() == std::errc::operation_canceled));
         ++outcomes;
       }
     });
   }
-  for (auto &producer : producers)
+  for (auto &producer : producers) {
     producer.join();
+  }
   CHECK(outcomes == 512);
   CHECK(destroyed <= 512); // Precancellation is allowed to prevent entry.
   CHECK(runtime->run(weave::sleep_for(1ms)));
@@ -181,8 +185,9 @@ TEST_CASE_TEMPLATE("A write timeout drains native buffer ownership before stream
     auto result = co_await weave::as_result(weave::timeout(2ms, socket.write_all(buffer)));
     REQUIRE_FALSE(result);
     CHECK(result.error() == std::errc::timed_out);
-    if (auto status = socket.close(); !status)
+    if (auto status = socket.close(); !status) {
       co_await weave::fail(status.error());
+    }
   };
   CHECK(runtime->run(operation));
 }
@@ -217,10 +222,12 @@ TEST_CASE_TEMPLATE(
       buffer[0] = std::byte{42};
       ++observed;
     });
-    if (!child)
+    if (!child) {
       co_await weave::fail(child.error());
-    while (!started.load(std::memory_order_acquire))
+    }
+    while (!started.load(std::memory_order_acquire)) {
       co_await weave::sleep_for(1ms);
+    }
     co_await weave::sleep_for(1ms);
     co_await weave::fail(std::errc::io_error);
   };
@@ -245,8 +252,9 @@ TEST_CASE_TEMPLATE(
         co_await weave::sleep_for(1ms);
         ++completed;
       });
-      if (!job)
+      if (!job) {
         co_await weave::fail(job.error());
+      }
     }
   };
   CHECK(runtime->run(weave::scope(body)));

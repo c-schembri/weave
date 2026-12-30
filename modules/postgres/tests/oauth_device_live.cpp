@@ -96,12 +96,14 @@ int main()
   auto ctx = weave::Context::create();
   check(bool(ctx), "Context");
   auto result = ctx->run(session(options(*port, address, *tls, *provider, issuer)));
-  if (!result)
+  if (!result) {
     return weave::report_error(result.error());
+  }
   std::cout << "Context session/reset verified\n" << std::flush;
   auto blocking = pg::BlockingConnection::connect(options(*port, address, *tls, *provider, issuer));
-  if (!blocking)
+  if (!blocking) {
     return weave::report_error(blocking.error());
+  }
   auto first = blocking->query("SELECT 42");
   check(bool(first), "Blocking query");
   rows(*first, 42);
@@ -127,8 +129,9 @@ int main()
     }
     for (auto &job : jobs) {
       auto result = std::move(job).get();
-      if (!result)
+      if (!result) {
         return weave::report_error(result.error());
+      }
     }
     runtime->join();
   }

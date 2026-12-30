@@ -91,12 +91,14 @@ TEST_CASE("Linux completion backpressure drains thousands of frames through a ti
     std::vector<weave::JoinHandle<void>> jobs;
     for (unsigned i = 0; i < 4096; ++i) {
       auto job = ctx->spawn(native_noop(completed));
-      if (!job)
+      if (!job) {
         co_await weave::fail(job.error());
+      }
       jobs.push_back(std::move(*job));
     }
-    for (auto &job : jobs)
+    for (auto &job : jobs) {
       co_await std::move(job);
+    }
   };
   REQUIRE(ctx->run(burst()));
   CHECK(completed == 4096);
@@ -116,8 +118,9 @@ static weave::Task<std::size_t> native_receive(
   operation.size = buffer.size();
   operation.receive_nonempty = &receive_nonempty;
   auto result = co_await operation;
-  if (!result)
+  if (!result) {
     co_await weave::fail(result.error());
+  }
   co_return *result;
 }
 
@@ -125,13 +128,15 @@ TEST_CASE("Linux timed submission without a CQE still expires and drains native 
 {
   auto ctx = weave::Context::create();
   REQUIRE(ctx);
-  if (!ctx)
+  if (!ctx) {
     return;
+  }
   std::array<int, 2> sockets{};
   const auto created = socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, sockets.data());
   REQUIRE(created == 0);
-  if (created != 0)
+  if (created != 0) {
     return;
+  }
 
   weave::CancelSource stop;
   weave::detail::TimerRecord timer;
@@ -149,16 +154,18 @@ TEST_CASE("Linux timed submission without a CQE still expires and drains native 
   weave::detail::TaskAccess::bind(operation, stop.token());
   auto result = ctx->run(std::move(operation));
   CHECK(!result);
-  if (!result)
+  if (!result) {
     CHECK(result.error() == std::errc::operation_canceled);
+  }
   CHECK(receive_nonempty);
   CHECK(timer.index == std::numeric_limits<std::size_t>::max());
   CHECK(ctx->metrics().submitted == 1);
   CHECK(ctx->metrics().completed == 1);
   CHECK(weave::detail::IoAccess::state(*ctx).operations_.empty());
   CHECK(ctx->run(weave::when_all()));
-  for (int socket : sockets)
+  for (int socket : sockets) {
     CHECK(::close(socket) == 0);
+  }
 }
 
 struct ContextStopReceive : weave::detail::SocketIoAwaiter {
@@ -212,8 +219,9 @@ static weave::Task<void> context_stop_receive(weave::Context &ctx, int socket, b
   CHECK_FALSE(destroyed);
   CHECK(operation.operation.native_done);
   CHECK_FALSE(operation.operation.cancel_pending);
-  if (!received)
+  if (!received) {
     co_await weave::fail(received.error());
+  }
   FAIL("Context-stopped receive returned data");
 }
 
@@ -225,30 +233,34 @@ static void check_context_stop_receive(bool before_admission)
     CAPTURE(before_admission);
     auto ctx = weave::Context::create({.skip_successful_completions = skip});
     REQUIRE(ctx);
-    if (!ctx)
+    if (!ctx) {
       return;
+    }
 
     std::array<int, 2> sockets{};
     const auto created = socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, sockets.data());
     REQUIRE(created == 0);
-    if (created != 0)
+    if (created != 0) {
       return;
+    }
 
     bool destroyed = false;
     auto operation = context_stop_receive(*ctx, sockets[0], before_admission, destroyed);
     weave::detail::TaskAccess::bind(operation, {});
     auto result = ctx->run(std::move(operation));
     CHECK_FALSE(result);
-    if (!result)
+    if (!result) {
       CHECK(result.error() == std::errc::operation_canceled);
+    }
     CHECK(destroyed);
     CHECK(ctx->stop_requested());
     const weave::u64 submitted = before_admission ? 0 : 1;
     CHECK(ctx->metrics().submitted == submitted);
     CHECK(ctx->metrics().completed == submitted);
     CHECK(weave::detail::IoAccess::state(*ctx).operations_.empty());
-    for (int socket : sockets)
+    for (int socket : sockets) {
       CHECK(::close(socket) == 0);
+    }
   }
 }
 
@@ -269,21 +281,24 @@ TEST_CASE("Linux receive hints preserve staged bytes, partial reads and EOF")
     CAPTURE(receive_nonempty);
     auto ctx = weave::Context::create();
     REQUIRE(ctx);
-    if (!ctx)
+    if (!ctx) {
       return;
+    }
 
     std::array<int, 2> sockets{};
     const auto created = socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, sockets.data());
     REQUIRE(created == 0);
-    if (created != 0)
+    if (created != 0) {
       return;
+    }
 
     const std::array sent{std::byte{17}, std::byte{43}, std::byte{91}};
     const auto written = ::send(sockets[1], sent.data(), sent.size(), MSG_NOSIGNAL);
     REQUIRE(written == static_cast<ssize_t>(sent.size()));
     if (written != static_cast<ssize_t>(sent.size())) {
-      for (int socket : sockets)
+      for (int socket : sockets) {
         CHECK(::close(socket) == 0);
+      }
       return;
     }
 
@@ -299,16 +314,18 @@ TEST_CASE("Linux receive hints preserve staged bytes, partial reads and EOF")
       const auto stopped = ::shutdown(sockets[1], SHUT_WR);
       const auto error = stopped == 0 ? 0 : errno;
       CHECK(stopped == 0);
-      if (stopped != 0)
+      if (stopped != 0) {
         co_await weave::fail(std::error_code{error, std::generic_category()});
+      }
       CHECK((co_await native_receive(*ctx, sockets[0], received, receive_nonempty)) == 0);
     };
     CHECK(ctx->run(weave::timeout(std::chrono::seconds{1}, read())));
     CHECK(ctx->metrics().submitted == 3);
     CHECK(ctx->metrics().completed == 3);
     CHECK(weave::detail::IoAccess::state(*ctx).operations_.empty());
-    for (int socket : sockets)
+    for (int socket : sockets) {
       CHECK(::close(socket) == 0);
+    }
   }
 }
 
@@ -340,8 +357,9 @@ struct ResolverFixture {
         request.native.ar_result = &fixture.result;
         fixture.submitted.store(true, std::memory_order_release);
         fixture.submitted.notify_one();
-        if (fixture.immediate)
+        if (fixture.immediate) {
           request.notify(request);
+        }
         return 0;
       },
       [](void *state, weave::detail::ResolverRequest &) noexcept {
@@ -384,8 +402,9 @@ TEST_CASE("Linux resolver handles early and delayed notifications, including loo
           });
         }
         auto result = ctx->run(weave::detail::resolve_with(*ctx, "localhost", 123, {}, fixture.api()));
-        if (callback.joinable())
+        if (callback.joinable()) {
           callback.join();
+        }
         if (error) {
           REQUIRE_FALSE(result);
           CHECK(result.error().value() == error);
@@ -411,16 +430,18 @@ TEST_CASE("Linux resolver cancellation retains an uninterruptible query until no
       ResolverFixture fixture;
       weave::CancelSource stop;
       auto task = weave::detail::resolve_with(*ctx, "localhost", 123, {}, fixture.api());
-      if (context_stop)
+      if (context_stop) {
         weave::detail::TaskAccess::bind(task, {});
+      }
       auto job = ctx->spawn(std::move(task), {.cancel = stop.token()});
       REQUIRE(job);
       std::thread callback([&] {
         fixture.submitted.wait(false, std::memory_order_acquire);
-        if (context_stop)
+        if (context_stop) {
           ctx->request_stop();
-        else
+        } else {
           stop.cancel();
+        }
         fixture.cancelled.wait(false, std::memory_order_acquire);
         CHECK(fixture.releases == 0);
         fixture.request->notify(*fixture.request);
@@ -441,10 +462,12 @@ TEST_CASE("Linux resolver validates numeric and invalid input before native subm
   ResolverFixture fixture;
   constexpr std::array numeric_hosts{"127.0.0.1", "::1", "fe80::1%12"};
   constexpr std::array invalid_hosts{"", "bad host", "http://localhost", "127.1", "999.0.0.1", "::1%bad"};
-  for (const char *host : numeric_hosts)
+  for (const char *host : numeric_hosts) {
     CHECK(ctx->run(weave::detail::resolve_with(*ctx, host, 123, {}, fixture.api())));
-  for (const char *host : invalid_hosts)
+  }
+  for (const char *host : invalid_hosts) {
     CHECK_FALSE(ctx->run(weave::detail::resolve_with(*ctx, host, 123, {}, fixture.api())));
+  }
   CHECK_FALSE(ctx->run(weave::detail::resolve_with(*ctx, std::string("localhost\0junk", 14), 123, {}, fixture.api())));
   CHECK(fixture.queries == 0);
 

@@ -89,8 +89,9 @@ int main()
   std::printf("%s\n%s\n%s\n", certificates.ca.c_str(), certificates.leaf.c_str(), certificates.private_key.c_str());
   std::fflush(stdout);
   std::array<std::string, 5> input;
-  for (auto &line : input)
+  for (auto &line : input) {
     std::getline(std::cin, line);
+  }
   auto port = weave::parse_port(input[0]);
   auto address = weave::IpAddress::parse(input[3]);
   check(bool(port) && bool(address));
@@ -109,8 +110,9 @@ int main()
   check(bool(ctx));
   for (const auto &profile : profiles) {
     auto result = ctx->run(weave::timeout(15s, observe(profile)));
-    if (!result)
+    if (!result) {
       return weave::report_error(result.error());
+    }
     blocking(profile);
   }
 #if defined(WEAVE_POSTGRES_TEST_RUNTIME)
@@ -126,8 +128,9 @@ int main()
     }
     for (auto &job : jobs) {
       auto result = std::move(job).get();
-      if (!result)
+      if (!result) {
         return weave::report_error(result.error());
+      }
     }
   }
 #endif

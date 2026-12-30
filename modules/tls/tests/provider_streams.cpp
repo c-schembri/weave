@@ -31,8 +31,9 @@ static weave::Task<void> echo(weave::TcpStream socket, const weave::TlsContext &
 {
   auto stream = co_await weave::tls::server(std::move(socket), credentials);
   std::array<std::byte, 1024> buffer;
-  while (auto size = co_await stream.read(buffer))
+  while (auto size = co_await stream.read(buffer)) {
     co_await stream.write_all(std::span{buffer}.first(size));
+  }
   co_await stream.shutdown();
 }
 
@@ -58,14 +59,16 @@ static weave::Task<void> exchanges(const weave::TlsContext &server, const weave:
     auto port = listener.local_port();
     for (int i = 0; i < 8; ++i) {
       auto job = children.spawn(echo_client(port, client));
-      if (!job)
+      if (!job) {
         co_await weave::fail(job.error());
+      }
     }
     for (int i = 0; i < 8; ++i) {
       auto socket = co_await listener.accept();
       auto job = children.spawn(echo(std::move(socket), server));
-      if (!job)
+      if (!job) {
         co_await weave::fail(job.error());
+      }
     }
     co_await children.join();
   });

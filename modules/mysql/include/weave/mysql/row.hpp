@@ -96,17 +96,20 @@ class Field {
     const auto type_ = metadata().type;
     const auto flags_ = metadata().flags;
     const bool integer = type_ == 1 || type_ == 2 || type_ == 3 || type_ == 8 || type_ == 9 || type_ == 13;
-    if (!integer && type_ != 4 && type_ != 5)
+    if (!integer && type_ != 4 && type_ != 5) {
       return std::unexpected(make_error_code(ClientError::invalid_value));
+    }
     const std::size_t width = type_ == 1 ? 1 : (type_ == 2 || type_ == 13) ? 2 : (type_ == 8 || type_ == 5) ? 8 : 4;
-    if (bytes.size() != width)
+    if (bytes.size() != width) {
       return std::unexpected(make_error_code(ClientError::invalid_value));
+    }
     u64 bits = 0;
     if constexpr (std::endian::native == std::endian::little) {
       std::memcpy(&bits, bytes.data(), width);
     } else {
-      for (std::size_t index = 0; index < width; ++index)
+      for (std::size_t index = 0; index < width; ++index) {
         bits |= u64{static_cast<unsigned char>(bytes[index])} << (8 * index);
+      }
     }
 
     if (!integer) {
@@ -115,31 +118,37 @@ class Field {
       if constexpr (!std::floating_point<T>) {
         return std::unexpected(make_error_code(ClientError::invalid_value));
       } else {
-        if (!std::isfinite(number) || std::abs(number) > (std::numeric_limits<T>::max)())
+        if (!std::isfinite(number) || std::abs(number) > (std::numeric_limits<T>::max)()) {
           return std::unexpected(make_error_code(ClientError::out_of_range));
+        }
         return static_cast<T>(number);
       }
     }
 
     if (flags_ & 32) {
       if constexpr (std::same_as<T, bool>) {
-        if (bits > 1)
+        if (bits > 1) {
           return std::unexpected(make_error_code(ClientError::invalid_value));
+        }
       } else if constexpr (std::integral<T>) {
-        if (!std::in_range<T>(bits))
+        if (!std::in_range<T>(bits)) {
           return std::unexpected(make_error_code(ClientError::out_of_range));
+        }
       }
       return static_cast<T>(bits);
     }
-    if (width < 8 && (bits & (u64{1} << (width * 8 - 1))))
+    if (width < 8 && (bits & (u64{1} << (width * 8 - 1)))) {
       bits |= (~u64{0}) << (width * 8);
+    }
     const auto number = std::bit_cast<i64>(bits);
     if constexpr (std::same_as<T, bool>) {
-      if (number != 0 && number != 1)
+      if (number != 0 && number != 1) {
         return std::unexpected(make_error_code(ClientError::invalid_value));
+      }
     } else if constexpr (std::integral<T>) {
-      if (!std::in_range<T>(number))
+      if (!std::in_range<T>(number)) {
         return std::unexpected(make_error_code(ClientError::out_of_range));
+      }
     }
     return static_cast<T>(number);
   }
@@ -152,33 +161,39 @@ public:
     requires detail::decodable<T>
   Result<T> as() const
   {
-    if (!row_)
+    if (!row_) {
       return std::unexpected(error_);
+    }
 
     if constexpr (detail::Optional<T>::value) {
-      if (*is_null())
+      if (*is_null()) {
         return std::nullopt;
+      }
 
       auto value = as<typename detail::Optional<T>::Type>();
-      if (!value)
+      if (!value) {
         return std::unexpected(value.error());
+      }
       return T{std::move(*value)};
     } else {
       auto payload = bytes();
-      if (!payload)
+      if (!payload) {
         return std::unexpected(payload.error());
+      }
       const auto text = *payload;
       const auto type_ = metadata().type;
       const auto format_ = format();
 
       if constexpr (std::integral<T> || std::floating_point<T>) {
         // BIT/GEOMETRY use binary payloads even in a text-protocol result.
-        if (type_ == 16 || type_ == 255)
+        if (type_ == 16 || type_ == 255) {
           return std::unexpected(make_error_code(ClientError::invalid_value));
+        }
         const bool numeric = type_ == 1 || type_ == 2 || type_ == 3 || type_ == 4 || type_ == 5 || type_ == 8 ||
           type_ == 9 || type_ == 13;
-        if (format_ == Format::binary && numeric)
+        if (format_ == Format::binary && numeric) {
           return binary_number<T>(text);
+        }
       }
 
       if constexpr (std::same_as<T, Date>) {
@@ -188,40 +203,50 @@ public:
       } else if constexpr (std::same_as<T, Time>) {
         return time();
       } else if constexpr (std::same_as<T, Decimal> || std::same_as<T, DecimalView>) {
-        if (type_ != 0 && type_ != 246)
+        if (type_ != 0 && type_ != 246) {
           return std::unexpected(make_error_code(ClientError::invalid_value));
-        if constexpr (std::same_as<T, Decimal>)
+        }
+        if constexpr (std::same_as<T, Decimal>) {
           return Decimal{std::string{text}};
-        else
+        } else {
           return DecimalView{text};
+        }
       } else if constexpr (std::same_as<T, std::string_view> || std::same_as<T, std::string>) {
         const bool nontext = type_ == 1 || type_ == 2 || type_ == 3 || type_ == 4 || type_ == 5 || type_ == 7 ||
           type_ == 8 || type_ == 9 || type_ == 10 || type_ == 11 || type_ == 12 || type_ == 13;
-        if (format_ == Format::binary && nontext)
+        if (format_ == Format::binary && nontext) {
           return std::unexpected(make_error_code(ClientError::invalid_value));
-        if constexpr (std::same_as<T, std::string>)
+        }
+        if constexpr (std::same_as<T, std::string>) {
           return std::string{text};
-        else
+        } else {
           return text;
+        }
       } else if constexpr (std::same_as<T, bool>) {
-        if (text == "0")
+        if (text == "0") {
           return false;
-        if (text == "1")
+        }
+        if (text == "1") {
           return true;
+        }
         return std::unexpected(make_error_code(ClientError::invalid_value));
       } else {
-        if (text.empty())
+        if (text.empty()) {
           return std::unexpected(make_error_code(ClientError::invalid_value));
+        }
 
         T value{};
         auto parsed = std::from_chars(text.data(), text.data() + text.size(), value);
-        if (parsed.ec == std::errc::result_out_of_range)
+        if (parsed.ec == std::errc::result_out_of_range) {
           return std::unexpected(make_error_code(ClientError::out_of_range));
-        if (parsed.ec != std::errc{} || parsed.ptr != text.data() + text.size())
+        }
+        if (parsed.ec != std::errc{} || parsed.ptr != text.data() + text.size()) {
           return std::unexpected(make_error_code(ClientError::invalid_value));
+        }
         if constexpr (std::floating_point<T>) {
-          if (!std::isfinite(value))
+          if (!std::isfinite(value)) {
             return std::unexpected(make_error_code(ClientError::invalid_value));
+          }
         }
         return value;
       }
@@ -265,8 +290,9 @@ class Row {
 
   Cell cell(std::size_t index) const noexcept
   {
-    if (!index)
+    if (!index) {
       return first_;
+    }
     Cell value;
     std::memcpy(&value, storage_.data() + (index - 1) * sizeof(Cell), sizeof(Cell));
     return value;
@@ -274,10 +300,11 @@ class Row {
 
   void cell(std::size_t index, Cell value) noexcept
   {
-    if (!index)
+    if (!index) {
       first_ = value;
-    else
+    } else {
       std::memcpy(storage_.data() + (index - 1) * sizeof(Cell), &value, sizeof(Cell));
+    }
   }
 
 public:
@@ -292,8 +319,9 @@ public:
   /// Select a zero-based column; failed selection is reported by the Field conversion.
   Field operator[](std::size_t index) const & noexcept
   {
-    if (index >= size())
+    if (index >= size()) {
       return Field{ClientError::missing_column};
+    }
     return Field{*this, index};
   }
 
@@ -317,18 +345,21 @@ inline const Column &Field::metadata() const noexcept
 
 inline Result<bool> Field::is_null() const noexcept
 {
-  if (!row_)
+  if (!row_) {
     return std::unexpected(error_);
+  }
   return row_->cell(index_).size == std::numeric_limits<u32>::max();
 }
 
 inline Result<std::string_view> Field::bytes() const noexcept
 {
-  if (!row_)
+  if (!row_) {
     return std::unexpected(error_);
+  }
   const auto value = row_->cell(index_);
-  if (value.size == std::numeric_limits<u32>::max())
+  if (value.size == std::numeric_limits<u32>::max()) {
     return std::unexpected(make_error_code(ClientError::null_value));
+  }
   const auto descriptors = (row_->size() - 1) * sizeof(Row::Cell);
   return std::string_view{row_->storage_.data() + descriptors + value.offset, value.size};
 }

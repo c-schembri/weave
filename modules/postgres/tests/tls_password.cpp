@@ -67,8 +67,9 @@ static void postgres(fixture::Certificates &files, const std::string &key, weave
     check(job.has_value());
     jobs.push_back(std::move(*job));
   }
-  for (auto &job : jobs)
+  for (auto &job : jobs) {
     check(std::move(job).get().has_value());
+  }
   check(calls == 40);
 #endif
 

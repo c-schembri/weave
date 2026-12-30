@@ -43,8 +43,9 @@ static double process_cpu()
 {
 #ifdef _WIN32
   FILETIME creation, exit, kernel, user;
-  if (!GetProcessTimes(GetCurrentProcess(), &creation, &exit, &kernel, &user))
+  if (!GetProcessTimes(GetCurrentProcess(), &creation, &exit, &kernel, &user)) {
     std::abort();
+  }
 
   ULARGE_INTEGER kernel_time{}, user_time{};
   kernel_time.LowPart = kernel.dwLowDateTime;
@@ -54,8 +55,9 @@ static double process_cpu()
   return static_cast<double>(kernel_time.QuadPart + user_time.QuadPart) / 10000000;
 #else
   timespec value{};
-  if (clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &value) != 0)
+  if (clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &value) != 0) {
     std::abort();
+  }
 
   return static_cast<double>(value.tv_sec) + static_cast<double>(value.tv_nsec) / 1000000000;
 #endif
@@ -74,15 +76,17 @@ static void consume(Metrics &metrics, std::string_view value, bool null)
 static void consume(Metrics &metrics, const weave::pg::ResultSet &result)
 {
   for (const auto &row : result.rows) {
-    for (const auto &value : row)
+    for (const auto &value : row) {
       consume(metrics, value.bytes(), value.is_null());
+    }
   }
 }
 
 static bool consume(Metrics &metrics, PGresult *result)
 {
-  if (!result)
+  if (!result) {
     return false;
+  }
 
   auto status = PQresultStatus(result);
   bool valid = status == PGRES_TUPLES_OK || status == PGRES_COMMAND_OK;
@@ -106,11 +110,13 @@ static bool consume(Metrics &metrics, PGresult *result)
 
 static std::string sql(const Configuration &configuration)
 {
-  if (configuration.workload == "rows")
+  if (configuration.workload == "rows") {
     return "SELECT i, repeat('x', 256) FROM generate_series(1, 1000) i";
+  }
   if (configuration.workload == "extended" || configuration.workload == "binary" ||
-    configuration.workload == "prepared" || configuration.workload == "batch")
+    configuration.workload == "prepared" || configuration.workload == "batch") {
     return "SELECT $1::int + 1";
+  }
 
   return "SELECT 42::int";
 }
@@ -125,8 +131,9 @@ static void record(Metrics &metrics, Clock::time_point start, std::size_t operat
 static std::string large_object_payload()
 {
   std::string bytes(65536, '\0');
-  for (std::size_t index = 0; index < bytes.size(); ++index)
+  for (std::size_t index = 0; index < bytes.size(); ++index) {
     bytes[index] = static_cast<char>(index & 255);
+  }
 
   return bytes;
 }
@@ -153,11 +160,13 @@ static weave::Task<void> weave_large_objects(
   for (std::size_t index = 0; index < configuration.count; ++index) {
     auto sample = Clock::now();
     auto offset = appending ? static_cast<weave::i64>(index * payload.size()) : 0;
-    if (co_await lo::seek(connection, descriptor, offset) != offset)
+    if (co_await lo::seek(connection, descriptor, offset) != offset) {
       co_await weave::fail(std::errc::bad_message);
+    }
     if (reading) {
-      if (co_await lo::read(connection, descriptor, output) != output.size() || received != payload)
+      if (co_await lo::read(connection, descriptor, output) != output.size() || received != payload) {
         co_await weave::fail(std::errc::bad_message);
+      }
       consume(metrics, received, false);
     } else {
       co_await lo::write_all(connection, descriptor, input);
@@ -171,8 +180,9 @@ static weave::Task<void> weave_large_objects(
   metrics.cpu = process_cpu() - cpu;
   auto final_offset = appending ? static_cast<weave::i64>((configuration.count - 1) * payload.size()) : 0;
   co_await lo::seek(connection, descriptor, final_offset);
-  if (co_await lo::read(connection, descriptor, output) != output.size() || received != payload)
+  if (co_await lo::read(connection, descriptor, output) != output.size() || received != payload) {
     co_await weave::fail(std::errc::bad_message);
+  }
 
   co_await lo::close(connection, descriptor);
   co_await lo::remove(connection, object);
@@ -221,12 +231,14 @@ static weave::Task<void> weave_loop(const Configuration &configuration, Metrics 
   }
 
   std::vector<weave::pg::Command> commands(configuration.batch, {statement, parameters});
-  if (configuration.workload == "copy")
+  if (configuration.workload == "copy") {
     co_await connection.query("CREATE TEMP TABLE weave_bench (value int, text text)");
+  }
 
   std::string copy;
-  for (std::size_t row = 0; row < 1000; ++row)
+  for (std::size_t row = 0; row < 1000; ++row) {
     copy += std::to_string(row) + "\tpayload\n";
+  }
 
   auto start = Clock::now();
   auto cpu = process_cpu();
@@ -236,13 +248,15 @@ static weave::Task<void> weave_loop(const Configuration &configuration, Metrics 
     std::size_t operations = 1;
     if (configuration.workload == "simple" || configuration.workload == "rows") {
       auto results = co_await connection.query(statement);
-      for (const auto &result : results)
+      for (const auto &result : results) {
         consume(metrics, result);
+      }
     } else if (configuration.workload == "batch") {
       auto outcomes = co_await connection.batch(commands);
       for (const auto &outcome : outcomes) {
-        if (!outcome.result || outcome.aborted || !outcome.error.fields.empty())
+        if (!outcome.result || outcome.aborted || !outcome.error.fields.empty()) {
           co_await weave::fail(std::errc::bad_message);
+        }
 
         consume(metrics, *outcome.result);
       }
@@ -254,35 +268,40 @@ static weave::Task<void> weave_loop(const Configuration &configuration, Metrics 
         std::array<std::byte, 8192> buffer;
         while (auto received = co_await connection.read_copy(buffer)) {
           consume(metrics, {reinterpret_cast<const char *>(buffer.data()), received->size}, false);
-          if (!received->end_of_message)
+          if (!received->end_of_message) {
             co_await weave::fail(std::errc::bad_message);
+          }
         }
       } else {
-        while (auto received = co_await connection.read_copy())
+        while (auto received = co_await connection.read_copy()) {
           consume(metrics, {reinterpret_cast<const char *>(received->data()), received->size()}, false);
+        }
       }
       auto result = connection.copy_result();
-      if (!result || result->command != "COPY 128")
+      if (!result || result->command != "COPY 128") {
         co_await weave::fail(std::errc::bad_message);
+      }
     } else if (configuration.workload == "copy") {
       co_await connection.start_copy("COPY weave_bench FROM STDIN");
       co_await connection.write_copy(std::as_bytes(std::span{copy.data(), copy.size()}));
       auto result = co_await connection.end_copy();
-      if (result.command != "COPY 1000")
+      if (result.command != "COPY 1000") {
         co_await weave::fail(std::errc::bad_message);
+      }
 
       consume(metrics, result.command, false);
     } else {
       weave::pg::ResultSet result;
       // GCC 15 runs both arms of a conditional expression when each contains co_await.
-      if (borrowed && prepared)
+      if (borrowed && prepared) {
         result = co_await connection.execute_prepared_borrowed("bench", borrowed_parameters, format);
-      else if (borrowed)
+      } else if (borrowed) {
         result = co_await connection.execute_borrowed(statement, borrowed_parameters, format);
-      else if (prepared)
+      } else if (prepared) {
         result = co_await connection.execute_prepared("bench", parameters, format);
-      else
+      } else {
         result = co_await connection.execute(statement, parameters, format);
+      }
       consume(metrics, result);
     }
 
@@ -345,32 +364,38 @@ static bool pq_large_objects(PGconn *connection, const Configuration &configurat
   std::string received(payload.size(), '\0');
   bool reading = configuration.workload == "lo_read";
   bool appending = configuration.workload == "lo_append";
-  if (!consume(metrics, PQexec(connection, "BEGIN")))
+  if (!consume(metrics, PQexec(connection, "BEGIN"))) {
     return false;
+  }
   auto object = lo_create(connection, 0);
-  if (object == 0)
+  if (object == 0) {
     return false;
+  }
   auto descriptor = lo_open(connection, object, INV_READ | INV_WRITE);
   if (descriptor < 0 ||
-    lo_write(connection, descriptor, payload.data(), payload.size()) != static_cast<int>(payload.size()))
+    lo_write(connection, descriptor, payload.data(), payload.size()) != static_cast<int>(payload.size())) {
     return false;
+  }
 
   auto start = Clock::now();
   auto cpu = process_cpu();
   for (std::size_t index = 0; index < configuration.count; ++index) {
     auto sample = Clock::now();
     auto offset = appending ? static_cast<pg_int64>(index * payload.size()) : 0;
-    if (lo_lseek64(connection, descriptor, offset, SEEK_SET) != offset)
+    if (lo_lseek64(connection, descriptor, offset, SEEK_SET) != offset) {
       return false;
+    }
     if (reading) {
       if (lo_read(connection, descriptor, received.data(), received.size()) != static_cast<int>(received.size()) ||
-        received != payload)
+        received != payload) {
         return false;
+      }
       consume(metrics, received, false);
     } else {
       auto size = lo_write(connection, descriptor, payload.data(), payload.size());
-      if (size != static_cast<int>(payload.size()))
+      if (size != static_cast<int>(payload.size())) {
         return false;
+      }
       consume(metrics, std::to_string(size), false);
     }
 
@@ -382,11 +407,13 @@ static bool pq_large_objects(PGconn *connection, const Configuration &configurat
   auto final_offset = appending ? static_cast<pg_int64>((configuration.count - 1) * payload.size()) : 0;
   if (lo_lseek64(connection, descriptor, final_offset, SEEK_SET) != final_offset ||
     lo_read(connection, descriptor, received.data(), received.size()) != static_cast<int>(received.size()) ||
-    received != payload)
+    received != payload) {
     return false;
+  }
 
-  if (lo_close(connection, descriptor) != 0 || lo_unlink(connection, object) != 1)
+  if (lo_close(connection, descriptor) != 0 || lo_unlink(connection, object) != 1) {
     return false;
+  }
 
   return consume(metrics, PQexec(connection, "ROLLBACK"));
 }
@@ -400,12 +427,14 @@ static bool pq_loop(const Configuration &configuration, Metrics &metrics)
       auto sample = Clock::now();
       auto connection = pq_connect(configuration);
       bool ready = PQstatus(connection) == CONNECTION_OK;
-      if (!ready)
+      if (!ready) {
         std::fprintf(stderr, "%s", PQerrorMessage(connection));
+      }
 
       PQfinish(connection);
-      if (!ready)
+      if (!ready) {
         return false;
+      }
 
       record(metrics, sample, 1);
     }
@@ -424,8 +453,9 @@ static bool pq_loop(const Configuration &configuration, Metrics &metrics)
   if (configuration.workload == "lo_read" || configuration.workload == "lo_write" ||
     configuration.workload == "lo_append") {
     bool completed = pq_large_objects(connection.get(), configuration, metrics);
-    if (!completed)
+    if (!completed) {
       std::fprintf(stderr, "Large-object comparison failed: %s", PQerrorMessage(connection.get()));
+    }
     return completed;
   }
 
@@ -434,17 +464,21 @@ static bool pq_loop(const Configuration &configuration, Metrics &metrics)
   const Oid types[] = {23};
   bool prepared = configuration.workload == "prepared";
   int binary = configuration.workload == "binary" ? 1 : 0;
-  if (prepared && !consume(metrics, PQprepare(connection.get(), "bench", statement.c_str(), 1, types)))
+  if (prepared && !consume(metrics, PQprepare(connection.get(), "bench", statement.c_str(), 1, types))) {
     return false;
-  if (configuration.workload == "batch" && !PQenterPipelineMode(connection.get()))
+  }
+  if (configuration.workload == "batch" && !PQenterPipelineMode(connection.get())) {
     return false;
+  }
   if (configuration.workload == "copy" &&
-    !consume(metrics, PQexec(connection.get(), "CREATE TEMP TABLE weave_bench (value int, text text)")))
+    !consume(metrics, PQexec(connection.get(), "CREATE TEMP TABLE weave_bench (value int, text text)"))) {
     return false;
+  }
 
   std::string copy;
-  for (std::size_t row = 0; row < 1000; ++row)
+  for (std::size_t row = 0; row < 1000; ++row) {
     copy += std::to_string(row) + "\tpayload\n";
+  }
 
   auto start = Clock::now();
   auto cpu = process_cpu();
@@ -452,16 +486,19 @@ static bool pq_loop(const Configuration &configuration, Metrics &metrics)
     auto sample = Clock::now();
     std::size_t operations = 1;
     if (configuration.workload == "simple" || configuration.workload == "rows") {
-      if (!consume(metrics, PQexec(connection.get(), statement.c_str())))
+      if (!consume(metrics, PQexec(connection.get(), statement.c_str()))) {
         return false;
+      }
     } else if (configuration.workload == "batch") {
       for (std::size_t query = 0; query < configuration.batch; ++query) {
-        if (!PQsendQueryParams(connection.get(), statement.c_str(), 1, types, parameters, nullptr, nullptr, 0))
+        if (!PQsendQueryParams(connection.get(), statement.c_str(), 1, types, parameters, nullptr, nullptr, 0)) {
           return false;
+        }
       }
 
-      if (!PQpipelineSync(connection.get()))
+      if (!PQpipelineSync(connection.get())) {
         return false;
+      }
 
       std::size_t complete = 0;
       bool sync = false;
@@ -471,30 +508,34 @@ static bool pq_loop(const Configuration &configuration, Metrics &metrics)
           std::fprintf(stderr, "%s", PQerrorMessage(connection.get()));
           return false;
         }
-        if (!result)
+        if (!result) {
           continue;
+        }
 
         if (PQresultStatus(result) == PGRES_PIPELINE_SYNC) {
           PQclear(result);
           sync = true;
         } else {
-          if (!consume(metrics, result))
+          if (!consume(metrics, result)) {
             return false;
+          }
 
           ++complete;
         }
       }
 
-      if (complete != configuration.batch || PQgetResult(connection.get()) != nullptr)
+      if (complete != configuration.batch || PQgetResult(connection.get()) != nullptr) {
         return false;
+      }
 
       operations = configuration.batch;
     } else if (configuration.workload == "copy_out") {
       auto *result = PQexec(connection.get(), "COPY (SELECT repeat('x', 4096) FROM generate_series(1, 128)) TO STDOUT");
       bool copying = result && PQresultStatus(result) == PGRES_COPY_OUT;
       PQclear(result);
-      if (!copying)
+      if (!copying) {
         return false;
+      }
 
       char *buffer = nullptr;
       int size = 0;
@@ -502,15 +543,17 @@ static bool pq_loop(const Configuration &configuration, Metrics &metrics)
         consume(metrics, {buffer, static_cast<std::size_t>(size)}, false);
         PQfreemem(buffer);
       }
-      if (size != -1 || !consume(metrics, PQgetResult(connection.get())) || PQgetResult(connection.get()) != nullptr)
+      if (size != -1 || !consume(metrics, PQgetResult(connection.get())) || PQgetResult(connection.get()) != nullptr) {
         return false;
+      }
     } else if (configuration.workload == "copy") {
       auto result = PQexec(connection.get(), "COPY weave_bench FROM STDIN");
       bool copying = result && PQresultStatus(result) == PGRES_COPY_IN;
       PQclear(result);
       if (!copying || PQputCopyData(connection.get(), copy.data(), static_cast<int>(copy.size())) != 1 ||
-        PQputCopyEnd(connection.get(), nullptr) != 1)
+        PQputCopyEnd(connection.get(), nullptr) != 1) {
         return false;
+      }
 
       result = PQgetResult(connection.get());
       if (!result || PQresultStatus(result) != PGRES_COMMAND_OK || std::strcmp(PQcmdStatus(result), "COPY 1000") != 0) {
@@ -520,14 +563,16 @@ static bool pq_loop(const Configuration &configuration, Metrics &metrics)
 
       consume(metrics, PQcmdStatus(result), false);
       PQclear(result);
-      if (PQgetResult(connection.get()) != nullptr)
+      if (PQgetResult(connection.get()) != nullptr) {
         return false;
+      }
     } else {
       auto result = prepared
         ? PQexecPrepared(connection.get(), "bench", 1, parameters, nullptr, nullptr, binary)
         : PQexecParams(connection.get(), statement.c_str(), 1, types, parameters, nullptr, nullptr, binary);
-      if (!consume(metrics, result))
+      if (!consume(metrics, result)) {
         return false;
+      }
     }
 
     record(metrics, sample, operations);
@@ -535,8 +580,9 @@ static bool pq_loop(const Configuration &configuration, Metrics &metrics)
 
   metrics.seconds = std::chrono::duration<double>(Clock::now() - start).count();
   metrics.cpu = process_cpu() - cpu;
-  if (configuration.workload == "batch" && !PQexitPipelineMode(connection.get()))
+  if (configuration.workload == "batch" && !PQexitPipelineMode(connection.get())) {
     return false;
+  }
 
   return true;
 }
@@ -548,8 +594,9 @@ static weave::Task<std::size_t> weave_memory(
 {
   auto connection = co_await weave::pg::connect(configuration.database);
   auto results = co_await connection.query(query);
-  if (results.size() != 1)
+  if (results.size() != 1) {
     co_await weave::fail(weave::pg::make_error_code(weave::pg::Error::protocol));
+  }
 
   consume(metrics, results.front());
   metrics.operations = results.front().rows.size();
@@ -566,26 +613,32 @@ static int result_memory(const Configuration &configuration)
   std::size_t retained = 0;
   if (configuration.library == "weave") {
     auto ctx = weave::Context::create();
-    if (!ctx)
+    if (!ctx) {
       return weave::report_error(ctx.error());
+    }
     auto result = ctx->run(weave_memory(configuration, metrics, query));
-    if (!result)
+    if (!result) {
       return weave::report_error(result.error());
+    }
     retained = *result;
   } else {
     std::unique_ptr<PGconn, decltype(&PQfinish)> connection{pq_connect(configuration), PQfinish};
-    if (!connection || PQstatus(connection.get()) != CONNECTION_OK)
+    if (!connection || PQstatus(connection.get()) != CONNECTION_OK) {
       return EXIT_FAILURE;
+    }
     auto *result = PQexec(connection.get(), query.c_str());
-    if (!result)
+    if (!result) {
       return EXIT_FAILURE;
+    }
     retained = PQresultMemorySize(result);
     metrics.operations = static_cast<std::size_t>(PQntuples(result));
-    if (!consume(metrics, result))
+    if (!consume(metrics, result)) {
       return EXIT_FAILURE;
+    }
   }
-  if (metrics.operations != configuration.count)
+  if (metrics.operations != configuration.count) {
     return EXIT_FAILURE;
+  }
   std::printf(
     "{\"rows\":%zu,\"payload_width\":%zu,\"retained_bytes\":%zu,\"checksum\":%llu,\"libpq_version\":%d}\n",
     metrics.operations,
@@ -630,12 +683,16 @@ int main(int argc, char **argv)
     configuration.workload == "binary" || configuration.workload == "copy_out";
   if (!count || !*count || !batch || !*batch || *batch > 65535 || !port || !known ||
     (configuration.library == "weave-borrowed" && !borrowed_workload) ||
-    (configuration.library != "weave" && configuration.library != "weave-borrowed" && configuration.library != "libpq"))
+    (configuration.library != "weave" && configuration.library != "weave-borrowed" &&
+      configuration.library != "libpq")) {
     return 2;
-  if (configuration.workload == "lo_append" && *count > 8192)
+  }
+  if (configuration.workload == "lo_append" && *count > 8192) {
     return 2;
-  if (configuration.workload == "memory" && (*count > 10000 || *batch > 1024))
+  }
+  if (configuration.workload == "memory" && (*count > 10000 || *batch > 1024)) {
     return 2;
+  }
 
   configuration.count = *count;
   configuration.batch = *batch;
@@ -649,8 +706,9 @@ int main(int argc, char **argv)
   configuration.database.authentication.methods = {weave::pg::Authentication::scram_sha256};
   configuration.database.client_certificate = weave::TlsCertificateMode::disable;
   auto password = std::getenv("WEAVE_PG_PASSWORD");
-  if (!password)
+  if (!password) {
     return 2;
+  }
 
   configuration.database.password = password;
   configuration.database.plaintext = std::string_view{argv[7]} == "plain";
@@ -658,26 +716,30 @@ int main(int argc, char **argv)
     configuration.ca = argv[7];
     auto credentials = weave::TlsContext::client(
       {.ca_file = configuration.ca, .min_version = weave::TlsVersion::tls13, .max_version = weave::TlsVersion::tls13});
-    if (!credentials)
+    if (!credentials) {
       return weave::report_error(credentials.error());
+    }
 
     configuration.database.tls = *credentials;
     configuration.database.channel_binding = weave::pg::ChannelBinding::require;
   }
 
-  if (configuration.workload == "memory")
+  if (configuration.workload == "memory") {
     return result_memory(configuration);
+  }
 
   Metrics metrics;
   metrics.latency.reserve(configuration.count);
   if (configuration.library != "libpq") {
     auto ctx = weave::Context::create();
-    if (!ctx)
+    if (!ctx) {
       return weave::report_error(ctx.error());
+    }
 
     auto result = ctx->run(weave_loop(configuration, metrics));
-    if (!result)
+    if (!result) {
       return weave::report_error(result.error());
+    }
   } else if (!pq_loop(configuration, metrics)) {
     return 1;
   }

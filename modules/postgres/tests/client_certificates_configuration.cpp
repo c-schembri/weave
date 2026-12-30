@@ -42,9 +42,9 @@ int main(int argc, char **argv)
   if (argc == 4 && std::string_view(argv[1]) == "--load") {
     auto loaded = weave::pg::Options::load(argv[3]);
     const std::string_view expected = argv[2];
-    if (expected == "invalid")
+    if (expected == "invalid") {
       check(!loaded && loaded.error() == std::errc::invalid_argument);
-    else {
+    } else {
       const auto mode = expected == "disable" ? weave::TlsCertificateMode::disable
         : expected == "require"               ? weave::TlsCertificateMode::require
                                               : weave::TlsCertificateMode::allow;

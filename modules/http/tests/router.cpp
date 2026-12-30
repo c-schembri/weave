@@ -11,12 +11,14 @@ using namespace std::chrono_literals;
 static Task<http::Response> show(http::Request &request)
 {
   auto id = request.param("id");
-  if (!id)
+  if (!id) {
     co_return http::text("missing parameter", 500);
+  }
   auto tags = request.query_all("tag");
   REQUIRE(tags.size() == 2);
-  if (tags.size() != 2)
+  if (tags.size() != 2) {
     co_await fail(std::errc::invalid_argument);
+  }
   CHECK(tags.front() == "one two");
   CHECK(tags.back() == "three+four");
   CHECK(request.query("tag") == tags.front());
@@ -35,8 +37,9 @@ static Task<http::Response> current(http::Request &request)
 
 static Task<http::Response> create(http::Request &request)
 {
-  if (http::header(request.headers, "X-Key") != "test")
+  if (http::header(request.headers, "X-Key") != "test") {
     co_return http::text("Unauthorized", 401);
+  }
   co_return http::text(std::move(request.body), 201);
 }
 
@@ -49,8 +52,9 @@ static Task<http::Response> observe(http::Request &request, http::Handler &next)
 
 static Task<http::Response> authorize(http::Request &request, http::Handler &next)
 {
-  if (request.path() == "/private")
+  if (request.path() == "/private") {
     co_return http::text("Forbidden", 403);
+  }
   co_return co_await next(request);
 }
 
@@ -99,8 +103,9 @@ TEST_CASE("Routing, parameters, middleware and POST use the same API over HTTP/1
 {
   auto ctx = Context::create();
   REQUIRE(bool(ctx));
-  if (!ctx)
+  if (!ctx) {
     return;
+  }
 
   constexpr http::Version versions[] = {http::Version::http1, http::Version::http2};
   for (auto version : versions) {
@@ -120,15 +125,17 @@ TEST_CASE("Routing, parameters, middleware and POST use the same API over HTTP/1
 
     auto listener = tcp::listen(*ctx, "127.0.0.1", 0);
     REQUIRE(bool(listener));
-    if (!listener)
+    if (!listener) {
       return;
+    }
     http::ClientOptions options;
     options.base_url = "http://127.0.0.1:" + std::to_string(listener->local_port());
     options.version = version;
     auto pair = when_all(serve_router(*listener, std::move(router), version), browse(std::move(options)));
     auto result = ctx->run(timeout(5s, std::move(pair)));
-    if (!result)
+    if (!result) {
       FAIL_CHECK(result.error().message());
+    }
   }
 }
 
@@ -144,12 +151,14 @@ TEST_CASE("One-shot POST uses the URL path, supplied headers and body")
 {
   auto ctx = Context::create();
   REQUIRE(bool(ctx));
-  if (!ctx)
+  if (!ctx) {
     return;
+  }
   auto listener = tcp::listen(*ctx, "127.0.0.1", 0);
   REQUIRE(bool(listener));
-  if (!listener)
+  if (!listener) {
     return;
+  }
   http::Router router;
   CHECK(bool(router.post("/users", create)));
   auto url = "http://127.0.0.1:" + std::to_string(listener->local_port()) + "/users";
@@ -167,11 +176,13 @@ static Task<http::Response> save_user(http::Request &request)
 {
   CHECK(http::header(request.headers, "Content-Type") == "application/json");
   auto user = http::read_json<User>(request);
-  if (!user)
+  if (!user) {
     co_return http::text("Bad input", 400);
+  }
   auto response = http::json(*user, 201);
-  if (!response)
+  if (!response) {
     co_await fail(response.error());
+  }
   co_return std::move(*response);
 }
 
@@ -186,14 +197,16 @@ static Task<void> send_user(http::ClientOptions options)
   CHECK(http::header(response.headers, "content-type") == "application/json");
   auto decoded = http::read_json<User>(response);
   REQUIRE(bool(decoded));
-  if (decoded)
+  if (decoded) {
     CHECK(decoded->name == "original");
+  }
 
   http::Headers conflict{{"Content-Type", "text/plain"}};
   auto rejected = co_await as_result(http::post_json(client, "/", user, conflict));
   CHECK(!rejected);
-  if (!rejected)
+  if (!rejected) {
     CHECK(rejected.error() == std::errc::invalid_argument);
+  }
   co_await client.close();
 }
 
@@ -204,18 +217,21 @@ TEST_CASE("Glaze JSON is captured before suspension and decoding retains native 
   json::Failure failure;
   auto result = http::read_json<User>(invalid, &failure);
   CHECK(!result);
-  if (!result)
+  if (!result) {
     CHECK(result.error() == failure.error);
+  }
   CHECK(failure.offset > 0);
 
   auto ctx = Context::create();
   REQUIRE(bool(ctx));
-  if (!ctx)
+  if (!ctx) {
     return;
+  }
   auto listener = tcp::listen(*ctx, "127.0.0.1", 0);
   REQUIRE(bool(listener));
-  if (!listener)
+  if (!listener) {
     return;
+  }
   http::Router router;
   CHECK(bool(router.post("/users", save_user)));
   http::ClientOptions options;

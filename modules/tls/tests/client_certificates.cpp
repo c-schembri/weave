@@ -43,13 +43,15 @@ static NativeContext server(
   check(SSL_CTX_use_PrivateKey_file(ctx.get(), files.private_key.c_str(), SSL_FILETYPE_PEM) == 1);
   check(SSL_CTX_load_verify_locations(ctx.get(), files.ca.c_str(), nullptr) == 1);
   SSL_CTX_set_verify(ctx.get(), request ? SSL_VERIFY_PEER : SSL_VERIFY_NONE, nullptr);
-  if (incompatible)
+  if (incompatible) {
     check(SSL_CTX_set1_client_sigalgs_list(ctx.get(), "rsa_pss_rsae_sha256") == 1);
+  }
   const std::array<unsigned char, 3> identity{7, 8, 9};
   check(SSL_CTX_set_session_id_context(ctx.get(), identity.data(), static_cast<unsigned>(identity.size())) == 1);
   SSL_CTX_set_session_cache_mode(ctx.get(), SSL_SESS_CACHE_SERVER);
-  if (sessions == weave::TlsSessionMode::stateful)
+  if (sessions == weave::TlsSessionMode::stateful) {
     SSL_CTX_set_options(ctx.get(), SSL_OP_NO_TICKET);
+  }
   check(SSL_CTX_set_num_tickets(ctx.get(), 1) == 1);
   SSL_CTX_set_tlsext_servername_callback(ctx.get(), acknowledge);
   return ctx;
@@ -74,8 +76,9 @@ static void transfer(weave::detail::TlsEngine &client, SSL *server)
   for (;;) {
     auto size = client.output(buffer);
     check(size.has_value());
-    if (!*size)
+    if (!*size) {
       return;
+    }
     check(BIO_write(SSL_get_rbio(server), buffer.data(), static_cast<int>(*size)) == static_cast<int>(*size));
   }
 }
@@ -120,8 +123,9 @@ static Handshake handshake(weave::detail::TlsEngine &client, SSL *server)
       state.server = result == 1;
     }
     transfer(server, client);
-    if (state.error || (state.client && state.server))
+    if (state.error || (state.client && state.server)) {
       return state;
+    }
   }
   check(false);
   return state;
@@ -192,8 +196,9 @@ static void resumption(
     weave::TlsCertificateMode::allow,
     weave::TlsCertificateMode::require};
   for (auto other : modes) {
-    if (other == mode)
+    if (other == mode) {
       continue;
+    }
     auto mismatch = weave::detail::TlsEngine::create(credentials, false, "localhost", &*session, {}, true, other);
     check(!mismatch && mismatch.error() == weave::TlsError::session_rejected && session->available());
   }
@@ -255,8 +260,9 @@ int main()
         for (bool request : flags) {
           for (bool incompatible : flags) {
             auto accepting = server(files, version, request, incompatible, weave::TlsSessionMode::tickets);
-            for (auto policy : policies)
+            for (auto policy : policies) {
               round(accepting.get(), *credentials, policy, identity, request, incompatible);
+            }
           }
         }
       }
@@ -264,16 +270,18 @@ int main()
       check(credentials.has_value());
       for (auto mode : modes) {
         auto accepting = server(files, version, true, false, mode);
-        for (auto policy : policies)
+        for (auto policy : policies) {
           resumption(accepting.get(), *credentials, policy, files, version, mode);
+        }
         std::array<std::thread, 9> workers;
         for (std::size_t i = 0; i < workers.size(); ++i) {
           workers[i] = std::thread([&, i] {
             round(accepting.get(), *credentials, policies[i % policies.size()], true, true, false);
           });
         }
-        for (auto &worker : workers)
+        for (auto &worker : workers) {
           worker.join();
+        }
       }
     }
     storage.reset();

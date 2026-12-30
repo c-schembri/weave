@@ -38,8 +38,9 @@ TEST_CASE("SCRAM key parsing rejects incorrect size, alphabet and padding")
   constexpr std::string_view encoded = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=";
   auto key = pg::ScramKey::parse(encoded);
   REQUIRE(key);
-  for (std::size_t index = 0; index < key->bytes().size(); ++index)
+  for (std::size_t index = 0; index < key->bytes().size(); ++index) {
     CHECK(key->bytes()[index] == std::byte(index));
+  }
 
   const std::array invalid{
     std::string{},
@@ -319,19 +320,22 @@ TEST_CASE("PostgreSQL CRL directories parse without I/O and appear in nonsecret 
   for (const auto *input : inputs) {
     auto options = pg::Options::parse(input);
     REQUIRE(options);
-    if (!options)
+    if (!options) {
       return;
+    }
     REQUIRE(options->tls_options);
-    if (!options->tls_options)
+    if (!options->tls_options) {
       return;
+    }
 
     CHECK(options->tls_options->crl_directory == "directory with spaces");
     CHECK(options->tls_options->crl_file == "other.crl");
     CHECK(options->tls_options->revocation == weave::TlsRevocation::chain);
     auto info = options->info();
     REQUIRE(info.tls_options);
-    if (!info.tls_options)
+    if (!info.tls_options) {
       return;
+    }
     CHECK(info.tls_options->crl_directory == "directory with spaces");
     CHECK(info.tls_options->crl_file == "other.crl");
   }
@@ -397,8 +401,9 @@ TEST_CASE("PostgreSQL parsing rejects malformed input and unsupported compatibil
   CHECK_FALSE(pg::Options::parse("password=" + std::string(65537, 'a')));
 
   std::string hosts = "host=localhost";
-  for (unsigned index = 1; index < 64; ++index)
+  for (unsigned index = 1; index < 64; ++index) {
     hosts += ",localhost";
+  }
   CHECK(pg::Options::parse(hosts));
   CHECK_FALSE(pg::Options::parse(hosts + ",localhost"));
 }
@@ -475,13 +480,15 @@ TEST_CASE("PostgreSQL host balancing is explicit, typed and does not reorder par
 {
   auto options = pg::Options::parse("postgres://one,two,one/database?load_balance_hosts=random");
   REQUIRE(options);
-  if (!options)
+  if (!options) {
     return;
+  }
 
   CHECK(options->host_balance == pg::HostBalance::random);
   REQUIRE(options->hosts.size() == 3);
-  if (options->hosts.size() != 3)
+  if (options->hosts.size() != 3) {
     return;
+  }
   CHECK(options->hosts[0].name == "one");
   CHECK(options->hosts[1].name == "two");
   CHECK(options->hosts[2].name == "one");
@@ -493,8 +500,9 @@ TEST_CASE("PostgreSQL host balancing is explicit, typed and does not reorder par
   for (auto text : ordered) {
     auto parsed = pg::Options::parse(text);
     REQUIRE(parsed);
-    if (parsed)
+    if (parsed) {
       CHECK(parsed->host_balance == pg::HostBalance::ordered);
+    }
   }
 }
 
@@ -537,8 +545,9 @@ TEST_CASE("PostgreSQL direct TLS options require verified transport and retain t
   for (auto input : legacy_inputs) {
     auto options = pg::Options::parse(input);
     REQUIRE(options);
-    if (!options)
+    if (!options) {
       return;
+    }
     CHECK(options->tls_negotiation == pg::TlsNegotiation::postgres);
     CHECK(options->info().tls_negotiation == pg::TlsNegotiation::postgres);
   }
@@ -550,8 +559,9 @@ TEST_CASE("PostgreSQL direct TLS options require verified transport and retain t
   for (auto input : direct_inputs) {
     auto options = pg::Options::parse(input);
     REQUIRE(options);
-    if (!options)
+    if (!options) {
       return;
+    }
     CHECK_FALSE(options->plaintext);
     CHECK(options->tls_negotiation == pg::TlsNegotiation::direct);
     CHECK(options->info().tls_negotiation == pg::TlsNegotiation::direct);
@@ -568,8 +578,9 @@ TEST_CASE("PostgreSQL direct TLS options require verified transport and retain t
 
   auto ctx = weave::Context::create();
   REQUIRE(ctx);
-  if (!ctx)
+  if (!ctx) {
     return;
+  }
   pg::Options options;
   options.user = "test";
   options.plaintext = true;
@@ -585,8 +596,9 @@ TEST_CASE("PostgreSQL keepalive options are typed and bounded without native set
   auto options = pg::Options::parse(
     "keepalives=2 keepalives_idle=60 keepalives_interval=5 keepalives_count=3 tcp_user_timeout=0");
   REQUIRE(options);
-  if (!options)
+  if (!options) {
     return;
+  }
   CHECK(options->keep_alive.enabled);
   CHECK(options->keep_alive.idle == 60s);
   CHECK(options->keep_alive.interval == 5s);
@@ -595,16 +607,18 @@ TEST_CASE("PostgreSQL keepalive options are typed and bounded without native set
 
   options = pg::Options::parse("keepalives=0 keepalives_idle=2147483647 keepalives_count=2147483647");
   REQUIRE(options);
-  if (!options)
+  if (!options) {
     return;
+  }
   CHECK_FALSE(options->keep_alive.enabled);
   CHECK(options->keep_alive.idle.count() == 2147483647);
   CHECK(options->keep_alive.probes == 2147483647);
   options = pg::Options::parse(
     "keepalives='' keepalives_idle='' keepalives_interval='' keepalives_count='' tcp_user_timeout=''");
   REQUIRE(options);
-  if (!options)
+  if (!options) {
     return;
+  }
   CHECK(options->keep_alive.enabled);
   CHECK(options->keep_alive.idle == 0s);
   CHECK(options->keep_alive.interval == 0s);
@@ -628,8 +642,9 @@ TEST_CASE("PostgreSQL keepalive options are typed and bounded without native set
 
   auto ctx = weave::Context::create();
   REQUIRE(ctx);
-  if (!ctx)
+  if (!ctx) {
     return;
+  }
   options->user = "test";
   options->host = "not a host";
   options->keep_alive.idle = -1s;
@@ -647,8 +662,9 @@ TEST_CASE("PostgreSQL keepalive options are typed and bounded without native set
   CHECK(ctx->metrics().submitted == 0);
 #else
   REQUIRE(timeout);
-  if (timeout)
+  if (timeout) {
     CHECK(timeout->tcp_user_timeout == 1234ms);
+  }
 #endif
 }
 

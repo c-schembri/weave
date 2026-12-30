@@ -32,16 +32,21 @@ static const pg::OptionDescriptor &find(std::string_view keyword)
 
 static std::string value(std::string_view key)
 {
-  if (key == "hostaddr")
+  if (key == "hostaddr") {
     return "127.0.0.1";
-  if (key == "scram_client_key" || key == "scram_server_key")
+  }
+  if (key == "scram_client_key" || key == "scram_server_key") {
     return "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=";
-  if (key == "require_auth")
+  }
+  if (key == "require_auth") {
     return "scram-sha-256";
-  if (key == "oauth_issuer")
+  }
+  if (key == "oauth_issuer") {
     return "https://issuer.example";
-  if (key == "oauth_client_secret")
+  }
+  if (key == "oauth_client_secret") {
     return "private-test-secret";
+  }
   if (key == "gsslib") {
 #ifdef _WIN32
     return "sspi";
@@ -68,84 +73,85 @@ static void environment(std::string_view key)
   }
   check(parsed.has_value());
   auto &options = *parsed;
-  if (key == "host")
+  if (key == "host") {
     check(options.host == "schema-host");
-  else if (key == "hostaddr")
+  } else if (key == "hostaddr") {
     check(
       options.hosts.size() == 1 && options.hosts.front().address &&
       options.hosts.front().address->to_string() == "127.0.0.2");
-  else if (key == "port")
+  } else if (key == "port") {
     check(options.port == 5437);
-  else if (key == "user")
+  } else if (key == "user") {
     check(options.user == "schema-user");
-  else if (key == "dbname")
+  } else if (key == "dbname") {
     check(options.database == "schema-db");
-  else if (key == "password")
+  } else if (key == "password") {
     check(options.password == "schema-password");
-  else if (key == "application_name")
+  } else if (key == "application_name") {
     check(options.application_name == "schema-app");
-  else if (key == "options")
+  } else if (key == "options") {
     check(options.server_options == "-csearch_path=");
-  else if (key == "client_encoding")
+  } else if (key == "client_encoding") {
     check(options.client_encoding == "LATIN1");
-  else if (key == "connect_timeout")
+  } else if (key == "connect_timeout") {
     check(options.connect_timeout == std::chrono::seconds{17});
-  else if (key == "channel_binding")
+  } else if (key == "channel_binding") {
     check(options.channel_binding == pg::ChannelBinding::disable);
-  else if (key == "target_session_attrs")
+  } else if (key == "target_session_attrs") {
     check(options.target_session == pg::TargetSession::read_write);
-  else if (key == "require_auth")
+  } else if (key == "require_auth") {
     check(options.authentication.methods == std::vector{pg::Authentication::scram_sha256});
-  else if (key == "min_protocol_version")
+  } else if (key == "min_protocol_version") {
     check(options.min_protocol == pg::ProtocolVersion::v32);
-  else if (key == "max_protocol_version")
+  } else if (key == "max_protocol_version") {
     check(options.max_protocol == pg::ProtocolVersion::v30);
-  else if (key == "sslmode")
+  } else if (key == "sslmode") {
     check(options.plaintext);
-  else if (key == "sslnegotiation")
+  } else if (key == "sslnegotiation") {
     check(options.tls_negotiation == pg::TlsNegotiation::direct && !options.plaintext);
-  else if (key == "sslrootcert")
+  } else if (key == "sslrootcert") {
     check(options.tls_options && options.tls_options->ca_file == "schema-root");
-  else if (key == "sslcert")
+  } else if (key == "sslcert") {
     check(options.tls_options && options.tls_options->certificate_file == "schema-cert");
-  else if (key == "sslkey")
+  } else if (key == "sslkey") {
     check(options.tls_options && options.tls_options->private_key_file == "schema-key");
-  else if (key == "sslcrl")
+  } else if (key == "sslcrl") {
     check(
       options.tls_options && options.tls_options->crl_file == "schema-crl" &&
       options.tls_options->revocation == weave::TlsRevocation::chain);
-  else if (key == "sslcrldir")
+  } else if (key == "sslcrldir") {
     check(
       options.tls_options && options.tls_options->crl_directory == "schema-crldir" &&
       options.tls_options->revocation == weave::TlsRevocation::chain);
-  else if (key == "ssl_min_protocol_version")
+  } else if (key == "ssl_min_protocol_version") {
     check(options.tls_options && options.tls_options->min_version == weave::TlsVersion::tls13);
-  else if (key == "ssl_max_protocol_version")
+  } else if (key == "ssl_max_protocol_version") {
     check(options.tls_options && options.tls_options->max_version == weave::TlsVersion::tls12);
-  else if (key == "gssencmode")
+  } else if (key == "gssencmode") {
     check(options.gss_encryption == pg::GssEncryption::require);
-  else if (key == "krbsrvname")
+  } else if (key == "krbsrvname") {
     check(options.gss_service == "schema-service");
-  else if (key == "gsslib")
+  } else if (key == "gsslib") {
     check(!options.gss);
-  else if (key == "gssdelegation")
+  } else if (key == "gssdelegation") {
     check(options.gss_delegation);
-  else if (key == "load_balance_hosts")
+  } else if (key == "load_balance_hosts") {
     check(options.host_balance == pg::HostBalance::random);
-  else if (key == "service" || key == "servicefile")
+  } else if (key == "service" || key == "servicefile") {
     check(options.user == "service-user");
-  else if (key == "sslsni")
+  } else if (key == "sslsni") {
     check(!options.server_name_indication && !options.info().server_name_indication);
-  else if (key == "sslcertmode")
+  } else if (key == "sslcertmode") {
     check(
       options.client_certificate == weave::TlsCertificateMode::require &&
       options.info().client_certificate == weave::TlsCertificateMode::require);
-  else if (key == "passfile")
+  } else if (key == "passfile") {
     check(options.hosts.empty() && options.password == "file-password");
-  else if (key == "requirepeer")
+  } else if (key == "requirepeer") {
     check(options.required_peer_user.has_value());
-  else
+  } else {
     check(false);
+  }
 }
 
 int main(int argc, char **argv)
@@ -169,8 +175,9 @@ int main(int argc, char **argv)
     check(!option.constraints.empty());
     auto previous = schema.first(index);
     check(std::ranges::find(previous, option.keyword, &pg::OptionDescriptor::keyword) == previous.end());
-    if (!option.environment.empty())
+    if (!option.environment.empty()) {
       check(std::ranges::find(previous, option.environment, &pg::OptionDescriptor::environment) == previous.end());
+    }
 
     auto text = std::string(option.keyword) + "='" + value(option.keyword) + "'";
     auto parsed = pg::Options::parse(text);
@@ -201,8 +208,9 @@ int main(int argc, char **argv)
     std::pair{"keepalives_interval", std::to_string(defaults.keep_alive.interval.count())},
     std::pair{"keepalives_count", std::to_string(defaults.keep_alive.probes)},
     std::pair{"tcp_user_timeout", std::to_string(defaults.tcp_user_timeout.count())}};
-  for (const auto &[key, text] : expected)
+  for (const auto &[key, text] : expected) {
     check(find(key).default_value == text);
+  }
 
   check(find("channel_binding").default_value == "prefer" && defaults.channel_binding == pg::ChannelBinding::prefer);
   check(find("replication").default_value == "false" && defaults.replication == pg::Replication::disabled);

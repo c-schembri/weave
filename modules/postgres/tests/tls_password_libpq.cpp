@@ -29,24 +29,27 @@ static void check(bool condition, std::source_location where = std::source_locat
 static int hook(char *buffer, int size, PGconn *connection) noexcept
 {
   ++calls;
-  if (size <= 0)
+  if (size <= 0) {
     return 0;
+  }
   buffer[0] = '\0';
 
   Options options{PQconninfo(connection), PQconninfoFree};
   bool matched = false;
   if (options) {
     for (auto *option = options.get(); option->keyword; ++option) {
-      if (std::string_view{option->keyword} == "sslkey")
+      if (std::string_view{option->keyword} == "sslkey") {
         matched = option->val && option->val == selected_key;
+      }
     }
   }
   if (!matched) {
     ++invalid_requests;
     return 0;
   }
-  if (deny || selected_secret.size() >= static_cast<std::size_t>(size))
+  if (deny || selected_secret.size() >= static_cast<std::size_t>(size)) {
     return 0;
+  }
 
   std::copy(selected_secret.begin(), selected_secret.end(), buffer);
   buffer[selected_secret.size()] = '\0';
@@ -198,8 +201,9 @@ int main()
         }
       });
     }
-    for (auto &worker : workers)
+    for (auto &worker : workers) {
       worker.join();
+    }
     check(invalid_requests == 0);
   }
   std::printf("Native key hook: %u checks passed, %u callback requests\n", checks.load(), calls.load());

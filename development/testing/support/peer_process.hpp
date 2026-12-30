@@ -20,8 +20,9 @@ struct Handle {
 
   void reset()
   {
-    if (value)
+    if (value) {
       CloseHandle(std::exchange(value, nullptr));
+    }
   }
 };
 
@@ -37,14 +38,18 @@ inline int serve_peer()
   PeerReady ready;
   ready.error = static_cast<std::uint32_t>(peer.error().value());
   if (!ready.error) {
-    for (std::size_t i = 0; i < peer_workers; ++i)
+    for (std::size_t i = 0; i < peer_workers; ++i) {
       ready.ports[i] = peer.port(i);
+    }
   }
   DWORD written = 0;
-  if (!WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), &ready, sizeof(ready), &written, nullptr) || written != sizeof(ready))
+  if (!WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), &ready, sizeof(ready), &written, nullptr) ||
+    written != sizeof(ready)) {
     return 1;
-  if (ready.error)
+  }
+  if (ready.error) {
     return 1;
+  }
   char stop;
   DWORD read = 0;
   ReadFile(GetStdHandle(STD_INPUT_HANDLE), &stop, 1, &read, nullptr);
@@ -67,17 +72,21 @@ public:
     if (!CreatePipe(&input.value, &control_.value, &security, 0) ||
       !CreatePipe(&output_.value, &output.value, &security, 0) ||
       !SetHandleInformation(control_.value, HANDLE_FLAG_INHERIT, 0) ||
-      !SetHandleInformation(output_.value, HANDLE_FLAG_INHERIT, 0))
+      !SetHandleInformation(output_.value, HANDLE_FLAG_INHERIT, 0)) {
       return;
+    }
     job_.value = CreateJobObjectW(nullptr, nullptr);
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
     limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-    if (!job_.value || !SetInformationJobObject(job_.value, JobObjectExtendedLimitInformation, &limits, sizeof(limits)))
+    if (!job_.value ||
+      !SetInformationJobObject(job_.value, JobObjectExtendedLimitInformation, &limits, sizeof(limits))) {
       return;
+    }
     std::array<wchar_t, 32768> path{};
     const auto length = GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size()));
-    if (!length || length == path.size())
+    if (!length || length == path.size()) {
       return;
+    }
     std::wstring command = L"\"" + std::wstring(path.data()) + L"\" --weave-peer";
     STARTUPINFOW startup{};
     startup.cb = sizeof(startup);
@@ -96,8 +105,9 @@ public:
           nullptr,
           nullptr,
           &startup,
-          &child))
+          &child)) {
       return;
+    }
     process_.value = child.hProcess;
     Handle thread;
     thread.value = child.hThread;
@@ -113,16 +123,18 @@ public:
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(15);
     while (std::chrono::steady_clock::now() < deadline) {
       DWORD available = 0;
-      if (!PeekNamedPipe(output_.value, nullptr, 0, nullptr, &available, nullptr))
+      if (!PeekNamedPipe(output_.value, nullptr, 0, nullptr, &available, nullptr)) {
         return;
+      }
       if (available >= sizeof(ready_)) {
         DWORD read = 0;
         valid_ = ReadFile(output_.value, &ready_, sizeof(ready_), &read, nullptr) && read == sizeof(ready_) &&
           ready_.magic == 0x57455632 && ready_.error == 0;
         return;
       }
-      if (WaitForSingleObject(process_.value, 0) != WAIT_TIMEOUT)
+      if (WaitForSingleObject(process_.value, 0) != WAIT_TIMEOUT) {
         return;
+      }
       Sleep(1);
     }
   }
@@ -149,12 +161,14 @@ public:
 
   bool stop()
   {
-    if (stopped_)
+    if (stopped_) {
       return clean_;
+    }
     stopped_ = true;
     control_.reset();
-    if (!process_.value)
+    if (!process_.value) {
       return false;
+    }
     if (WaitForSingleObject(process_.value, 15000) != WAIT_OBJECT_0) {
       TerminateProcess(process_.value, 2);
       WaitForSingleObject(process_.value, INFINITE);

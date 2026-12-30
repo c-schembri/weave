@@ -145,8 +145,9 @@ Result<T> Runtime::run(Task<T> operation)
 {
   detail::require(!detail::current_context);
   auto job = spawn(std::move(operation));
-  if (!job)
+  if (!job) {
     return std::unexpected(job.error());
+  }
   return std::move(*job).get();
 }
 
@@ -155,8 +156,9 @@ auto Runtime::run(F &&factory) -> Result<detail::SpawnResult<std::decay_t<F>>>
 {
   detail::require(!detail::current_context);
   auto job = spawn(std::forward<F>(factory));
-  if (!job)
+  if (!job) {
     return std::unexpected(job.error());
+  }
   return std::move(*job).get();
 }
 

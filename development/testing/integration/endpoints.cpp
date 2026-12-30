@@ -16,20 +16,24 @@ static weave::Task<void> resolved_client(weave::u16 port)
   std::array<std::byte, 1025> received{};
   co_await stream.write_all(sent);
   co_await stream.read_exactly(received);
-  if (sent != received)
+  if (sent != received) {
     co_await weave::fail(std::errc::io_error);
+  }
   auto status = stream.shutdown_send();
-  if (!status)
+  if (!status) {
     co_await weave::fail(status.error());
-  if (co_await stream.read(received) != 0)
+  }
+  if (co_await stream.read(received) != 0) {
     co_await weave::fail(std::errc::io_error);
+  }
 }
 
 static weave::Task<void> resolved_echo(weave::TcpStream stream, std::atomic<unsigned> &completed)
 {
   std::array<std::byte, 97> buffer{};
-  while (auto count = co_await stream.read(buffer))
+  while (auto count = co_await stream.read(buffer)) {
     co_await stream.write_all(std::span(buffer).first(count));
+  }
   ++completed;
 }
 
@@ -42,21 +46,25 @@ static weave::Task<void> resolved_burst(std::atomic<unsigned> &completed)
     std::vector<weave::JoinHandle<void>> servers;
     for (unsigned i = 0; i < count; ++i) {
       auto job = scope.spawn(resolved_client(listener.local_port()));
-      if (!job)
+      if (!job) {
         co_await weave::fail(job.error());
+      }
       clients.push_back(std::move(*job));
     }
     for (unsigned i = 0; i < count; ++i) {
       auto stream = co_await listener.accept({.no_delay = true});
       auto job = scope.spawn(resolved_echo(std::move(stream), completed));
-      if (!job)
+      if (!job) {
         co_await weave::fail(job.error());
+      }
       servers.push_back(std::move(*job));
     }
-    for (auto &job : clients)
+    for (auto &job : clients) {
       co_await std::move(job);
-    for (auto &job : servers)
+    }
+    for (auto &job : servers) {
       co_await std::move(job);
+    }
   });
 }
 

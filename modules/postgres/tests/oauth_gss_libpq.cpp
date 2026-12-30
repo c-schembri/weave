@@ -29,13 +29,15 @@ static void baseline_cleanup(PGconn *, PGoauthBearerRequest *request)
 
 static int baseline_token(PGauthData type, PGconn *connection, void *data)
 {
-  if (type != PQAUTHDATA_OAUTH_BEARER_TOKEN)
+  if (type != PQAUTHDATA_OAUTH_BEARER_TOKEN) {
     return PQdefaultAuthDataHook(type, connection, data);
+  }
   ++baseline_lookups;
   auto *request = static_cast<PGoauthBearerRequest *>(data);
   request->token = static_cast<char *>(std::malloc(4));
-  if (!request->token)
+  if (!request->token) {
     return -1;
+  }
   std::memcpy(request->token, "abc", 4);
   request->cleanup = baseline_cleanup;
   return 1;

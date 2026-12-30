@@ -51,8 +51,9 @@ static weave::Task<void> server(weave::TcpListener &listener, const weave::TlsCo
   co_await peer.write_all(response);
   std::array<std::byte, 1> request;
   co_await peer.read_exactly(request);
-  if (request.front() != std::byte{37})
+  if (request.front() != std::byte{37}) {
     co_await weave::fail(std::errc::bad_message);
+  }
 }
 
 static weave::Task<void> receive(weave::TlsStream<Gated> &peer, Control &control)
@@ -61,8 +62,9 @@ static weave::Task<void> receive(weave::TlsStream<Gated> &peer, Control &control
   co_await control.respond.send(1);
   std::array<std::byte, 1> response;
   co_await peer.read_exactly(response);
-  if (response.front() != std::byte{42})
+  if (response.front() != std::byte{42}) {
     co_await weave::fail(std::errc::bad_message);
+  }
   co_await control.release.send(1);
 }
 

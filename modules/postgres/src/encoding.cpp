@@ -100,34 +100,41 @@ bool encoding_name_equal(std::string_view key, std::string_view name) noexcept
 {
   std::size_t offset = 0;
   for (char byte : name) {
-    if (byte == '_')
+    if (byte == '_') {
       continue;
-    if (byte >= 'A' && byte <= 'Z')
+    }
+    if (byte >= 'A' && byte <= 'Z') {
       byte = static_cast<char>(byte - 'A' + 'a');
-    if (offset == key.size() || key[offset++] != byte)
+    }
+    if (offset == key.size() || key[offset++] != byte) {
       return false;
+    }
   }
   return offset == key.size();
 }
 
 Result<std::size_t> encoded_character(std::string_view text, Encoding encoding) noexcept
 {
-  if (text.empty())
+  if (text.empty()) {
     return std::size_t{0};
+  }
 
   auto first = static_cast<u8>(text.front());
-  if (!first)
+  if (!first) {
     return invalid_character();
-  if (first < 0x80 || encodings[static_cast<std::size_t>(encoding)].max_bytes == 1)
+  }
+  if (first < 0x80 || encodings[static_cast<std::size_t>(encoding)].max_bytes == 1) {
     return std::size_t{1};
+  }
 
   if (encoding == Encoding::utf8) {
     int32_t offset = 0;
     auto length = static_cast<int32_t>(std::min(text.size(), std::size_t{4}));
     UChar32 value = 0;
     U8_NEXT(text.data(), offset, length, value);
-    if (value < 0)
+    if (value < 0) {
       return invalid_character();
+    }
     return static_cast<std::size_t>(offset);
   }
 
@@ -141,23 +148,26 @@ Result<std::size_t> encoded_character(std::string_view text, Encoding encoding) 
     size = first == 0x8e ? 4 : 2;
     break;
   case Encoding::mule_internal:
-    if (in_range(first, 0x81, 0x8d))
+    if (in_range(first, 0x81, 0x8d)) {
       size = 2;
-    else if (in_range(first, 0x90, 0x9b))
+    } else if (in_range(first, 0x90, 0x9b)) {
       size = 3;
-    else if (first == 0x9c || first == 0x9d)
+    } else if (first == 0x9c || first == 0x9d) {
       size = 4;
-    else
+    } else {
       size = 1;
+    }
     break;
   case Encoding::sjis:
   case Encoding::shift_jis_2004:
-    if (in_range(first, 0xa1, 0xdf))
+    if (in_range(first, 0xa1, 0xdf)) {
       return std::size_t{1};
+    }
     break;
   case Encoding::gb18030:
-    if (text.size() < 2)
+    if (text.size() < 2) {
       return invalid_character();
+    }
     size = in_range(static_cast<u8>(text[1]), 0x30, 0x39) ? 4 : 2;
     break;
   case Encoding::johab:
@@ -167,19 +177,21 @@ Result<std::size_t> encoded_character(std::string_view text, Encoding encoding) 
     break;
   }
 
-  if (text.size() < size)
+  if (text.size() < size) {
     return invalid_character();
+  }
   auto second = size > 1 ? static_cast<u8>(text[1]) : u8{0};
   bool valid = false;
   switch (encoding) {
   case Encoding::euc_jp:
   case Encoding::euc_jis_2004:
-    if (first == 0x8e)
+    if (first == 0x8e) {
       valid = in_range(second, 0xa1, 0xdf);
-    else if (first == 0x8f)
+    } else if (first == 0x8f) {
       valid = in_range(second, 0xa1, 0xfe) && in_range(static_cast<u8>(text[2]), 0xa1, 0xfe);
-    else
+    } else {
       valid = in_range(first, 0xa1, 0xfe) && in_range(second, 0xa1, 0xfe);
+    }
     break;
   case Encoding::euc_cn:
   case Encoding::euc_kr:
@@ -189,8 +201,9 @@ Result<std::size_t> encoded_character(std::string_view text, Encoding encoding) 
     if (first == 0x8e) {
       valid = in_range(second, 0xa1, 0xa7) && in_range(static_cast<u8>(text[2]), 0xa1, 0xfe) &&
         in_range(static_cast<u8>(text[3]), 0xa1, 0xfe);
-    } else
+    } else {
       valid = first != 0x8f && in_range(second, 0xa1, 0xfe);
+    }
     break;
   case Encoding::mule_internal:
     valid = std::all_of(text.begin() + 1, text.begin() + size, [](char byte) {
@@ -210,10 +223,11 @@ Result<std::size_t> encoded_character(std::string_view text, Encoding encoding) 
     break;
   case Encoding::gb18030:
     valid = in_range(first, 0x81, 0xfe);
-    if (size == 4)
+    if (size == 4) {
       valid = valid && in_range(static_cast<u8>(text[2]), 0x81, 0xfe) && in_range(static_cast<u8>(text[3]), 0x30, 0x39);
-    else
+    } else {
       valid = valid && (in_range(second, 0x40, 0x7e) || in_range(second, 0x80, 0xfe));
+    }
     break;
   case Encoding::johab:
     valid = std::all_of(text.begin() + 1, text.begin() + size, [](char byte) {
@@ -228,25 +242,29 @@ Result<std::size_t> encoded_character(std::string_view text, Encoding encoding) 
 
 Result<std::string> quote(std::string_view text, Encoding encoding, bool identifier, std::size_t limit)
 {
-  if (auto info = encoding_info(encoding); !info)
+  if (auto info = encoding_info(encoding); !info) {
     return std::unexpected(info.error());
+  }
 
   char delimiter = identifier ? '"' : '\'';
   std::size_t size = identifier ? 2 : 3;
-  if (size > limit || text.size() > limit - size)
+  if (size > limit || text.size() > limit - size) {
     return std::unexpected(make_error_code(Error::resource_limit));
+  }
   size += text.size();
 
   for (std::size_t offset = 0; offset < text.size();) {
     auto length = encoded_character(text.substr(offset), encoding);
-    if (!length)
+    if (!length) {
       return std::unexpected(length.error());
+    }
     if (*length == 1) {
       char byte = text[offset];
       bool escaped = byte == delimiter || (!identifier && byte == '\\');
       if (escaped) {
-        if (size == limit)
+        if (size == limit) {
           return std::unexpected(make_error_code(Error::resource_limit));
+        }
         ++size;
       }
     } else {
@@ -254,22 +272,25 @@ Result<std::string> quote(std::string_view text, Encoding encoding, bool identif
       bool syntax = std::any_of(continuation.begin(), continuation.end(), [](char byte) {
         return byte == '\'' || byte == '"';
       });
-      if (syntax)
+      if (syntax) {
         return std::unexpected(std::make_error_code(std::errc::illegal_byte_sequence));
+      }
     }
     offset += *length;
   }
 
   std::string output;
   output.reserve(size);
-  if (!identifier)
+  if (!identifier) {
     output.push_back('E');
+  }
   output.push_back(delimiter);
   for (std::size_t offset = 0; offset < text.size();) {
     auto length = *encoded_character(text.substr(offset), encoding);
     char byte = text[offset];
-    if (length == 1 && (byte == delimiter || (!identifier && byte == '\\')))
+    if (length == 1 && (byte == delimiter || (!identifier && byte == '\\'))) {
       output.push_back(byte);
+    }
     output.append(text.substr(offset, length));
     offset += length;
   }
@@ -279,12 +300,15 @@ Result<std::string> quote(std::string_view text, Encoding encoding, bool identif
 
 int hex_digit(char byte) noexcept
 {
-  if (byte >= '0' && byte <= '9')
+  if (byte >= '0' && byte <= '9') {
     return byte - '0';
-  if (byte >= 'a' && byte <= 'f')
+  }
+  if (byte >= 'a' && byte <= 'f') {
     return byte - 'a' + 10;
-  if (byte >= 'A' && byte <= 'F')
+  }
+  if (byte >= 'A' && byte <= 'F') {
     return byte - 'A' + 10;
+  }
 
   return -1;
 }
@@ -298,19 +322,23 @@ bool hex_space(char byte) noexcept
 
 Result<Encoding> parse_encoding(std::string_view name) noexcept
 {
-  if (name.empty() || name.size() > 63)
+  if (name.empty() || name.size() > 63) {
     return std::unexpected(std::make_error_code(std::errc::invalid_argument));
+  }
 
   std::array<char, 64> normalized{};
   std::size_t size = 0;
   for (char byte : name) {
     auto value = static_cast<u8>(byte);
-    if (!value || value >= 0x80)
+    if (!value || value >= 0x80) {
       return std::unexpected(std::make_error_code(std::errc::invalid_argument));
-    if (byte >= 'A' && byte <= 'Z')
+    }
+    if (byte >= 'A' && byte <= 'Z') {
       byte = static_cast<char>(byte - 'A' + 'a');
-    if ((byte >= 'a' && byte <= 'z') || (byte >= '0' && byte <= '9'))
+    }
+    if ((byte >= 'a' && byte <= 'z') || (byte >= '0' && byte <= '9')) {
       normalized[size++] = byte;
+    }
   }
   auto key = std::string_view{normalized.data(), size};
   if (key.size() > 7 && key.starts_with("windows")) {
@@ -319,12 +347,14 @@ Result<Encoding> parse_encoding(std::string_view name) noexcept
     key = {normalized.data(), size};
   }
   for (std::size_t index = 0; index < encodings.size(); ++index) {
-    if (encoding_name_equal(key, encodings[index].name))
+    if (encoding_name_equal(key, encodings[index].name)) {
       return static_cast<Encoding>(index);
+    }
   }
   for (const auto &alias : aliases) {
-    if (key == alias.name)
+    if (key == alias.name) {
       return alias.encoding;
+    }
   }
   return std::unexpected(std::make_error_code(std::errc::invalid_argument));
 }
@@ -332,26 +362,30 @@ Result<Encoding> parse_encoding(std::string_view name) noexcept
 Result<EncodingInfo> encoding_info(Encoding encoding) noexcept
 {
   auto index = static_cast<std::size_t>(encoding);
-  if (index >= encodings.size())
+  if (index >= encodings.size()) {
     return std::unexpected(std::make_error_code(std::errc::invalid_argument));
+  }
   return encodings[index];
 }
 
 Result<std::size_t> character_size(std::string_view text, Encoding encoding) noexcept
 {
-  if (auto info = encoding_info(encoding); !info)
+  if (auto info = encoding_info(encoding); !info) {
     return std::unexpected(info.error());
+  }
   return encoded_character(text, encoding);
 }
 
 Result<void> validate_text(std::string_view text, Encoding encoding) noexcept
 {
-  if (auto info = encoding_info(encoding); !info)
+  if (auto info = encoding_info(encoding); !info) {
     return std::unexpected(info.error());
+  }
   for (std::size_t offset = 0; offset < text.size();) {
     auto size = encoded_character(text.substr(offset), encoding);
-    if (!size)
+    if (!size) {
       return std::unexpected(size.error());
+    }
     offset += *size;
   }
   return {};
@@ -360,34 +394,42 @@ Result<void> validate_text(std::string_view text, Encoding encoding) noexcept
 Result<i32> character_width(std::string_view text, Encoding encoding) noexcept
 {
   auto size = character_size(text, encoding);
-  if (!size)
+  if (!size) {
     return std::unexpected(size.error());
-  if (!*size)
+  }
+  if (!*size) {
     return i32{0};
+  }
 
   auto first = static_cast<u8>(text.front());
-  if (encoding == Encoding::mule_internal)
+  if (encoding == Encoding::mule_internal) {
     return i32{in_range(first, 0x90, 0x99) || first == 0x9c || first == 0x9d ? 2 : 1};
-  if (first < 0x20 || first == 0x7f)
+  }
+  if (first < 0x20 || first == 0x7f) {
     return i32{-1};
-  if (first < 0x80)
+  }
+  if (first < 0x80) {
     return i32{1};
+  }
 
   if (encoding == Encoding::utf8) {
     int32_t offset = 0;
     UChar32 value = 0;
     U8_NEXT(text.data(), offset, static_cast<int32_t>(*size), value);
-    if (u_charType(value) == U_CONTROL_CHAR)
+    if (u_charType(value) == U_CONTROL_CHAR) {
       return i32{-1};
+    }
     auto category = u_charType(value);
     if (category == U_NON_SPACING_MARK || category == U_ENCLOSING_MARK || category == U_FORMAT_CHAR ||
-      (value >= 0x1160 && value <= 0x11ff))
+      (value >= 0x1160 && value <= 0x11ff)) {
       return i32{0};
+    }
     auto width = u_getIntPropertyValue(value, UCHAR_EAST_ASIAN_WIDTH);
     return i32{width == U_EA_WIDE || width == U_EA_FULLWIDTH ? 2 : 1};
   }
-  if ((encoding == Encoding::euc_jp || encoding == Encoding::euc_jis_2004) && first == 0x8e)
+  if ((encoding == Encoding::euc_jp || encoding == Encoding::euc_jis_2004) && first == 0x8e) {
     return i32{1};
+  }
   return i32{*size == 1 ? 1 : 2};
 }
 
@@ -403,8 +445,9 @@ Result<std::string> escape_identifier(std::string_view text, Encoding encoding, 
 
 Result<std::string> encode_bytea(std::span<const std::byte> bytes, std::size_t limit)
 {
-  if (limit < 2 || bytes.size() > (limit - 2) / 2)
+  if (limit < 2 || bytes.size() > (limit - 2) / 2) {
     return std::unexpected(make_error_code(Error::resource_limit));
+  }
 
   constexpr std::string_view digits = "0123456789abcdef";
   std::string output = "\\x";
@@ -431,12 +474,14 @@ Result<std::vector<std::byte>> decode_bytea(std::string_view text, std::size_t l
         continue;
       }
 
-      if (text.size() - offset < 2)
+      if (text.size() - offset < 2) {
         return std::unexpected(std::make_error_code(std::errc::invalid_argument));
+      }
       auto high = hex_digit(text[offset]);
       auto low = hex_digit(text[offset + 1]);
-      if (high < 0 || low < 0)
+      if (high < 0 || low < 0) {
         return std::unexpected(std::make_error_code(std::errc::invalid_argument));
+      }
 
       value = static_cast<unsigned>(high * 16 + low);
       offset += 2;
@@ -447,8 +492,9 @@ Result<std::vector<std::byte>> decode_bytea(std::string_view text, std::size_t l
         ++offset;
       } else {
         if (text.size() - offset < 3 || text[offset] < '0' || text[offset] > '3' || text[offset + 1] < '0' ||
-          text[offset + 1] > '7' || text[offset + 2] < '0' || text[offset + 2] > '7')
+          text[offset + 1] > '7' || text[offset + 2] < '0' || text[offset + 2] > '7') {
           return std::unexpected(std::make_error_code(std::errc::invalid_argument));
+        }
 
         value = static_cast<unsigned>(
           (text[offset] - '0') * 64 + (text[offset + 1] - '0') * 8 + text[offset + 2] - '0');
@@ -458,8 +504,9 @@ Result<std::vector<std::byte>> decode_bytea(std::string_view text, std::size_t l
       value = static_cast<unsigned char>(text[offset++]);
     }
 
-    if (output.size() == limit)
+    if (output.size() == limit) {
       return std::unexpected(make_error_code(Error::resource_limit));
+    }
     output.push_back(static_cast<std::byte>(value));
   }
 

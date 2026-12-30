@@ -42,8 +42,9 @@ Result<std::vector<std::byte>> user_token()
 {
   HANDLE token = nullptr;
   if (!OpenThreadToken(GetCurrentThread(), TOKEN_QUERY, TRUE, &token)) {
-    if (GetLastError() != ERROR_NO_TOKEN || !OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token))
+    if (GetLastError() != ERROR_NO_TOKEN || !OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token)) {
       return std::unexpected(native_error());
+    }
   }
   DWORD size = 0;
   GetTokenInformation(token, TokenUser, nullptr, 0, &size);
@@ -51,19 +52,22 @@ Result<std::vector<std::byte>> user_token()
   const bool read = size && GetTokenInformation(token, TokenUser, data.data(), size, &size);
   const auto error = read ? Error{} : native_error();
   CloseHandle(token);
-  if (!read)
+  if (!read) {
     return std::unexpected(error);
+  }
   return data;
 }
 
 Result<void> private_file(HANDLE file, PSID user)
 {
   BY_HANDLE_FILE_INFORMATION information{};
-  if (!GetFileInformationByHandle(file, &information))
+  if (!GetFileInformationByHandle(file, &information)) {
     return std::unexpected(native_error());
+  }
   if (GetFileType(file) != FILE_TYPE_DISK ||
-    (information.dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY)))
+    (information.dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY))) {
     return std::unexpected(denied());
+  }
 
   LocalMemory descriptor;
   PSID owner = nullptr;
@@ -77,30 +81,38 @@ Result<void> private_file(HANDLE file, PSID user)
     &acl,
     nullptr,
     reinterpret_cast<PSECURITY_DESCRIPTOR *>(&descriptor.value));
-  if (status != ERROR_SUCCESS)
+  if (status != ERROR_SUCCESS) {
     return std::unexpected(Error{static_cast<int>(status), std::system_category()});
-  if (!owner || !EqualSid(owner, user) || !acl)
+  }
+  if (!owner || !EqualSid(owner, user) || !acl) {
     return std::unexpected(denied());
+  }
 
   std::array<std::byte, SECURITY_MAX_SID_SIZE> system{};
   DWORD size = static_cast<DWORD>(system.size());
-  if (!CreateWellKnownSid(WinLocalSystemSid, nullptr, system.data(), &size))
+  if (!CreateWellKnownSid(WinLocalSystemSid, nullptr, system.data(), &size)) {
     return std::unexpected(native_error());
+  }
   for (DWORD index = 0; index < acl->AceCount; ++index) {
     void *entry = nullptr;
-    if (!GetAce(acl, index, &entry))
+    if (!GetAce(acl, index, &entry)) {
       return std::unexpected(native_error());
+    }
     auto *header = static_cast<ACE_HEADER *>(entry);
-    if (header->AceFlags & INHERIT_ONLY_ACE)
+    if (header->AceFlags & INHERIT_ONLY_ACE) {
       continue;
-    if (header->AceType == ACCESS_DENIED_ACE_TYPE)
+    }
+    if (header->AceType == ACCESS_DENIED_ACE_TYPE) {
       continue;
-    if (header->AceType != ACCESS_ALLOWED_ACE_TYPE)
+    }
+    if (header->AceType != ACCESS_ALLOWED_ACE_TYPE) {
       return std::unexpected(denied());
+    }
     auto *allowed = static_cast<ACCESS_ALLOWED_ACE *>(entry);
     auto *sid = &allowed->SidStart;
-    if (allowed->Mask && !EqualSid(sid, user) && !EqualSid(sid, system.data()))
+    if (allowed->Mask && !EqualSid(sid, user) && !EqualSid(sid, system.data())) {
       return std::unexpected(denied());
+    }
   }
   return {};
 }
@@ -122,18 +134,21 @@ public:
   ~TlsKeyLog()
   {
 #ifdef _WIN32
-    if (file_ != INVALID_HANDLE_VALUE)
+    if (file_ != INVALID_HANDLE_VALUE) {
       CloseHandle(file_);
+    }
 #else
-    if (file_ >= 0)
+    if (file_ >= 0) {
       ::close(file_);
+    }
 #endif
   }
 
   Result<void> open(const std::string &path)
   {
-    if (path.size() > 65536 || path.find('\0') != std::string::npos)
+    if (path.size() > 65536 || path.find('\0') != std::string::npos) {
       return std::unexpected(std::make_error_code(std::errc::invalid_argument));
+    }
 #ifdef _WIN32
     const auto length = MultiByteToWideChar(
       CP_UTF8,
@@ -142,8 +157,9 @@ public:
       static_cast<int>(path.size()),
       nullptr,
       0);
-    if (!length)
+    if (!length) {
       return std::unexpected(native_error());
+    }
     std::wstring wide(length, L'\0');
     if (!MultiByteToWideChar(
           CP_UTF8,
@@ -151,15 +167,18 @@ public:
           path.data(),
           static_cast<int>(path.size()),
           wide.data(),
-          length))
+          length)) {
       return std::unexpected(native_error());
+    }
     auto token = user_token();
-    if (!token)
+    if (!token) {
       return std::unexpected(token.error());
+    }
     auto *user = reinterpret_cast<TOKEN_USER *>(token->data())->User.Sid;
     LocalMemory sid;
-    if (!ConvertSidToStringSidW(user, reinterpret_cast<LPWSTR *>(&sid.value)))
+    if (!ConvertSidToStringSidW(user, reinterpret_cast<LPWSTR *>(&sid.value))) {
       return std::unexpected(native_error());
+    }
     const auto *user_sid = static_cast<wchar_t *>(sid.value);
     // Elevated tokens can default to an Administrators-group owner.
     std::wstring policy = L"O:";
@@ -172,8 +191,9 @@ public:
           policy.c_str(),
           SDDL_REVISION_1,
           reinterpret_cast<PSECURITY_DESCRIPTOR *>(&descriptor.value),
-          nullptr))
+          nullptr)) {
       return std::unexpected(native_error());
+    }
     SECURITY_ATTRIBUTES attributes{sizeof(SECURITY_ATTRIBUTES), descriptor.value, FALSE};
     file_ = CreateFileW(
       wide.c_str(),
@@ -183,18 +203,22 @@ public:
       OPEN_ALWAYS,
       FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT,
       nullptr);
-    if (file_ == INVALID_HANDLE_VALUE)
+    if (file_ == INVALID_HANDLE_VALUE) {
       return std::unexpected(native_error());
+    }
     return private_file(file_, user);
 #else
     file_ = ::open(path.c_str(), O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK, 0600);
-    if (file_ < 0)
+    if (file_ < 0) {
       return std::unexpected(Error{errno, std::generic_category()});
+    }
     struct stat information{};
-    if (fstat(file_, &information) != 0)
+    if (fstat(file_, &information) != 0) {
       return std::unexpected(Error{errno, std::generic_category()});
-    if (!S_ISREG(information.st_mode) || information.st_uid != geteuid() || (information.st_mode & 0077))
+    }
+    if (!S_ISREG(information.st_mode) || information.st_uid != geteuid() || (information.st_mode & 0077)) {
       return std::unexpected(denied());
+    }
     return {};
 #endif
   }
@@ -202,8 +226,9 @@ public:
   void append(const char *line) noexcept
   {
     std::lock_guard lock(mutex_);
-    if (error_)
+    if (error_) {
       return;
+    }
     std::array<char, 1024> text{};
     const auto length = strnlen(line, text.size() - 1);
     if (!length || length == text.size() - 1) {
@@ -214,20 +239,22 @@ public:
     text[length] = '\n';
 #ifdef _WIN32
     DWORD written = 0;
-    if (!WriteFile(file_, text.data(), static_cast<DWORD>(length + 1), &written, nullptr))
+    if (!WriteFile(file_, text.data(), static_cast<DWORD>(length + 1), &written, nullptr)) {
       error_ = native_error();
-    else if (written != length + 1)
+    } else if (written != length + 1) {
       error_ = std::make_error_code(std::errc::io_error);
+    }
     SecureZeroMemory(text.data(), text.size());
 #else
     ssize_t written;
     do {
       written = ::write(file_, text.data(), length + 1);
     } while (written < 0 && errno == EINTR);
-    if (written < 0)
+    if (written < 0) {
       error_ = {errno, std::generic_category()};
-    else if (static_cast<std::size_t>(written) != length + 1)
+    } else if (static_cast<std::size_t>(written) != length + 1) {
       error_ = std::make_error_code(std::errc::io_error);
+    }
     OPENSSL_cleanse(text.data(), text.size());
 #endif
   }
@@ -241,11 +268,13 @@ public:
 
 Result<void> detail::tls_configure_key_log(TlsCredentials &credentials, const std::string &path)
 {
-  if (path.empty())
+  if (path.empty()) {
     return {};
+  }
   auto log = std::make_shared<TlsKeyLog>();
-  if (auto opened = log->open(path); !opened)
+  if (auto opened = log->open(path); !opened) {
     return opened;
+  }
   credentials.key_log = std::move(log);
   SSL_CTX_set_app_data(credentials.context, &credentials);
   SSL_CTX_set_keylog_callback(

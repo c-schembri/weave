@@ -35,8 +35,9 @@ template <class T>
 static T checked(weave::Result<T> result)
 {
   CHECK(result);
-  if (!result)
+  if (!result) {
     return {};
+  }
   return std::move(*result);
 }
 
@@ -79,17 +80,20 @@ static void blocking(Protocol protocol)
     };
 
     auto result = ctx->run(weave::timeout(5s, body()));
-    if (!result)
+    if (!result) {
       error = result.error();
+    }
   });
   const auto selected_port = port.get();
   REQUIRE(selected_port != 0);
-  if (!selected_port)
+  if (!selected_port) {
     return;
+  }
   auto db = weave::redis::BlockingConnection::connect({.port = selected_port, .plaintext = true, .protocol = protocol});
   REQUIRE(db);
-  if (!db)
+  if (!db) {
     return;
+  }
   CHECK_FALSE(checked(db->set("key", "value", {.condition = weave::redis::SetCondition::absent, .expiry = 1000ms})));
   CHECK(checked(db->set("key", "value", {.condition = weave::redis::SetCondition::present, .keep_ttl = true})));
   CHECK(checked(db->del({"a", "b"})) == 2);
@@ -115,8 +119,9 @@ static void blocking(Protocol protocol)
   REQUIRE(deleted.size() == 1);
   if (deleted.size() == 1) {
     REQUIRE(deleted[0].entries.size() == 1);
-    if (deleted[0].entries.size() == 1)
+    if (deleted[0].entries.size() == 1) {
       CHECK(deleted[0].entries[0].deleted);
+    }
   }
   CHECK(checked(db->xpending("events", "group")).count == 2);
   CHECK(checked(db->xpending("events", "empty")).count == 0);
@@ -139,8 +144,9 @@ static weave::Task<void> rejected(weave::Task<T> task, ClientError expected = Cl
 {
   auto result = co_await weave::as_result(std::move(task));
   CHECK_FALSE(result);
-  if (!result)
+  if (!result) {
     CHECK(result.error() == expected);
+  }
 }
 
 static weave::Task<void> invalid_arguments()
@@ -339,22 +345,25 @@ static weave::Task<void> cancelled_stream()
       children.cancel();
       auto job = children.spawn(std::move(deferred));
       REQUIRE(job);
-      if (!job)
+      if (!job) {
         co_return;
+      }
       static_cast<void>(co_await weave::as_result(children.join()));
     };
 
     auto cancelled = co_await weave::as_result(weave::scope(unstarted));
     CHECK_FALSE(cancelled);
-    if (!cancelled)
+    if (!cancelled) {
       CHECK(cancelled.error() == std::errc::operation_canceled);
+    }
     CHECK(db.open());
 
     auto pending = [&](weave::TaskScope &children) -> weave::Task<void> {
       auto job = children.spawn(db.xreadgroup("g", "c", {{"events", ">"}}, {.block = 0ms}));
       REQUIRE(job);
-      if (!job)
+      if (!job) {
         co_return;
+      }
       co_await ready.receive();
       children.cancel();
       static_cast<void>(co_await weave::as_result(children.join()));
@@ -362,8 +371,9 @@ static weave::Task<void> cancelled_stream()
 
     auto stopped = co_await weave::as_result(weave::scope(pending));
     CHECK_FALSE(stopped);
-    if (!stopped)
+    if (!stopped) {
       CHECK(stopped.error() == std::errc::operation_canceled);
+    }
     CHECK_FALSE(db.open());
   };
 

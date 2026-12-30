@@ -29,21 +29,24 @@ struct State {
   {
     const bool authentication = !ready || message.kind == 0 || message.kind == 'p' || message.kind == 'R' ||
       message.kind == 'K';
-    if (authentication)
+    if (authentication) {
       check(message.redacted && message.payload.data() == nullptr && !message.truncated, "Credentials withheld");
-    else
+    } else {
       check(
         !message.redacted && !message.truncated && message.payload.size() + 4 == message.length,
         "Opt-in logical protocol body preserved through TLS");
-    if (message.kind == 0)
+    }
+    if (message.kind == 0) {
       ready = false;
+    }
     frontend_password += message.direction == pg::TraceDirection::frontend && message.kind == 'p';
     backend_auth += message.direction == pg::TraceDirection::backend && message.kind == 'R';
     keys += message.kind == 'K';
     binds += message.direction == pg::TraceDirection::frontend && message.kind == 'B';
     rows += message.direction == pg::TraceDirection::backend && message.kind == 'D';
-    if (message.direction == pg::TraceDirection::backend && message.kind == 'Z')
+    if (message.direction == pg::TraceDirection::backend && message.kind == 'Z') {
       ready = true;
+    }
   }
 };
 
@@ -67,8 +70,9 @@ static weave::Task<void> asynchronous(pg::Options options)
   check(result.rows.front().front().bytes() == "trace-application-value", "Query unaffected");
   auto pipeline = connection.pipeline();
   check(bool(pipeline), "Pipeline");
-  for (unsigned index = 0; index < 8; ++index)
+  for (unsigned index = 0; index < 8; ++index) {
     check(bool(pipeline->execute({"SELECT 42"})), "Enqueue");
+  }
   check(bool(pipeline->sync()), "Sync");
   co_await weave::when_all(pipeline->send(), pipeline->receive());
   unsigned count = 0;
@@ -101,8 +105,9 @@ int main()
   std::printf("%s\n%s\n%s\n", certificates.ca.c_str(), certificates.leaf.c_str(), certificates.private_key.c_str());
   std::fflush(stdout);
   std::array<std::string, 5> input;
-  for (auto &line : input)
+  for (auto &line : input) {
     std::getline(std::cin, line);
+  }
   auto port = weave::parse_port(input[0]);
   auto address = weave::IpAddress::parse(input[3]);
   check(bool(port) && bool(address), "Owned deployment input");
@@ -121,8 +126,9 @@ int main()
   const std::array profiles{plain, secured};
   for (const auto &profile : profiles) {
     auto result = ctx->run(asynchronous(profile));
-    if (!result)
+    if (!result) {
       return weave::report_error(result.error());
+    }
     blocking(profile);
   }
 #if defined(WEAVE_POSTGRES_TEST_RUNTIME)
@@ -138,8 +144,9 @@ int main()
     }
     for (auto &job : jobs) {
       auto result = std::move(job).get();
-      if (!result)
+      if (!result) {
         return weave::report_error(result.error());
+      }
     }
   }
 #endif

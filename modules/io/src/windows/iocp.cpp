@@ -33,19 +33,22 @@ void detail::TimerQueue::repair(std::size_t index) noexcept
 {
   while (index > 0) {
     const auto parent = (index - 1) / 2;
-    if (heap[parent]->deadline <= heap[index]->deadline)
+    if (heap[parent]->deadline <= heap[index]->deadline) {
       break;
+    }
     swap(parent, index);
     index = parent;
   }
   for (;;) {
     const auto left = index * 2 + 1;
-    if (left >= heap.size())
+    if (left >= heap.size()) {
       break;
+    }
     const auto right = left + 1;
     const auto child = right < heap.size() && heap[right]->deadline < heap[left]->deadline ? right : left;
-    if (heap[index]->deadline <= heap[child]->deadline)
+    if (heap[index]->deadline <= heap[child]->deadline) {
       break;
+    }
     swap(index, child);
     index = child;
   }
@@ -65,18 +68,21 @@ void detail::TimerQueue::remove(TimerRecord &timer) noexcept
   swap(index, heap.size() - 1);
   heap.pop_back();
   timer.index = std::numeric_limits<std::size_t>::max();
-  if (index < heap.size())
+  if (index < heap.size()) {
     repair(index);
+  }
 }
 
 DWORD detail::TimerQueue::wait_time() noexcept
 {
   std::lock_guard lock(mutex);
-  if (heap.empty())
+  if (heap.empty()) {
     return INFINITE;
+  }
   const auto remaining = heap.front()->deadline - std::chrono::steady_clock::now();
-  if (remaining <= std::chrono::steady_clock::duration::zero())
+  if (remaining <= std::chrono::steady_clock::duration::zero()) {
     return 0;
+  }
   const auto milliseconds = std::chrono::ceil<std::chrono::milliseconds>(remaining).count();
   return static_cast<DWORD>(std::min(milliseconds, static_cast<decltype(milliseconds)>(INFINITE - 1)));
 }
@@ -89,8 +95,9 @@ bool detail::TimerQueue::dispatch_due() noexcept
     Context *context;
     {
       std::lock_guard lock(mutex);
-      if (heap.empty() || heap.front()->deadline > std::chrono::steady_clock::now())
+      if (heap.empty() || heap.front()->deadline > std::chrono::steady_clock::now()) {
         break;
+      }
       auto *timer = heap.front();
       event = &timer->event;
       context = timer->context;
@@ -106,8 +113,14 @@ bool detail::TimerQueue::dispatch_due() noexcept
 void detail::IoDomain::wake_waiters() noexcept
 {
   std::lock_guard lock(waiters_mutex);
-  for (auto thread : waiters)
-    require(QueueUserAPC([](ULONG_PTR) {}, thread, 0) != 0);
+  for (auto thread : waiters) {
+    require(
+      QueueUserAPC(
+        [](ULONG_PTR) {
+        },
+        thread,
+        0) != 0);
+  }
 }
 
 void detail::IoAccess::start_timer(TimerRecord &timer)
@@ -122,10 +135,11 @@ void detail::IoAccess::start_timer(TimerRecord &timer)
     queue.insert(timer);
   }
   if (earliest) {
-    if (context.impl_->domain_)
+    if (context.impl_->domain_) {
       context.impl_->domain_->wake_waiters();
-    else
+    } else {
       ContextAccess::wake(context);
+    }
   }
 }
 
@@ -136,8 +150,9 @@ void detail::IoAccess::cancel_timer(TimerRecord &timer) noexcept
   Context *context;
   {
     std::lock_guard lock(queue.mutex);
-    if (timer.index == std::numeric_limits<std::size_t>::max())
+    if (timer.index == std::numeric_limits<std::size_t>::max()) {
       return;
+    }
     queue.remove(timer);
     timer.error = std::make_error_code(std::errc::operation_canceled);
     event = &timer.event;
@@ -149,8 +164,9 @@ void detail::IoAccess::cancel_timer(TimerRecord &timer) noexcept
 detail::IoDomain::~IoDomain()
 {
   require(timers.heap.empty() && waiters.empty());
-  if (port)
+  if (port) {
     CloseHandle(port);
+  }
 }
 
 Result<std::shared_ptr<detail::IoDomain>> detail::ContextAccess::create_domain(
@@ -160,8 +176,9 @@ Result<std::shared_ptr<detail::IoDomain>> detail::ContextAccess::create_domain(
   auto domain = std::make_shared<IoDomain>();
   domain->collectors = collectors;
   domain->port = CreateIoCompletionPort(INVALID_HANDLE_VALUE, nullptr, 0, static_cast<DWORD>(concurrency));
-  if (!domain->port)
+  if (!domain->port) {
     return std::unexpected(win_error(GetLastError()));
+  }
   return domain;
 }
 
@@ -185,8 +202,9 @@ Result<Context> detail::IoAccess::create_context(
   impl->options_ = options;
   impl->domain_ = domain;
   impl->port_ = domain ? domain->port : create_port(INVALID_HANDLE_VALUE, nullptr, 0, 1);
-  if (!impl->port_)
+  if (!impl->port_) {
     return std::unexpected(win_error(GetLastError()));
+  }
 
   if (domain &&
     !DuplicateHandle(
@@ -196,8 +214,9 @@ Result<Context> detail::IoAccess::create_context(
       &impl->thread_,
       0,
       FALSE,
-      DUPLICATE_SAME_ACCESS))
+      DUPLICATE_SAME_ACCESS)) {
     return std::unexpected(win_error(GetLastError()));
+  }
 
   return Result<Context>{std::in_place, Context::CreateKey{}, std::move(impl)};
 }
@@ -223,8 +242,9 @@ Context::~Context()
     std::erase(impl_->domain_->waiters, impl_->thread_);
     CloseHandle(impl_->thread_);
   }
-  if (!impl_->domain_)
+  if (!impl_->domain_) {
     CloseHandle(impl_->port_);
+  }
 }
 
 void Context::enter(void *scheduler_group) noexcept
@@ -234,8 +254,9 @@ void Context::enter(void *scheduler_group) noexcept
   impl_->scheduler_group_ = scheduler_group;
   impl_->running_ = true;
   detail::current_context = this;
-  if (stop_requested())
+  if (stop_requested()) {
     cancel_pending();
+  }
 }
 
 void Context::leave() noexcept
@@ -253,8 +274,9 @@ bool Context::stop_requested() const noexcept
 void Context::run()
 {
   enter(nullptr);
-  while (!stop_requested() || impl_->active_.load(std::memory_order_acquire) != 0)
+  while (!stop_requested() || impl_->active_.load(std::memory_order_acquire) != 0) {
     poll();
+  }
   leave();
 }
 
@@ -267,8 +289,9 @@ void Context::request_stop() noexcept
     wake = !impl_->stopping_.exchange(true, std::memory_order_acq_rel);
   }
   impl_->stop_source_.cancel();
-  if (wake)
+  if (wake) {
     detail::ContextAccess::wake(*this);
+  }
 }
 
 void Context::shutdown()
@@ -276,17 +299,19 @@ void Context::shutdown()
   check_thread();
   detail::require(!impl_->running_);
   request_stop();
-  if (impl_->active_.load(std::memory_order_acquire) != 0)
+  if (impl_->active_.load(std::memory_order_acquire) != 0) {
     run();
-  else
+  } else {
     cancel_pending();
+  }
 }
 
 Result<void> Context::submit(detail::SpawnBase &task)
 {
   std::lock_guard lock(impl_->submissions_);
-  if (impl_->closing_)
+  if (impl_->closing_) {
     return std::unexpected(std::make_error_code(std::errc::operation_canceled));
+  }
 
   task.context = this;
   task.on_finish = [](detail::SpawnBase *task) noexcept {
@@ -294,8 +319,9 @@ Result<void> Context::submit(detail::SpawnBase &task)
     task->release_scheduled(task);
   };
   impl_->active_.fetch_add(1, std::memory_order_relaxed);
-  if (impl_->observer_.spawned)
+  if (impl_->observer_.spawned) {
     impl_->observer_.spawned(impl_->observer_.state);
+  }
   post(task.event);
   return {};
 }
@@ -304,8 +330,9 @@ void Context::finished() noexcept
 {
   auto previous = impl_->active_.fetch_sub(1, std::memory_order_acq_rel);
   detail::require(previous != 0);
-  if (impl_->observer_.finished)
+  if (impl_->observer_.finished) {
     impl_->observer_.finished(impl_->observer_.state);
+  }
 }
 
 void Context::close_submissions() noexcept
@@ -336,7 +363,11 @@ void detail::ContextAccess::wake(Context &context) noexcept
   trace(TraceEvent::wake, &context);
   if (context.impl_->domain_) {
     // Alertable IOCP waits allow a targeted wake without a polling timeout or a second driver thread.
-    auto queued = QueueUserAPC([](ULONG_PTR) {}, context.impl_->thread_, 0);
+    auto queued = QueueUserAPC(
+      [](ULONG_PTR) {
+      },
+      context.impl_->thread_,
+      0);
     require(queued != 0);
     return;
   }
@@ -360,16 +391,18 @@ void detail::ContextAccess::check_execution(const Context &context) noexcept
 
 void Context::count(u64 &counter, u64 amount) noexcept
 {
-  if (impl_->scheduler_group_ || impl_->domain_)
+  if (impl_->scheduler_group_ || impl_->domain_) {
     std::atomic_ref<u64>(counter).fetch_add(amount, std::memory_order_relaxed);
-  else
+  } else {
     counter += amount;
+  }
 }
 
 Context::Metrics Context::metrics() const noexcept
 {
-  if (!impl_->scheduler_group_ && !impl_->domain_)
+  if (!impl_->scheduler_group_ && !impl_->domain_) {
     return impl_->metrics_;
+  }
 
   Metrics result;
   constexpr std::array fields{
@@ -401,15 +434,18 @@ Result<bool> detail::IoAccess::attach(Context &context, std::uintptr_t handle, b
   context.check_thread();
   auto &state = *context.impl_;
   std::unique_lock registry(state.io_mutex_, std::defer_lock);
-  if (state.scheduler_group_)
+  if (state.scheduler_group_) {
     registry.lock();
+  }
 
-  if (state.stopping_)
+  if (state.stopping_) {
     return std::unexpected(win_error(ERROR_OPERATION_ABORTED));
+  }
 
   auto native = reinterpret_cast<HANDLE>(handle);
-  if (!CreateIoCompletionPort(native, state.port_, 0, 0))
+  if (!CreateIoCompletionPort(native, state.port_, 0, 0)) {
     return std::unexpected(win_error(GetLastError()));
+  }
 
   bool skipping = false;
   if (skip_success && state.options_.skip_successful_completions) {
@@ -432,12 +468,14 @@ Result<void> detail::IoAccess::close(
   context.check_thread();
   auto &state = *context.impl_;
   std::unique_lock registry(state.io_mutex_, std::defer_lock);
-  if (state.scheduler_group_)
+  if (state.scheduler_group_) {
     registry.lock();
+  }
 
   // Hold the registry lock through close so cancellation cannot see a recycled handle.
-  if (auto error = close_native(handle))
+  if (auto error = close_native(handle)) {
     return std::unexpected(error);
+  }
 
   auto found = std::find(state.registered_handles_.begin(), state.registered_handles_.end(), handle);
   require(found != state.registered_handles_.end());
@@ -452,16 +490,19 @@ void Context::cancel_pending() noexcept
 {
   check_thread();
   std::unique_lock registry(impl_->io_mutex_, std::defer_lock);
-  if (impl_->scheduler_group_)
+  if (impl_->scheduler_group_) {
     registry.lock();
+  }
 
-  if (impl_->cancelled_)
+  if (impl_->cancelled_) {
     return;
+  }
 
   impl_->cancelled_ = true;
   for (auto socket : impl_->registered_handles_) {
-    if (!CancelIoEx(reinterpret_cast<HANDLE>(socket), nullptr))
+    if (!CancelIoEx(reinterpret_cast<HANDLE>(socket), nullptr)) {
       detail::require(GetLastError() == ERROR_NOT_FOUND);
+    }
   }
 }
 
@@ -478,14 +519,16 @@ void Context::post(detail::Posted &message) noexcept
       std::lock_guard lock(impl_->ready_mutex_);
       wake = impl_->ready_first_ == nullptr;
       message.next = nullptr;
-      if (impl_->ready_last_)
+      if (impl_->ready_last_) {
         impl_->ready_last_->next = &message;
-      else
+      } else {
         impl_->ready_first_ = &message;
+      }
       impl_->ready_last_ = &message;
     }
-    if (wake && impl_->owner_ != std::this_thread::get_id())
+    if (wake && impl_->owner_ != std::this_thread::get_id()) {
       detail::ContextAccess::wake(*this);
+    }
     return;
   }
 
@@ -500,34 +543,41 @@ void Context::Yield::await_suspend(std::coroutine_handle<> continuation) noexcep
 
   message.executor = detail::current_executor;
   message.state = continuation.address();
-  message.invoke = [](void *address) noexcept { std::coroutine_handle<>::from_address(address).resume(); };
+  message.invoke = [](void *address) noexcept {
+    std::coroutine_handle<>::from_address(address).resume();
+  };
   context.post(message);
 }
 
 void Context::poll(bool wait)
 {
-  if (stop_requested())
+  if (stop_requested()) {
     cancel_pending();
+  }
   impl_->inline_budget_ = 0;
   detail::inline_budget = 0;
   const auto collectors = impl_->domain_ ? impl_->domain_->collectors : detail::TaskObserver{};
   // Timer dispatch has the same cross-worker lifetime requirement as native completion dispatch.
-  if (collectors.spawned)
+  if (collectors.spawned) {
     collectors.spawned(collectors.state);
+  }
   bool dispatched = detail::IoAccess::timers(*this).dispatch_due();
-  if (collectors.finished)
+  if (collectors.finished) {
     collectors.finished(collectors.state);
+  }
   if (impl_->domain_) {
     for (unsigned n = 0; n < 64; ++n) {
       detail::Posted *message;
       {
         std::lock_guard lock(impl_->ready_mutex_);
         message = impl_->ready_first_;
-        if (!message)
+        if (!message) {
           break;
+        }
         impl_->ready_first_ = message->next;
-        if (!impl_->ready_first_)
+        if (!impl_->ready_first_) {
           impl_->ready_last_ = nullptr;
+        }
       }
       dispatched = true;
       const auto invoke = message->invoke;
@@ -551,8 +601,9 @@ void Context::poll(bool wait)
   detail::trace(detail::TraceEvent::io_wait_end, this, count);
   if (!dequeued) {
     const auto error = GetLastError();
-    if (error == WAIT_TIMEOUT || (impl_->domain_ && error == WAIT_IO_COMPLETION))
+    if (error == WAIT_TIMEOUT || (impl_->domain_ && error == WAIT_IO_COMPLETION)) {
       return;
+    }
 
     // Port failure is a runtime invariant failure, not an individual I/O error.
     std::abort();
@@ -566,13 +617,15 @@ void Context::poll(bool wait)
   static_assert(offsetof(detail::Operation, overlapped) == 0);
 
   // Keep all worker Contexts alive until cross-worker completion publication has unwound.
-  if (collectors.spawned)
+  if (collectors.spawned) {
     collectors.spawned(collectors.state);
+  }
 
   for (ULONG i = 0; i < count; ++i) {
     const auto entry = impl_->completions_[i];
-    if (entry.lpCompletionKey == wake_key)
+    if (entry.lpCompletionKey == wake_key) {
       continue;
+    }
 
     if (entry.lpCompletionKey == posted_key) {
       static_assert(std::is_standard_layout_v<detail::Posted>);
@@ -599,13 +652,15 @@ void Context::poll(bool wait)
       const auto executor = op->event.executor;
       const auto dispatch = executor->dispatch_completion ? executor->dispatch_completion : executor->schedule;
       dispatch(op->event);
-    } else if (&owner == this)
+    } else if (&owner == this) {
       op->event.invoke(op->event.state);
-    else
+    } else {
       owner.post(op->event);
+    }
   }
-  if (collectors.finished)
+  if (collectors.finished) {
     collectors.finished(collectors.state);
+  }
 }
 
 } // namespace weave

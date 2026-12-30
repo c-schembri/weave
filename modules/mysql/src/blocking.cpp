@@ -39,11 +39,13 @@ BlockingConnection::~BlockingConnection() = default;
 Result<BlockingConnection> BlockingConnection::connect(Options options)
 {
   auto driver = std::make_shared<Driver>();
-  if (!driver->ctx)
+  if (!driver->ctx) {
     return std::unexpected(driver->ctx.error());
+  }
   auto connection = driver->ctx->run(mysql::connect(std::move(options)));
-  if (!connection)
+  if (!connection) {
     return std::unexpected(connection.error());
+  }
   driver->connection.emplace(std::move(*connection));
   return BlockingConnection{std::move(driver)};
 }
@@ -88,8 +90,9 @@ Result<BlockingStatement> BlockingConnection::prepare(std::string sql)
 {
   weave::detail::require(driver_ != nullptr);
   auto statement = driver_->ctx->run(driver_->connection->prepare(std::move(sql)));
-  if (!statement)
+  if (!statement) {
     return std::unexpected(statement.error());
+  }
   return BlockingStatement{std::make_unique<BlockingStatement::Impl>(driver_, std::move(*statement))};
 }
 
@@ -97,8 +100,9 @@ Result<BlockingStatement> BlockingConnection::prepare_borrowed(std::string_view 
 {
   weave::detail::require(driver_ != nullptr);
   auto statement = driver_->ctx->run(driver_->connection->prepare_borrowed(sql));
-  if (!statement)
+  if (!statement) {
     return std::unexpected(statement.error());
+  }
   return BlockingStatement{std::make_unique<BlockingStatement::Impl>(driver_, std::move(*statement))};
 }
 
@@ -106,8 +110,9 @@ Result<BlockingRowStream> BlockingConnection::stream(std::string sql)
 {
   weave::detail::require(driver_ != nullptr);
   auto stream = driver_->ctx->run(driver_->connection->stream(std::move(sql)));
-  if (!stream)
+  if (!stream) {
     return std::unexpected(stream.error());
+  }
   return BlockingRowStream{std::make_unique<BlockingRowStream::Impl>(driver_, std::move(*stream))};
 }
 
@@ -115,8 +120,9 @@ Result<BlockingRowStream> BlockingConnection::stream_borrowed(std::string_view s
 {
   weave::detail::require(driver_ != nullptr);
   auto stream = driver_->ctx->run(driver_->connection->stream_borrowed(sql));
-  if (!stream)
+  if (!stream) {
     return std::unexpected(stream.error());
+  }
   return BlockingRowStream{std::make_unique<BlockingRowStream::Impl>(driver_, std::move(*stream))};
 }
 
@@ -190,8 +196,9 @@ Result<BlockingRowStream> BlockingStatement::stream(std::vector<Parameter> param
 {
   weave::detail::require(impl_ != nullptr);
   auto stream = impl_->driver->ctx->run(impl_->statement.stream(std::move(parameters)));
-  if (!stream)
+  if (!stream) {
     return std::unexpected(stream.error());
+  }
   return BlockingRowStream{std::make_unique<BlockingRowStream::Impl>(impl_->driver, std::move(*stream))};
 }
 
@@ -199,8 +206,9 @@ Result<BlockingRowStream> BlockingStatement::stream_borrowed(std::span<const Par
 {
   weave::detail::require(impl_ != nullptr);
   auto stream = impl_->driver->ctx->run(impl_->statement.stream_borrowed(parameters));
-  if (!stream)
+  if (!stream) {
     return std::unexpected(stream.error());
+  }
   return BlockingRowStream{std::make_unique<BlockingRowStream::Impl>(impl_->driver, std::move(*stream))};
 }
 

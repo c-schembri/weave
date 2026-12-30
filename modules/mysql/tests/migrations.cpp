@@ -35,8 +35,9 @@ TEST_CASE("MySQL compiler covers shared schema vocabulary without promising atom
     schema::binary("data"));
   auto sql = weave::mysql::detail::compile_migration(table, options);
   REQUIRE(sql);
-  if (!sql)
+  if (!sql) {
     return;
+  }
   CHECK(sql->find("`id` BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY") != std::string::npos);
   CHECK(sql->find("CHECK (`delivered` IN (0, 1))") != std::string::npos);
   CHECK(sql->find("DECIMAL(12,3)") != std::string::npos);
@@ -51,8 +52,9 @@ TEST_CASE("MySQL compiler covers shared schema vocabulary without promising atom
     schema::rename_column("shipments", "name", "recipient"),
     schema::create_index("idx", "shipments", "name"),
     schema::drop_index("shipments", "idx")};
-  for (const auto &operation : operations)
+  for (const auto &operation : operations) {
     CHECK(weave::mysql::detail::compile_migration(operation, options));
+  }
 
   CHECK(
     weave::mysql::detail::compile_migration(schema::drop_index("shipments", "idx"), options) ==
@@ -80,6 +82,7 @@ TEST_CASE("MySQL compiler rejects malformed descriptions before changing schema"
     schema::create_index("idx", "t"),
     schema::create_index("idx", "t", "x", "x"),
     schema::create_table("t", schema::int32("x"), schema::foreign_key("missing").references("parent", "id"))};
-  for (const auto &operation : invalid)
+  for (const auto &operation : invalid) {
     CHECK(!weave::mysql::detail::compile_migration(operation, options));
+  }
 }

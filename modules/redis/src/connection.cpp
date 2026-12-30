@@ -72,23 +72,26 @@ struct CommandBytes {
 
   ~CommandBytes()
   {
-    if (!bytes.empty())
+    if (!bytes.empty()) {
       OPENSSL_cleanse(bytes.data(), bytes.size());
+    }
   }
 };
 
 Result<CommandBytes> encode(std::span<const std::string_view> arguments, const Options &options)
 {
   auto size = detail::request_size(arguments, options);
-  if (!size)
+  if (!size) {
     return std::unexpected(size.error());
+  }
 
   const auto count = std::to_string(arguments.size());
   CommandBytes output{*size};
   char *next = output.bytes.data();
   auto append = [&](std::string_view text) {
-    if (!text.empty())
+    if (!text.empty()) {
       std::memcpy(next, text.data(), text.size());
+    }
     next += text.size();
   };
 
@@ -111,18 +114,21 @@ Result<std::vector<CommandBytes>> encode_commands(
   const Options &options,
   bool transaction)
 {
-  if (commands.size() > options.max_batch_commands)
+  if (commands.size() > options.max_batch_commands) {
     return std::unexpected(make_error_code(ClientError::resource_limit));
+  }
 
   std::vector<CommandBytes> encoded;
   encoded.reserve(commands.size() + (transaction ? 2 : 0));
   std::size_t total = 0;
   auto append = [&](std::span<const std::string_view> arguments) -> Result<void> {
     auto command = encode(arguments, options);
-    if (!command)
+    if (!command) {
       return std::unexpected(command.error());
-    if (command->bytes.size() > options.max_request_bytes - total)
+    }
+    if (command->bytes.size() > options.max_request_bytes - total) {
       return std::unexpected(make_error_code(ClientError::resource_limit));
+    }
 
     total += command->bytes.size();
     encoded.push_back(std::move(*command));
@@ -132,35 +138,42 @@ Result<std::vector<CommandBytes>> encode_commands(
 
   if (transaction) {
     const std::array<std::string_view, 1> start{"MULTI"};
-    if (auto result = append(start); !result)
+    if (auto result = append(start); !result) {
       return std::unexpected(result.error());
+    }
   }
 
   constexpr std::array controls{"MULTI", "EXEC", "DISCARD", "WATCH", "UNWATCH"};
   for (const auto &command : commands) {
-    if (auto checked = detail::validate_command(command); !checked)
+    if (auto checked = detail::validate_command(command); !checked) {
       return std::unexpected(checked.error());
+    }
     if (transaction) {
       for (auto control : controls) {
-        if (detail::equal_command(command.front(), control))
+        if (detail::equal_command(command.front(), control)) {
           return std::unexpected(make_error_code(ClientError::invalid_command));
+        }
       }
     }
-    if (command.size() > options.max_arguments)
+    if (command.size() > options.max_arguments) {
       return std::unexpected(make_error_code(ClientError::resource_limit));
+    }
 
     std::vector<std::string_view> arguments;
     arguments.reserve(command.size());
-    for (const auto &argument : command)
+    for (const auto &argument : command) {
       arguments.push_back(argument);
-    if (auto result = append(arguments); !result)
+    }
+    if (auto result = append(arguments); !result) {
       return std::unexpected(result.error());
+    }
   }
 
   if (transaction) {
     const std::array<std::string_view, 1> finish{"EXEC"};
-    if (auto result = append(finish); !result)
+    if (auto result = append(finish); !result) {
       return std::unexpected(result.error());
+    }
   }
 
   return encoded;
@@ -183,8 +196,9 @@ struct Password::Storage {
 
   ~Storage()
   {
-    if (!bytes.empty())
+    if (!bytes.empty()) {
       OPENSSL_cleanse(bytes.data(), bytes.size());
+    }
   }
 };
 
@@ -199,8 +213,9 @@ Password::Password(const char *password)
 
 std::string_view Password::view() const noexcept
 {
-  if (!storage_ || storage_->bytes.empty())
+  if (!storage_ || storage_->bytes.empty()) {
     return {};
+  }
   return {storage_->bytes.data(), storage_->bytes.size()};
 }
 
@@ -232,10 +247,12 @@ struct Connection::Impl {
   Result<void> retire() noexcept
   {
     closed = true;
-    if (secure)
+    if (secure) {
       return secure->close();
-    if (plain)
+    }
+    if (plain) {
       return plain->close();
+    }
     return {};
   }
 
@@ -245,8 +262,9 @@ struct Connection::Impl {
 
     ~Guard()
     {
-      if (!completed)
+      if (!completed) {
         static_cast<void>(impl.retire());
+      }
       impl.busy = false;
     }
   };
@@ -263,8 +281,9 @@ struct Connection::Impl {
 
   Result<void> enqueue_push(Value value, std::size_t bytes)
   {
-    if (pushes.size() == options.max_pending_pushes || bytes > options.max_pending_push_bytes - push_bytes)
+    if (pushes.size() == options.max_pending_pushes || bytes > options.max_pending_push_bytes - push_bytes) {
       return std::unexpected(make_error_code(ClientError::resource_limit));
+    }
 
     push_bytes += bytes;
     pushes.push_back({std::move(value), bytes});
@@ -286,25 +305,30 @@ struct Connection::Impl {
     for (;;) {
       const auto before = reader.remaining_bytes();
       auto value = co_await reader.next();
-      if (value.kind != ValueKind::push)
+      if (value.kind != ValueKind::push) {
         co_return value;
-      if (auto queued = enqueue_push(std::move(value), before - reader.remaining_bytes()); !queued)
+      }
+      if (auto queued = enqueue_push(std::move(value), before - reader.remaining_bytes()); !queued) {
         co_await fail(queued.error());
+      }
     }
   }
 
   Task<void> drain_buffered_pushes()
   {
     while (reader.buffered()) {
-      if (options.protocol != Protocol::resp3)
+      if (options.protocol != Protocol::resp3) {
         co_await fail(make_error_code(ClientError::protocol));
+      }
 
       const auto before = reader.remaining_bytes();
       auto value = co_await reader.next();
-      if (value.kind != ValueKind::push)
+      if (value.kind != ValueKind::push) {
         co_await fail(make_error_code(ClientError::protocol));
-      if (auto queued = enqueue_push(std::move(value), before - reader.remaining_bytes()); !queued)
+      }
+      if (auto queued = enqueue_push(std::move(value), before - reader.remaining_bytes()); !queued) {
         co_await fail(queued.error());
+      }
     }
   }
 
@@ -314,12 +338,14 @@ struct Connection::Impl {
     values.reserve(commands.size());
 
     auto send = [&]() -> Task<void> {
-      for (const auto &command : commands)
+      for (const auto &command : commands) {
         co_await write_all(std::as_bytes(std::span{command.bytes}));
+      }
     };
     auto receive = [&]() -> Task<void> {
-      for (std::size_t index = 0; index < commands.size(); ++index)
+      for (std::size_t index = 0; index < commands.size(); ++index) {
         values.push_back(co_await reply());
+      }
     };
 
     co_await when_all(send(), receive());
@@ -330,8 +356,9 @@ struct Connection::Impl {
 
   Result<void> remember_error(const Value &value)
   {
-    if (value.kind != ValueKind::error && value.kind != ValueKind::bulk_error)
+    if (value.kind != ValueKind::error && value.kind != ValueKind::bulk_error) {
       return {};
+    }
 
     const auto delimiter = value.text.find(' ');
     diagnostic = Failure{value.text.substr(0, delimiter), value.text};
@@ -342,15 +369,18 @@ struct Connection::Impl {
   Task<Value> request(std::span<const std::string_view> arguments)
   {
     weave::detail::ContextAccess::check_execution(*context);
-    if (closed)
+    if (closed) {
       co_await fail(make_error_code(ClientError::closed));
-    if (busy)
+    }
+    if (busy) {
       co_await fail(make_error_code(ClientError::busy));
+    }
 
     co_await cancellation_point();
     auto encoded = encode(arguments, options);
-    if (!encoded)
+    if (!encoded) {
       co_await fail(encoded.error());
+    }
 
     busy = true;
     Guard guard{*this};
@@ -361,32 +391,38 @@ struct Connection::Impl {
     auto values = co_await exchange(commands);
     guard.completed = true;
 
-    if (auto checked = remember_error(values.front()); !checked)
+    if (auto checked = remember_error(values.front()); !checked) {
       co_await fail(checked.error());
+    }
     co_return std::move(values.front());
   }
 
   Task<Value> command(const Command &arguments)
   {
-    if (closed)
+    if (closed) {
       co_await fail(make_error_code(ClientError::closed));
-    if (auto checked = detail::validate_command(arguments); !checked)
+    }
+    if (auto checked = detail::validate_command(arguments); !checked) {
       co_await fail(checked.error());
-    if (arguments.size() > options.max_arguments)
+    }
+    if (arguments.size() > options.max_arguments) {
       co_await fail(make_error_code(ClientError::resource_limit));
+    }
 
     std::vector<std::string_view> views;
     views.reserve(arguments.size());
-    for (const auto &argument : arguments)
+    for (const auto &argument : arguments) {
       views.push_back(argument);
+    }
 
     co_return co_await request(views);
   }
 
   Result<void> expect_status(const Value &value, std::string_view expected)
   {
-    if (value.kind == ValueKind::simple_string && value.text == expected)
+    if (value.kind == ValueKind::simple_string && value.text == expected) {
       return {};
+    }
 
     static_cast<void>(retire());
     return std::unexpected(make_error_code(ClientError::protocol));
@@ -397,8 +433,9 @@ struct Connection::Impl {
 
 Connection::Borrow::Borrow(Connection &connection) noexcept : impl(connection.impl_.get())
 {
-  if (impl)
+  if (impl) {
     impl->borrowers.fetch_add(1, std::memory_order_relaxed);
+  }
 }
 
 Connection::Borrow::Borrow(Borrow &&other) noexcept : impl(std::exchange(other.impl, nullptr))
@@ -407,8 +444,9 @@ Connection::Borrow::Borrow(Borrow &&other) noexcept : impl(std::exchange(other.i
 
 Connection::Borrow::~Borrow()
 {
-  if (impl)
+  if (impl) {
     impl->borrowers.fetch_sub(1, std::memory_order_relaxed);
+  }
 }
 
 Connection::Connection(std::unique_ptr<Impl> impl) noexcept : impl_(std::move(impl))
@@ -438,28 +476,33 @@ Result<void> Connection::configure(Options &options)
   const bool invalid_transport = options.plaintext && options.tls;
   const bool missing_password = !options.user.empty() && !authentication;
   const bool invalid_protocol = options.protocol != Protocol::resp2 && options.protocol != Protocol::resp3;
-  if (invalid_endpoint || invalid_limits || invalid_transport || missing_password || invalid_protocol)
+  if (invalid_endpoint || invalid_limits || invalid_transport || missing_password || invalid_protocol) {
     return std::unexpected(make_error_code(ClientError::invalid_options));
-  if (authentication && options.plaintext)
+  }
+  if (authentication && options.plaintext) {
     return std::unexpected(make_error_code(ClientError::tls_required));
+  }
 
   if (!options.plaintext && !options.tls) {
     auto context = TlsContext::client();
-    if (!context)
+    if (!context) {
       return std::unexpected(context.error());
+    }
     options.tls = std::move(*context);
   }
 
-  if (options.tls && options.tls->verification() != TlsVerification::hostname)
+  if (options.tls && options.tls->verification() != TlsVerification::hostname) {
     return std::unexpected(make_error_code(ClientError::tls_required));
+  }
 
   return {};
 }
 
 bool Connection::retryable_connect_failure(Error error, ConnectPhase phase) noexcept
 {
-  if (phase == ConnectPhase::setup || phase == ConnectPhase::authentication)
+  if (phase == ConnectPhase::setup || phase == ConnectPhase::authentication) {
     return false;
+  }
 
   if (phase == ConnectPhase::transport) {
     // DNS/native endpoint errors have platform-specific categories. No TLS/AUTH has advanced in this phase.
@@ -478,81 +521,95 @@ bool Connection::retryable_connect_failure(Error error, ConnectPhase phase) noex
 Task<void> Connection::Impl::initialize(Password password, ConnectPhase *phase)
 {
   if (password.storage_) {
-    if (phase)
+    if (phase) {
       *phase = ConnectPhase::authentication;
+    }
 
     std::array<std::string_view, 3> arguments{"AUTH", options.user, password.view()};
-    if (options.user.empty())
+    if (options.user.empty()) {
       arguments[1] = arguments[2];
+    }
     const auto count = options.user.empty() ? 2 : 3;
     auto reply = co_await request(std::span{arguments}.first(count));
-    if (auto checked = expect_status(reply, "OK"); !checked)
+    if (auto checked = expect_status(reply, "OK"); !checked) {
       co_await fail(checked.error());
+    }
 
     password = {};
   }
 
   if (options.protocol == Protocol::resp3) {
-    if (phase)
+    if (phase) {
       *phase = ConnectPhase::negotiation;
+    }
 
     const std::array<std::string_view, 2> arguments{"HELLO", "3"};
     auto reply = co_await request(arguments);
-    if (reply.kind != ValueKind::map)
+    if (reply.kind != ValueKind::map) {
       co_await fail(make_error_code(ClientError::protocol));
+    }
 
     bool protocol_seen = false;
     for (std::size_t index = 0; index < reply.elements.size(); index += 2) {
       const auto &key = reply.elements[index];
       const auto &value = reply.elements[index + 1];
       if ((key.kind == ValueKind::bulk_string || key.kind == ValueKind::simple_string) && key.text == "proto") {
-        if (protocol_seen || value.kind != ValueKind::integer || value.integer != 3)
+        if (protocol_seen || value.kind != ValueKind::integer || value.integer != 3) {
           co_await fail(make_error_code(ClientError::protocol));
+        }
         protocol_seen = true;
       }
     }
 
-    if (!protocol_seen)
+    if (!protocol_seen) {
       co_await fail(make_error_code(ClientError::protocol));
+    }
   }
 
   if (options.database != 0) {
-    if (phase)
+    if (phase) {
       *phase = ConnectPhase::selection;
+    }
 
     const auto database = std::to_string(options.database);
     const std::array<std::string_view, 2> arguments{"SELECT", database};
     auto reply = co_await request(arguments);
-    if (auto checked = expect_status(reply, "OK"); !checked)
+    if (auto checked = expect_status(reply, "OK"); !checked) {
       co_await fail(checked.error());
+    }
   }
 }
 
 Task<Connection> Connection::establish(Options options, ConnectPhase *phase)
 {
-  if (auto configured = configure(options); !configured)
+  if (auto configured = configure(options); !configured) {
     co_await fail(configured.error());
+  }
 
   auto impl = std::make_unique<Impl>(std::move(options));
   impl->context = weave::detail::current_context;
   weave::detail::require(impl->context != nullptr);
 
-  if (phase)
+  if (phase) {
     *phase = ConnectPhase::transport;
+  }
   impl->plain.emplace(co_await tcp::connect(*impl->context, impl->options.host, impl->options.port));
-  if (auto configured = impl->plain->no_delay(); !configured)
+  if (auto configured = impl->plain->no_delay(); !configured) {
     co_await fail(configured.error());
+  }
 
   if (impl->options.tls) {
-    if (phase)
+    if (phase) {
       *phase = ConnectPhase::tls;
+    }
     impl->secure.emplace(co_await tls::client(std::move(*impl->plain), *impl->options.tls, impl->options.host));
     impl->plain.reset();
   }
 
   co_await impl->initialize(std::exchange(impl->options.password, {}), phase);
-  if (phase)
+  if (phase) {
     *phase = ConnectPhase::ready;
+  }
 
   co_return Connection{std::move(impl)};
 }
@@ -560,27 +617,31 @@ Task<Connection> Connection::establish(Options options, ConnectPhase *phase)
 Task<Connection> connect(Options options)
 {
   const auto deadline = options.connect_timeout;
-  if (deadline.count() <= 0)
+  if (deadline.count() <= 0) {
     return Connection::establish(std::move(options));
+  }
   return timeout(deadline, Connection::establish(std::move(options)));
 }
 
 Task<Value> Connection::execute_impl(Borrow borrow, std::vector<std::string> arguments)
 {
-  if (!borrow.impl || borrow.impl->closed)
+  if (!borrow.impl || borrow.impl->closed) {
     co_await fail(make_error_code(ClientError::closed));
+  }
   co_return co_await borrow.impl->command(arguments);
 }
 
 Task<void> Connection::reset_impl(Borrow borrow, Password password)
 {
-  if (!borrow.impl || borrow.impl->closed)
+  if (!borrow.impl || borrow.impl->closed) {
     co_await fail(make_error_code(ClientError::closed));
+  }
 
   auto &impl = *borrow.impl;
   weave::detail::ContextAccess::check_execution(*impl.context);
-  if (impl.busy || impl.borrowers.load(std::memory_order_relaxed) != 1)
+  if (impl.busy || impl.borrowers.load(std::memory_order_relaxed) != 1) {
     co_await fail(make_error_code(ClientError::busy));
+  }
 
   co_await cancellation_point();
 
@@ -590,15 +651,17 @@ Task<void> Connection::reset_impl(Borrow borrow, Password password)
 
     ~ResetGuard()
     {
-      if (!completed)
+      if (!completed) {
         static_cast<void>(impl.retire());
+      }
     }
   } guard{impl};
 
   const std::array<std::string_view, 1> arguments{"RESET"};
   auto reply = co_await impl.request(arguments);
-  if (auto checked = impl.expect_status(reply, "RESET"); !checked)
+  if (auto checked = impl.expect_status(reply, "RESET"); !checked) {
     co_await fail(checked.error());
+  }
 
   impl.pushes.clear();
   impl.push_bytes = 0;
@@ -636,10 +699,12 @@ Task<void> detail::PoolAccess::reset(Connection &connection, Password password)
 template <class T>
 Task<T> Connection::typed_impl(Borrow borrow, Result<Command> command, Result<T> (*decode)(Value, const Command &))
 {
-  if (!borrow.impl || borrow.impl->closed)
+  if (!borrow.impl || borrow.impl->closed) {
     co_await fail(make_error_code(ClientError::closed));
-  if (!command)
+  }
+  if (!command) {
     co_await fail(command.error());
+  }
 
   auto reply = co_await borrow.impl->command(*command);
   auto value = decode(std::move(reply), *command);
@@ -648,10 +713,11 @@ Task<T> Connection::typed_impl(Borrow borrow, Result<Command> command, Result<T>
     co_await fail(value.error());
   }
 
-  if constexpr (std::is_void_v<T>)
+  if constexpr (std::is_void_v<T>) {
     co_return;
-  else
+  } else {
     co_return std::move(*value);
+  }
 }
 
 template Task<void> Connection::typed_impl(Borrow, Result<Command>, Result<void> (*)(Value, const Command &));
@@ -700,20 +766,24 @@ Task<Value> Connection::execute(std::vector<std::string> arguments)
 
 Task<std::vector<Value>> Connection::pipeline_impl(Borrow borrow, std::vector<Command> commands)
 {
-  if (!borrow.impl || borrow.impl->closed)
+  if (!borrow.impl || borrow.impl->closed) {
     co_await fail(make_error_code(ClientError::closed));
+  }
 
   auto &impl = *borrow.impl;
   weave::detail::ContextAccess::check_execution(*impl.context);
-  if (impl.busy)
+  if (impl.busy) {
     co_await fail(make_error_code(ClientError::busy));
+  }
 
   co_await cancellation_point();
   auto encoded = encode_commands(commands, impl.options, false);
-  if (!encoded)
+  if (!encoded) {
     co_await fail(encoded.error());
-  if (commands.empty())
+  }
+  if (commands.empty()) {
     co_return std::vector<Value>{};
+  }
 
   impl.busy = true;
   Impl::Guard guard{impl};
@@ -721,8 +791,9 @@ Task<std::vector<Value>> Connection::pipeline_impl(Borrow borrow, std::vector<Co
   impl.reader.reset_budget();
 
   auto replies = co_await impl.exchange(*encoded);
-  for (const auto &reply : replies)
+  for (const auto &reply : replies) {
     static_cast<void>(impl.remember_error(reply));
+  }
 
   guard.completed = true;
   co_return replies;
@@ -735,18 +806,21 @@ Task<std::vector<Value>> Connection::pipeline(std::vector<Command> commands)
 
 Task<Value> Connection::transaction_impl(Borrow borrow, std::vector<Command> commands)
 {
-  if (!borrow.impl || borrow.impl->closed)
+  if (!borrow.impl || borrow.impl->closed) {
     co_await fail(make_error_code(ClientError::closed));
+  }
 
   auto &impl = *borrow.impl;
   weave::detail::ContextAccess::check_execution(*impl.context);
-  if (impl.busy)
+  if (impl.busy) {
     co_await fail(make_error_code(ClientError::busy));
+  }
 
   co_await cancellation_point();
   auto encoded = encode_commands(commands, impl.options, true);
-  if (!encoded)
+  if (!encoded) {
     co_await fail(encoded.error());
+  }
 
   impl.busy = true;
   Impl::Guard guard{impl};
@@ -758,8 +832,9 @@ Task<Value> Connection::transaction_impl(Borrow borrow, std::vector<Command> com
     guard.completed = true;
     co_await fail(checked.error());
   }
-  if (auto checked = impl.expect_status(start.front(), "OK"); !checked)
+  if (auto checked = impl.expect_status(start.front(), "OK"); !checked) {
     co_await fail(checked.error());
+  }
 
   auto replies = co_await impl.exchange(std::span{*encoded}.subspan(1));
   bool queue_error = false;
@@ -780,8 +855,9 @@ Task<Value> Connection::transaction_impl(Borrow borrow, std::vector<Command> com
   const bool completed = result.kind == ValueKind::array || result.kind == ValueKind::null_array ||
     result.kind == ValueKind::null;
   const bool wrong_count = result.kind == ValueKind::array && result.elements.size() != commands.size();
-  if (!completed || queue_error || wrong_count)
+  if (!completed || queue_error || wrong_count) {
     co_await fail(make_error_code(ClientError::protocol));
+  }
 
   guard.completed = true;
   co_return std::move(result);
@@ -794,27 +870,32 @@ Task<Value> Connection::transaction(std::vector<Command> commands)
 
 Task<Value> Connection::next_push_impl(Borrow borrow)
 {
-  if (!borrow.impl || borrow.impl->closed)
+  if (!borrow.impl || borrow.impl->closed) {
     co_await fail(make_error_code(ClientError::closed));
+  }
 
   auto &impl = *borrow.impl;
   weave::detail::ContextAccess::check_execution(*impl.context);
-  if (impl.options.protocol != Protocol::resp3)
+  if (impl.options.protocol != Protocol::resp3) {
     co_await fail(make_error_code(ClientError::unsupported));
-  if (impl.busy)
+  }
+  if (impl.busy) {
     co_await fail(make_error_code(ClientError::busy));
+  }
 
   co_await cancellation_point();
-  if (!impl.pushes.empty())
+  if (!impl.pushes.empty()) {
     co_return impl.pop_push();
+  }
 
   impl.busy = true;
   Impl::Guard guard{impl};
   impl.reader.reset_budget();
 
   auto value = co_await impl.reader.next();
-  if (value.kind != ValueKind::push)
+  if (value.kind != ValueKind::push) {
     co_await fail(make_error_code(ClientError::protocol));
+  }
 
   guard.completed = true;
   co_return value;
@@ -831,22 +912,26 @@ Task<void> Connection::subscription_update_impl(
   SubscriptionMode mode,
   bool remove)
 {
-  if (!borrow.impl || borrow.impl->closed)
+  if (!borrow.impl || borrow.impl->closed) {
     co_await fail(make_error_code(ClientError::closed));
+  }
 
   auto &impl = *borrow.impl;
   auto &state = impl.subscriptions;
   weave::detail::ContextAccess::check_execution(*impl.context);
-  if (impl.busy)
+  if (impl.busy) {
     co_await fail(make_error_code(ClientError::busy));
+  }
 
   co_await cancellation_point();
 
   const auto command = detail::subscription_command(mode, remove);
-  if (command.empty() || (!remove && names.empty()) || (state.mode && state.mode != mode))
+  if (command.empty() || (!remove && names.empty()) || (state.mode && state.mode != mode)) {
     co_await fail(make_error_code(ClientError::invalid_command));
-  if (names.size() >= impl.options.max_arguments)
+  }
+  if (names.size() >= impl.options.max_arguments) {
     co_await fail(make_error_code(ClientError::resource_limit));
+  }
 
   // Preflight the final retained inventory, without changing live state before acknowledgements arrive.
   auto proposed = state.names;
@@ -862,8 +947,9 @@ Task<void> Connection::subscription_update_impl(
         proposed.erase(existing);
       } else if (!remove && existing == proposed.end()) {
         if (proposed.size() >= impl.options.max_subscriptions ||
-          name.size() > impl.options.max_subscription_bytes - name_bytes)
+          name.size() > impl.options.max_subscription_bytes - name_bytes) {
           co_await fail(make_error_code(ClientError::resource_limit));
+        }
 
         name_bytes += name.size();
         proposed.insert(name);
@@ -872,11 +958,13 @@ Task<void> Connection::subscription_update_impl(
   }
 
   std::vector<std::string_view> arguments{command};
-  for (const auto &name : names)
+  for (const auto &name : names) {
     arguments.push_back(name);
+  }
   auto encoded = encode(arguments, impl.options);
-  if (!encoded)
+  if (!encoded) {
     co_await fail(encoded.error());
+  }
 
   const bool all = remove && names.empty();
   auto pending = all ? state.names : std::set<std::string>{};
@@ -893,42 +981,50 @@ Task<void> Connection::subscription_update_impl(
     while (received != acknowledgements) {
       const auto before = impl.reader.remaining_bytes();
       auto value = co_await impl.reader.next();
-      if (auto checked = impl.remember_error(value); !checked)
+      if (auto checked = impl.remember_error(value); !checked) {
         co_await fail(checked.error());
+      }
 
       auto frame = state.decode(std::move(value), impl.options.protocol);
-      if (!frame)
+      if (!frame) {
         co_await fail(frame.error());
+      }
       if (auto message = std::get_if<Message>(&*frame)) {
         auto queued = state.enqueue(std::move(*message), before - impl.reader.remaining_bytes(), impl.options);
-        if (!queued)
+        if (!queued) {
           co_await fail(queued.error());
+        }
         continue;
       }
 
       auto &ack = std::get<detail::SubscriptionAck>(*frame);
-      if (ack.remove != remove)
+      if (ack.remove != remove) {
         co_await fail(make_error_code(ClientError::protocol));
+      }
       if (all) {
         bool valid = !ack.name;
-        if (!pending.empty())
+        if (!pending.empty()) {
           valid = ack.name && pending.erase(*ack.name) == 1;
+        }
 
-        if (!valid)
+        if (!valid) {
           co_await fail(make_error_code(ClientError::protocol));
+        }
       } else if (!ack.name || *ack.name != names[received]) {
         co_await fail(make_error_code(ClientError::protocol));
       }
 
       if (ack.name) {
-        if (remove)
+        if (remove) {
           state.names.erase(*ack.name);
-        else
+        } else {
           state.names.insert(*ack.name);
+        }
       }
 
-      if (static_cast<u64>(ack.count) != state.names.size())
+      if (static_cast<u64>(ack.count) != state.names.size()) {
         co_await fail(make_error_code(ClientError::protocol));
+      }
       ++received;
     }
   };
@@ -940,32 +1036,38 @@ Task<void> Connection::subscription_update_impl(
 
 Task<std::optional<Message>> Connection::subscription_next_impl(Borrow borrow)
 {
-  if (!borrow.impl || borrow.impl->closed)
+  if (!borrow.impl || borrow.impl->closed) {
     co_await fail(make_error_code(ClientError::closed));
+  }
 
   auto &impl = *borrow.impl;
   auto &state = impl.subscriptions;
   weave::detail::ContextAccess::check_execution(*impl.context);
-  if (impl.busy)
+  if (impl.busy) {
     co_await fail(make_error_code(ClientError::busy));
+  }
 
   co_await cancellation_point();
-  if (!state.messages.empty())
+  if (!state.messages.empty()) {
     co_return state.pop();
-  if (state.names.empty())
+  }
+  if (state.names.empty()) {
     co_return std::nullopt;
+  }
 
   impl.busy = true;
   Impl::Guard guard{impl};
   impl.reader.reset_budget();
 
   auto value = co_await impl.reader.next();
-  if (auto checked = impl.remember_error(value); !checked)
+  if (auto checked = impl.remember_error(value); !checked) {
     co_await fail(checked.error());
+  }
 
   auto frame = state.decode(std::move(value), impl.options.protocol);
-  if (!frame || !std::holds_alternative<Message>(*frame))
+  if (!frame || !std::holds_alternative<Message>(*frame)) {
     co_await fail(make_error_code(ClientError::protocol));
+  }
 
   guard.completed = true;
   co_return std::get<Message>(std::move(*frame));
@@ -973,12 +1075,15 @@ Task<std::optional<Message>> Connection::subscription_next_impl(Borrow borrow)
 
 Result<std::optional<Message>> Connection::take_message()
 {
-  if (!impl_ || impl_->closed)
+  if (!impl_ || impl_->closed) {
     return std::unexpected(make_error_code(ClientError::closed));
-  if (impl_->busy)
+  }
+  if (impl_->busy) {
     return std::unexpected(make_error_code(ClientError::busy));
-  if (impl_->subscriptions.messages.empty())
+  }
+  if (impl_->subscriptions.messages.empty()) {
     return std::optional<Message>{};
+  }
 
   return std::optional<Message>{impl_->subscriptions.pop()};
 }
@@ -986,25 +1091,29 @@ Result<std::optional<Message>> Connection::take_message()
 Result<std::optional<Value>> Connection::take_push()
 {
   if (!impl_ || impl_->pushes.empty()) {
-    if (impl_ && impl_->busy)
+    if (impl_ && impl_->busy) {
       return std::unexpected(make_error_code(ClientError::busy));
+    }
     return std::optional<Value>{};
   }
-  if (impl_->busy)
+  if (impl_->busy) {
     return std::unexpected(make_error_code(ClientError::busy));
+  }
 
   return std::optional<Value>{impl_->pop_push()};
 }
 
 Task<void> Connection::ping_impl(Borrow borrow)
 {
-  if (!borrow.impl)
+  if (!borrow.impl) {
     co_await fail(make_error_code(ClientError::closed));
+  }
 
   const std::array<std::string_view, 1> arguments{"PING"};
   auto reply = co_await borrow.impl->request(arguments);
-  if (auto checked = borrow.impl->expect_status(reply, "PONG"); !checked)
+  if (auto checked = borrow.impl->expect_status(reply, "PONG"); !checked) {
     co_await fail(checked.error());
+  }
 }
 
 Task<void> Connection::ping()
@@ -1014,13 +1123,15 @@ Task<void> Connection::ping()
 
 Task<std::optional<std::string>> Connection::get_impl(Borrow borrow, std::string key)
 {
-  if (!borrow.impl)
+  if (!borrow.impl) {
     co_await fail(make_error_code(ClientError::closed));
+  }
 
   const std::array<std::string_view, 2> arguments{"GET", key};
   auto reply = co_await borrow.impl->request(arguments);
-  if (reply.kind == ValueKind::null_bulk || reply.kind == ValueKind::null)
+  if (reply.kind == ValueKind::null_bulk || reply.kind == ValueKind::null) {
     co_return std::nullopt;
+  }
   if (reply.kind != ValueKind::bulk_string) {
     static_cast<void>(borrow.impl->retire());
     co_await fail(make_error_code(ClientError::protocol));
@@ -1036,13 +1147,15 @@ Task<std::optional<std::string>> Connection::get(std::string key)
 
 Task<void> Connection::set_impl(Borrow borrow, std::string key, std::string value)
 {
-  if (!borrow.impl)
+  if (!borrow.impl) {
     co_await fail(make_error_code(ClientError::closed));
+  }
 
   const std::array<std::string_view, 3> arguments{"SET", key, value};
   auto reply = co_await borrow.impl->request(arguments);
-  if (auto checked = borrow.impl->expect_status(reply, "OK"); !checked)
+  if (auto checked = borrow.impl->expect_status(reply, "OK"); !checked) {
     co_await fail(checked.error());
+  }
 }
 
 Task<void> Connection::set(std::string key, std::string value)
@@ -1052,23 +1165,27 @@ Task<void> Connection::set(std::string key, std::string value)
 
 Task<void> Connection::disconnect_impl(Borrow borrow)
 {
-  if (!borrow.impl || borrow.impl->closed)
+  if (!borrow.impl || borrow.impl->closed) {
     co_return;
+  }
 
   auto &impl = *borrow.impl;
   weave::detail::ContextAccess::check_execution(*impl.context);
-  if (impl.busy)
+  if (impl.busy) {
     co_await fail(make_error_code(ClientError::busy));
+  }
 
   co_await cancellation_point();
 
   impl.busy = true;
   Impl::Guard guard{impl};
 
-  if (impl.secure)
+  if (impl.secure) {
     co_await impl.secure->shutdown_send();
-  if (auto closed = impl.retire(); !closed)
+  }
+  if (auto closed = impl.retire(); !closed) {
     co_await fail(closed.error());
+  }
 
   guard.completed = true;
 }
@@ -1080,10 +1197,12 @@ Task<void> Connection::disconnect()
 
 Result<void> Connection::close() noexcept
 {
-  if (!impl_)
+  if (!impl_) {
     return {};
-  if (impl_->busy)
+  }
+  if (impl_->busy) {
     return std::unexpected(make_error_code(ClientError::busy));
+  }
   return impl_->retire();
 }
 
@@ -1094,8 +1213,9 @@ bool Connection::open() const noexcept
 
 Result<std::optional<Failure>> Connection::last_failure() const
 {
-  if (impl_ && impl_->busy)
+  if (impl_ && impl_->busy) {
     return std::unexpected(make_error_code(ClientError::busy));
+  }
   return impl_ ? impl_->diagnostic : std::optional<Failure>{};
 }
 

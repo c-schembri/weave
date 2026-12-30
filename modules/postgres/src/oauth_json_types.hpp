@@ -117,8 +117,9 @@ struct OAuthJsonValue {
   {
     std::visit(
       []<class T>(T &value) {
-        if constexpr (std::is_arithmetic_v<T> || std::same_as<T, std::nullptr_t>)
+        if constexpr (std::is_arithmetic_v<T> || std::same_as<T, std::nullptr_t>) {
           clear_secret(&value, sizeof(value));
+        }
       },
       data);
   }
@@ -156,8 +157,9 @@ struct glz::from<glz::JSON, weave::pg::detail::OAuthJsonValue> {
       ctx.error = glz::error_code::exceeded_max_recursive_depth;
       return;
     }
-    if (glz::skip_ws<Opts>(ctx, it, end))
+    if (glz::skip_ws<Opts>(ctx, it, end)) {
       return;
+    }
     if (it == end) {
       ctx.error = glz::error_code::unexpected_end;
       return;

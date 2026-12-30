@@ -90,8 +90,9 @@ int main(int argc, char **argv)
         jobs.push_back(std::move(*job));
       }
 
-      for (auto &job : jobs)
+      for (auto &job : jobs) {
         check(std::move(job).get().has_value());
+      }
     }
 #endif
   }

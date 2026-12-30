@@ -29,8 +29,9 @@ Parameter bind_parameter(T &&value)
   } else {
     static_assert(std::convertible_to<T, std::string_view>, "Expected a PostgreSQL parameter or text value");
     if constexpr (std::is_pointer_v<U>) {
-      if (!value)
+      if (!value) {
         return {};
+      }
     }
     return {.data = std::string(std::forward<T>(value))};
   }
@@ -38,10 +39,11 @@ Parameter bind_parameter(T &&value)
 
 template <class T>
 inline constexpr bool owning_column = [] {
-  if constexpr (OptionalValue<T>::value)
+  if constexpr (OptionalValue<T>::value) {
     return owning_column<typename OptionalValue<T>::Type>;
-  else
+  } else {
     return primitive_value<T> && !std::same_as<T, std::string_view>;
+  }
 }();
 
 template <class T>
@@ -55,16 +57,19 @@ template <class T, bool Optional>
 Task<std::conditional_t<Optional, std::optional<T>, T>> decode_single(Task<ResultSet> operation)
 {
   auto result = co_await std::move(operation);
-  if (result.kind != ResultKind::tuples || (primitive_value<T> && result.columns.size() != 1))
+  if (result.kind != ResultKind::tuples || (primitive_value<T> && result.columns.size() != 1)) {
     co_await fail(make_error_code(DecodeError::unexpected_shape));
-  if (result.rows.empty()) {
-    if constexpr (Optional)
-      co_return std::optional<T>{};
-    else
-      co_await fail(make_error_code(DecodeError::no_rows));
   }
-  if (result.rows.size() > 1)
+  if (result.rows.empty()) {
+    if constexpr (Optional) {
+      co_return std::optional<T>{};
+    } else {
+      co_await fail(make_error_code(DecodeError::no_rows));
+    }
+  }
+  if (result.rows.size() > 1) {
     co_await fail(make_error_code(DecodeError::too_many_rows));
+  }
 
   auto decoded = [&] {
     if constexpr (primitive_value<T>) {
@@ -75,12 +80,14 @@ Task<std::conditional_t<Optional, std::optional<T>, T>> decode_single(Task<Resul
       return result.rows[0].template as<T>();
     }
   }();
-  if (!decoded)
+  if (!decoded) {
     co_await fail(decoded.error());
-  if constexpr (Optional)
+  }
+  if constexpr (Optional) {
     co_return std::optional<T>{std::in_place, std::move(*decoded)};
-  else
+  } else {
     co_return std::move(*decoded);
+  }
 }
 
 template <class T, class Selectors>
@@ -147,8 +154,9 @@ public:
   /// Owning members copy; view members borrow row data. Temporary rows are rejected.
   Result<T> decode(const Row &row) const
   {
-    if (!schema_ || schema_ != row.schema_)
+    if (!schema_ || schema_ != row.schema_) {
       return std::unexpected(make_error_code(DecodeError::schema_mismatch));
+    }
     return detail::decode_record<T>(row, indices_);
   }
 
@@ -159,18 +167,21 @@ public:
 template <class T>
 Result<RowDecoder<T>> ResultSet::decoder() const
 {
-  if (!row_schema_)
+  if (!row_schema_) {
     return std::unexpected(make_error_code(DecodeError::missing_column));
+  }
 
   constexpr auto &names = detail::RowShape<T>::names;
   auto indices = db::bind_columns(names, [&](std::string_view name) -> Result<std::size_t> {
     auto selected = column(name);
-    if (!selected)
+    if (!selected) {
       return std::unexpected(selected.error());
+    }
     return selected->index();
   });
-  if (!indices)
+  if (!indices) {
     return std::unexpected(indices.error());
+  }
   return RowDecoder<T>{row_schema_, *indices};
 }
 

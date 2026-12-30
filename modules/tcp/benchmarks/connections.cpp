@@ -17,8 +17,9 @@ struct Payload {
 
   void initialize(std::size_t connection)
   {
-    for (std::size_t i = 0; i < tx.size(); ++i)
+    for (std::size_t i = 0; i < tx.size(); ++i) {
       tx[i] = static_cast<std::byte>((connection * 31 + i * 17) & 255);
+    }
     tx[0] = static_cast<std::byte>(connection & 255);
     tx[1] = static_cast<std::byte>((connection >> 8) & 255);
   }
@@ -33,8 +34,9 @@ static weave::Task<void> weave_roundtrips(WeaveConnection &connection, std::size
   for (std::size_t i = 0; i < rounds; ++i) {
     co_await connection.socket->write_all(connection.tx);
     co_await connection.socket->read_exactly(connection.rx);
-    if (connection.tx != connection.rx)
+    if (connection.tx != connection.rx) {
       co_await weave::fail(std::errc::bad_message);
+    }
   }
 }
 
@@ -42,11 +44,13 @@ static asio::awaitable<bool> asio_roundtrips(tcp::socket &socket, Payload &paylo
 {
   for (std::size_t i = 0; i < rounds; ++i) {
     auto [sent_error, sent] = co_await asio::async_write(socket, asio::buffer(payload.tx), bench::use_result);
-    if (sent_error || sent != payload.tx.size())
+    if (sent_error || sent != payload.tx.size()) {
       co_return false;
+    }
     auto [read_error, read] = co_await asio::async_read(socket, asio::buffer(payload.rx), bench::use_result);
-    if (read_error || read != payload.rx.size() || payload.tx != payload.rx)
+    if (read_error || read != payload.rx.size() || payload.tx != payload.rx) {
       co_return false;
+    }
   }
   co_return true;
 }
@@ -82,8 +86,9 @@ static void weave_connections(benchmark::State &state, weave::Scheduler schedule
     connections[i].initialize(i);
     auto setup = runtime->spawn_on(i % workers, [&, i](weave::Context &ctx) -> weave::Task<void> {
       auto socket = co_await weave::tcp::connect(ctx, "127.0.0.1", peer.port(i));
-      if (auto status = socket.no_delay(); !status)
+      if (auto status = socket.no_delay(); !status) {
         co_await weave::fail(status.error());
+      }
       connections[i].socket.emplace(std::move(socket));
     });
     weave::detail::require(static_cast<bool>(setup));
@@ -105,8 +110,9 @@ static void weave_connections(benchmark::State &state, weave::Scheduler schedule
       jobs.push_back(std::move(*job));
     }
     bool ok = true;
-    for (auto &job : jobs)
+    for (auto &job : jobs) {
       ok = std::move(job).get() && ok;
+    }
     jobs.clear();
     return ok;
   };
@@ -128,8 +134,9 @@ static void weave_connections(benchmark::State &state, weave::Scheduler schedule
   // does not leave thousands of client ephemeral ports in active-close TIME_WAIT.
   peer.stop();
   for (std::size_t i = 0; i < count; ++i) {
-    if (!connections[i].socket)
+    if (!connections[i].socket) {
       continue;
+    }
     auto cleanup = runtime->spawn_on(i % workers, [&, i](weave::Context &) -> weave::Task<void> {
       connections[i].socket.reset();
       co_return;
@@ -138,10 +145,12 @@ static void weave_connections(benchmark::State &state, weave::Scheduler schedule
     weave::detail::require(static_cast<bool>(std::move(*cleanup).get()));
   }
   runtime->join();
-  if (!peer.wait_idle())
+  if (!peer.wait_idle()) {
     state.SkipWithError("Echo peer failed to drain");
-  if (peer.error())
+  }
+  if (peer.error()) {
     state.SkipWithError(("Echo peer: " + peer.error().message()).c_str());
+  }
   account(state);
 }
 
@@ -194,14 +203,15 @@ static void AsioManyConnections(benchmark::State &state)
         asio::co_spawn(pool.context(i % workers), asio_roundtrips(sockets[i], payloads[i], rounds), asio::use_future));
     }
     bool ok = true;
-    for (auto &job : jobs)
+    for (auto &job : jobs) {
       ok = job.get() && ok;
+    }
     jobs.clear();
     return ok;
   };
-  if (!peer.wait_connected(count) || !batch(1))
+  if (!peer.wait_connected(count) || !batch(1)) {
     state.SkipWithError("Connection setup or warmup failed");
-  else {
+  } else {
     for (auto _ : state) {
       if (!batch(rounds_per_connection)) {
         state.SkipWithError("TCP exchange or payload validation failed");
@@ -212,13 +222,16 @@ static void AsioManyConnections(benchmark::State &state)
   peer.stop();
   for (auto &socket : sockets) {
     socket.close(error);
-    if (error)
+    if (error) {
       state.SkipWithError("Socket close failed");
+    }
   }
-  if (!peer.wait_idle())
+  if (!peer.wait_idle()) {
     state.SkipWithError("Echo peer failed to drain");
-  if (peer.error())
+  }
+  if (peer.error()) {
     state.SkipWithError(("Echo peer: " + peer.error().message()).c_str());
+  }
   account(state);
 }
 

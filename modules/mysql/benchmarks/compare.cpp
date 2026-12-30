@@ -141,8 +141,9 @@ static weave::Task<Samples> weave_worker(
       info.cipher.c_str());
   }
   std::optional<weave::mysql::Statement> prepared;
-  if (work.prepared)
+  if (work.prepared) {
     prepared.emplace(co_await db.prepare(work.sql));
+  }
   const std::array<weave::mysql::ParameterView, 1> parameters{42};
   Samples sample;
   sample.latency.reserve(100000);
@@ -157,8 +158,9 @@ static weave::Task<Samples> weave_worker(
   const auto deadline = begin + duration;
   do {
 #if defined(WEAVE_PROFILE_RUNTIME)
-    if (diagnostics && weave::detail::current_context != io_context)
+    if (diagnostics && weave::detail::current_context != io_context) {
       ++foreign_iterations;
+    }
 #endif
     const auto operation = Clock::now();
     if (work.connect) {
@@ -189,8 +191,9 @@ static weave::Task<Samples> weave_worker(
     } else {
       auto results = co_await db.query_borrowed(work.sql);
       require(results.size() == (work.name == std::string_view{"multi"} ? 4 : 1), "Weave result count");
-      for (const auto &result : results)
+      for (const auto &result : results) {
         consume(result, work);
+      }
     }
     sample.latency.push_back(std::chrono::duration<double, std::micro>(Clock::now() - operation).count());
   } while (Clock::now() < deadline);
@@ -384,8 +387,9 @@ static Samples native_worker(
         mysql_stmt_free_result(statement);
       } else {
         const auto commands = work.batch ? 4 : 1;
-        for (int index = 0; index < commands; ++index)
+        for (int index = 0; index < commands; ++index) {
           native_query(connection.db, work);
+        }
       }
       sample.latency.push_back(std::chrono::duration<double, std::micro>(Clock::now() - operation).count());
     } while (Clock::now() < deadline);
@@ -399,8 +403,9 @@ static Samples native_worker(
         sample.latency.size(),
         sample.seconds);
     }
-    if (statement)
+    if (statement) {
       mysql_stmt_close(statement);
+    }
   }
   mysql_thread_end();
   return sample;
@@ -477,8 +482,9 @@ static weave::Context::Metrics runtime_metrics(weave::Runtime &runtime, int work
     require(bool(job), "diagnostic metrics submission");
     auto snapshot = std::move(*job).get();
     require(bool(snapshot), "diagnostic metrics collection");
-    for (auto field : fields)
+    for (auto field : fields) {
       total.*field += (*snapshot).*field;
+    }
   }
   return total;
 }
@@ -486,12 +492,14 @@ static weave::Context::Metrics runtime_metrics(weave::Runtime &runtime, int work
 
 int main(int argc, char **argv)
 {
-  if (argc != 4)
+  if (argc != 4) {
     return 2;
+  }
   auto port = weave::parse_port(argv[1]);
   auto tls = weave::TlsContext::client({.ca_file = argv[2]});
-  if (!port || !tls || mysql_library_init(0, nullptr, nullptr) != 0)
+  if (!port || !tls || mysql_library_init(0, nullptr, nullptr) != 0) {
     return 2;
+  }
   weave::mysql::Options options{
     .port = *port,
     .user = "weave",
@@ -500,8 +508,9 @@ int main(int argc, char **argv)
     .tls = *tls,
     .multi_statements = true};
   std::string many = "SELECT 42 AS n";
-  for (int index = 1; index < 64; ++index)
+  for (int index = 1; index < 64; ++index) {
     many += " UNION ALL SELECT 42";
+  }
   const std::array workloads{
     Workload{"text", "SELECT 42 AS n", 1},
     Workload{"rows64", many, 64},
@@ -543,11 +552,12 @@ int main(int argc, char **argv)
   const auto *diagnostic_workload = diagnostics ? std::getenv("WEAVE_MYSQL_DIAGNOSTIC_WORKLOAD") : nullptr;
   const auto *selected_workload = std::getenv("WEAVE_MYSQL_BENCHMARK_WORKLOAD");
   const auto *selected_driver = std::getenv("WEAVE_MYSQL_BENCHMARK_DRIVER");
-  if (selected_driver)
+  if (selected_driver) {
     require(
       std::string_view{selected_driver} == "weave" || std::string_view{selected_driver} == "native",
       "benchmark driver: weave or native");
-  if (selected_workload)
+  }
+  if (selected_workload) {
     require(
       std::ranges::any_of(
         workloads,
@@ -555,6 +565,7 @@ int main(int argc, char **argv)
           return work.name == std::string_view{selected_workload};
         }),
       "unknown benchmark workload");
+  }
   unsigned repetitions = 7;
   if (const auto *text = std::getenv("WEAVE_MYSQL_BENCHMARK_REPETITIONS")) {
     const std::string_view input{text};
@@ -595,28 +606,33 @@ int main(int argc, char **argv)
       mysql_get_client_info(),
       repetitions);
 #if !defined(_WIN32)
-    if (cpu_phases)
+    if (cpu_phases) {
       std::fprintf(stderr, "CPU phase diagnostics only; not performance evidence; clock=monotonic; units=ns\n");
+    }
 #endif
     std::puts(
       "workload,driver,workers,repetition,operations,seconds,ops_per_second,p99_us,cpu_percent,cycles_per_operation,"
       "max_us");
   }
   for (const auto &work : workloads) {
-    if (selected_workload && work.name != std::string_view{selected_workload})
+    if (selected_workload && work.name != std::string_view{selected_workload}) {
       continue;
-    if (diagnostic_workload && work.name != std::string_view{diagnostic_workload})
+    }
+    if (diagnostic_workload && work.name != std::string_view{diagnostic_workload}) {
       continue;
+    }
     for (int repetition = diagnostics ? 1 : 0; repetition <= (diagnostics ? 1 : static_cast<int>(repetitions));
       ++repetition) {
       const auto duration = diagnostics ? diagnostic_duration : repetition == 0 ? 150ms : 750ms;
       // Alternate paired driver order; all measurements are sequential, never competing processes.
       for (int order = 0; order < 2; ++order) {
         const bool native = (order + repetition) % 2 == 0;
-        if (selected_driver && native != (std::string_view{selected_driver} == "native"))
+        if (selected_driver && native != (std::string_view{selected_driver} == "native")) {
           continue;
-        if (diagnostics && native != native_diagnostics)
+        }
+        if (diagnostics && native != native_diagnostics) {
           continue;
+        }
         std::vector<Samples> samples(work.workers);
         if (native) {
           std::barrier start(work.workers + 1);
@@ -628,19 +644,23 @@ int main(int argc, char **argv)
             });
           }
           // Native connections and statement preparation complete before the barrier releases timing.
-          while (ready.load(std::memory_order_acquire) != work.workers)
+          while (ready.load(std::memory_order_acquire) != work.workers) {
             std::this_thread::sleep_for(1ms);
+          }
           const auto cpu = cpu_seconds();
           const auto cycles = cpu_cycles();
 #if !defined(_WIN32)
-          if (cpu_phases && repetition)
+          if (cpu_phases && repetition) {
             cpu_phase_begin = diagnostic_nanoseconds();
+          }
 #endif
           start.arrive_and_wait();
-          for (auto &thread : threads)
+          for (auto &thread : threads) {
             thread.join();
-          if (repetition && !diagnostics)
+          }
+          if (repetition && !diagnostics) {
             publish(work, "native", repetition, std::move(samples), cpu_seconds() - cpu, cpu_cycles() - cycles);
+          }
         } else {
           auto runtime = weave::Runtime::create(
             {.workers = static_cast<std::size_t>(work.workers),
@@ -671,8 +691,9 @@ int main(int argc, char **argv)
           const auto io_before = diagnostics ? runtime_metrics(*runtime, work.workers) : weave::Context::Metrics{};
 #endif
 #if !defined(_WIN32)
-          if (cpu_phases && repetition)
+          if (cpu_phases && repetition) {
             cpu_phase_begin = diagnostic_nanoseconds();
+          }
 #endif
           for (int index = 0; index < work.workers; ++index) {
             int value = 1;
@@ -687,8 +708,9 @@ int main(int argc, char **argv)
           if (diagnostics) {
             const auto io = runtime_metrics(*runtime, work.workers);
             std::size_t count = 0;
-            for (const auto &sample : samples)
+            for (const auto &sample : samples) {
               count += sample.latency.size();
+            }
             const auto operations = static_cast<double>(count);
             std::fprintf(
               stderr,
@@ -704,8 +726,9 @@ int main(int argc, char **argv)
               (io.dequeue_calls - io_before.dequeue_calls) / operations);
           }
 #endif
-          if (repetition && !diagnostics)
+          if (repetition && !diagnostics) {
             publish(work, "weave", repetition, std::move(samples), cpu_seconds() - cpu, cpu_cycles() - cycles);
+          }
         }
       }
     }

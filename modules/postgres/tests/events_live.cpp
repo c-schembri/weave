@@ -80,8 +80,9 @@ static void copies(const pg::ResultSet &source, pg::EventId key, const std::shar
         check(result.rows.size() == (rows ? source.rows.size() : 0));
         check(counts->copied == before + static_cast<unsigned>(observers));
         check(result.event_data(key).has_value() == observers);
-        if (observers)
+        if (observers) {
           check(result.event_data(key)->get() != source.event_data(key)->get());
+        }
         if (rows) {
           for (std::size_t row = 0; row < source.rows.size(); ++row) {
             check(result.rows[row].size() == source.rows[row].size());
@@ -149,16 +150,19 @@ static weave::Task<pg::ResultSet> observe(pg::Options options, std::shared_ptr<C
       check(bool(value->event_data(*key)));
       ++commands;
     }
-    if (std::holds_alternative<pg::CopyFormat>(*event))
+    if (std::holds_alternative<pg::CopyFormat>(*event)) {
       ++formats;
-    if (std::holds_alternative<std::vector<std::byte>>(*event))
+    }
+    if (std::holds_alternative<std::vector<std::byte>>(*event)) {
       ++data;
+    }
   }
   check(commands == 3 && formats == 1 && data > 0 && exchange.finish());
   auto format = co_await connection.start_copy("COPY (SELECT g FROM generate_series(1, 3) g) TO STDOUT");
   check(format.direction == pg::CopyDirection::output);
-  while (auto bytes = co_await connection.read_copy())
+  while (auto bytes = co_await connection.read_copy()) {
     check(!bytes->empty());
+  }
   auto copy = connection.copy_result();
   check(copy && copy->command == "COPY 3" && copy->event_data(*key));
   copies(*copy, *key, counts);
@@ -215,8 +219,9 @@ int main()
   std::printf("%s\n%s\n%s\n", certificates.ca.c_str(), certificates.leaf.c_str(), certificates.private_key.c_str());
   std::fflush(stdout);
   std::array<std::string, 5> input;
-  for (auto &line : input)
+  for (auto &line : input) {
     std::getline(std::cin, line);
+  }
   std::printf("Owned certificate fixture: %s\n", certificates.directory.string().c_str());
   auto port = weave::parse_port(input[0]);
   auto address = weave::IpAddress::parse(input[3]);
@@ -256,8 +261,9 @@ int main()
       jobs.push_back(std::move(*job));
       counters.push_back(std::move(counts));
     }
-    for (std::size_t index = 0; index < jobs.size(); ++index)
+    for (std::size_t index = 0; index < jobs.size(); ++index) {
       verify(std::move(jobs[index]).get(), counters[index]);
+    }
   }
 #else
   constexpr unsigned workers = 0;

@@ -16,8 +16,9 @@ struct Field {
   weave::Result<T> as() const
   {
     static_assert(std::is_same_v<T, int>);
-    if (!found)
+    if (!found) {
       return std::unexpected(std::make_error_code(std::errc::no_such_file_or_directory));
+    }
     return value;
   }
 };
@@ -35,8 +36,9 @@ int main()
 {
   const Row row{42};
   auto item = weave::db::decode<Item>(row);
-  if (!item)
+  if (!item) {
     return weave::report_error(item.error());
+  }
 
   std::printf("Item %d\n", item->id);
 }

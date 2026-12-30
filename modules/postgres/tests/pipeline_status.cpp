@@ -39,8 +39,9 @@ static void observe(C &connection, P *&active, unsigned &callbacks)
         {.handler =
             [&](const pg::TraceMessage &) noexcept {
               auto expected = pg::PipelineStatus::off;
-              if (active)
+              if (active) {
                 expected = active->aborted() ? pg::PipelineStatus::aborted : pg::PipelineStatus::on;
+              }
               state(connection, expected);
               ++callbacks;
             }})
@@ -122,8 +123,9 @@ static weave::Task<void> session(weave::Context &ctx, pg::Options options, std::
     co_await pipeline->flush();
     state(connection, pg::PipelineStatus::on);
     check(connection.transaction() == pg::Transaction::failed && !pipeline->aborted());
-    for (unsigned index = 0; index < 3; ++index)
+    for (unsigned index = 0; index < 3; ++index) {
       check((co_await pipeline->next()).has_value());
+    }
     check((co_await pipeline->next())->transaction == pg::Transaction::failed);
     check(!(co_await pipeline->next()));
     check(pipeline->finish().has_value());
@@ -141,8 +143,9 @@ static weave::Task<void> session(weave::Context &ctx, pg::Options options, std::
     check(pipeline->execute({.sql = "NOOP"}) && pipeline->sync());
     co_await weave::when_all(pipeline->receive(), pipeline->send());
     state(connection, pg::PipelineStatus::on);
-    for (unsigned index = 0; index < 4; ++index)
+    for (unsigned index = 0; index < 4; ++index) {
       check((co_await pipeline->next()).has_value());
+    }
     check(!(co_await pipeline->next()));
     check(pipeline->finish().has_value());
     active = nullptr;
@@ -195,8 +198,9 @@ static weave::Task<void> session(weave::Context &ctx, pg::Options options, std::
   active = nullptr;
   state(connection, pg::PipelineStatus::off);
   check(!connection.open() && connection.transaction() == pg::Transaction::unknown);
-  if (mode == "cancel")
+  if (mode == "cancel") {
     check(connection.on_notice({}).has_value());
+  }
 }
 
 static void blocking(pg::Options options)
@@ -277,8 +281,9 @@ static void blocking(pg::Options options)
 
 int main(int argc, char **argv)
 {
-  if (argc != 4)
+  if (argc != 4) {
     return 1;
+  }
   auto port = weave::parse_port(argv[1]);
   check(port.has_value());
   pg::Options options{.host = "127.0.0.1", .port = *port, .user = "test", .plaintext = true};
@@ -290,8 +295,9 @@ int main(int argc, char **argv)
     auto ctx = weave::Context::create();
     check(ctx.has_value());
     auto result = ctx->run(session(*ctx, options, mode));
-    if (!result)
+    if (!result) {
       return weave::report_error(result.error());
+    }
   }
 #if defined(WEAVE_POSTGRES_TEST_RUNTIME)
   else {
@@ -310,8 +316,9 @@ int main(int argc, char **argv)
     }
     for (auto &job : jobs) {
       auto result = std::move(job).get();
-      if (!result)
+      if (!result) {
         return weave::report_error(result.error());
+      }
     }
   }
 #else

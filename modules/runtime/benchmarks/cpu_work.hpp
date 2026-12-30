@@ -17,8 +17,9 @@ __declspec(noinline) inline std::uint64_t integer_work(std::uint64_t value)
 inline std::uint64_t skew_work(std::uint64_t seed, std::size_t workers)
 {
   const int repetitions = (seed - 1) % workers == 0 ? 16 : 1;
-  for (int i = 0; i < repetitions; ++i)
+  for (int i = 0; i < repetitions; ++i) {
     seed = integer_work(seed);
+  }
   return seed;
 }
 

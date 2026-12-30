@@ -19,8 +19,9 @@ inline Result<void> validate_manifest(std::span<const Migration> manifest)
   for (const auto &entry : manifest) {
     if (entry.version <= previous || entry.version > static_cast<u64>(std::numeric_limits<i64>::max()) ||
       !valid_migration_text(entry.name) || entry.up.empty() ||
-      (entry.transaction != MigrationTransaction::required && entry.transaction != MigrationTransaction::none))
+      (entry.transaction != MigrationTransaction::required && entry.transaction != MigrationTransaction::none)) {
       return std::unexpected(make_error_code(MigrationError::invalid_description));
+    }
     previous = entry.version;
   }
   return {};
@@ -62,8 +63,9 @@ public:
   void names(const std::vector<std::string> &values)
   {
     number(values.size());
-    for (const auto &value : values)
+    for (const auto &value : values) {
       text(value);
+    }
   }
 
   void operations(const std::vector<schema::Operation> &values)
@@ -86,14 +88,15 @@ public:
         number(column.default_literal.index());
         std::visit(
           [&]<class T>(const T &literal) {
-            if constexpr (std::same_as<T, std::string>)
+            if constexpr (std::same_as<T, std::string>) {
               text(literal);
-            else if constexpr (std::same_as<T, f64>)
+            } else if constexpr (std::same_as<T, f64>) {
               number(std::bit_cast<u64>(literal));
-            else if constexpr (std::same_as<T, bool>)
+            } else if constexpr (std::same_as<T, bool>) {
               number(static_cast<unsigned>(literal));
-            else if constexpr (!std::same_as<T, std::monostate>)
+            } else if constexpr (!std::same_as<T, std::monostate>) {
               number(literal);
+            }
           },
           column.default_literal);
       }
@@ -145,30 +148,37 @@ inline Result<void> validate_history(
   std::span<const MigrationHistory> history,
   std::span<const std::string> checksums)
 {
-  if (history.size() > manifest.size() || checksums.size() != manifest.size())
+  if (history.size() > manifest.size() || checksums.size() != manifest.size()) {
     return std::unexpected(make_error_code(MigrationError::history_mismatch));
+  }
   for (std::size_t index = 0; index < history.size(); ++index) {
     const auto &stored = history[index];
     const auto &expected = manifest[index];
-    if (stored.version != expected.version || stored.name != expected.name || stored.checksum != checksums[index])
+    if (stored.version != expected.version || stored.name != expected.name || stored.checksum != checksums[index]) {
       return std::unexpected(make_error_code(MigrationError::history_mismatch));
-    if (stored.state == "applying" || stored.state == "reverting")
+    }
+    if (stored.state == "applying" || stored.state == "reverting") {
       return std::unexpected(make_error_code(MigrationError::dirty_history));
-    if (stored.state != "applied" || stored.applied_at.empty())
+    }
+    if (stored.state != "applied" || stored.applied_at.empty()) {
       return std::unexpected(make_error_code(MigrationError::history_mismatch));
+    }
   }
   return {};
 }
 
 inline Result<std::size_t> migration_target(std::span<const Migration> manifest, std::optional<u64> target)
 {
-  if (!target)
+  if (!target) {
     return manifest.size();
-  if (*target == 0)
+  }
+  if (*target == 0) {
     return 0;
+  }
   for (std::size_t index = 0; index < manifest.size(); ++index) {
-    if (manifest[index].version == *target)
+    if (manifest[index].version == *target) {
       return index + 1;
+    }
   }
   return std::unexpected(make_error_code(MigrationError::invalid_target));
 }
@@ -184,10 +194,12 @@ inline Result<MigrationRange> forward_migrations(
   std::optional<u64> target)
 {
   auto end = migration_target(manifest, target);
-  if (!end)
+  if (!end) {
     return std::unexpected(end.error());
-  if (*end < applied)
+  }
+  if (*end < applied) {
     return std::unexpected(make_error_code(MigrationError::invalid_target));
+  }
   return MigrationRange{applied, *end};
 }
 
@@ -196,12 +208,14 @@ inline Result<MigrationRange> reverse_migrations(
   std::size_t applied,
   std::size_t steps)
 {
-  if (applied > manifest.size() || steps > applied)
+  if (applied > manifest.size() || steps > applied) {
     return std::unexpected(make_error_code(MigrationError::invalid_target));
+  }
   const auto remaining = applied - steps;
   for (std::size_t index = remaining; index < applied; ++index) {
-    if (manifest[index].down.empty())
+    if (manifest[index].down.empty()) {
       return std::unexpected(make_error_code(MigrationError::missing_rollback));
+    }
   }
   return MigrationRange{remaining, applied};
 }

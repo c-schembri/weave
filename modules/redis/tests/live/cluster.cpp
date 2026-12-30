@@ -10,16 +10,18 @@ weave::Task<void> cluster(std::array<weave::u16, 3> ports, redis::Options option
   auto routes = db.topology();
   verify(routes, "native SHARDS topology");
   std::size_t coverage = 0;
-  for (const auto &route : *routes)
+  for (const auto &route : *routes) {
     coverage += route.last - route.first + 1;
+  }
   verify(coverage == 16384, "native topology covers every slot");
   const std::string key = options.protocol == redis::Protocol::resp2 ? "weave:live:{migration-2}:key"
                                                                      : "weave:live:{migration-3}:key";
   const auto slot = redis::key_slot(key);
   weave::u16 owner = 0;
   for (const auto &route : *routes) {
-    if (route.first <= slot && route.last >= slot)
+    if (route.first <= slot && route.last >= slot) {
       owner = route.primary.port;
+    }
   }
   auto source = std::find(ports.begin(), ports.end(), owner);
   verify(source != ports.end(), "secure topology uses advertised TLS ports");
@@ -47,8 +49,9 @@ weave::Task<void> cluster(std::array<weave::u16, 3> ports, redis::Options option
   auto unchanged = db.topology();
   verify(unchanged, "owning topology after ASK");
   bool source_retained = false;
-  for (const auto &route : *unchanged)
+  for (const auto &route : *unchanged) {
     source_retained = source_retained || (route.first <= slot && route.last >= slot && route.primary.port == owner);
+  }
   verify(source_retained, "ASK does not remap the slot");
   co_await execute(target, "CLUSTER", "SETSLOT", number, "NODE", target_id.text);
   co_await execute(old, "CLUSTER", "SETSLOT", number, "NODE", target_id.text);

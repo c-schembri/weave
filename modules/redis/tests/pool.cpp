@@ -37,10 +37,11 @@ static weave::Task<void> reuse(
     Peer peer{stream};
     co_await setup(peer, protocol, client_tls != nullptr, true);
     co_await peer.expect({"SELECT", "9"});
-    if (protocol == Protocol::resp3)
+    if (protocol == Protocol::resp3) {
       co_await peer.send(">2\r\n+notice\r\n+old-tenant\r\n+OK\r\n");
-    else
+    } else {
       co_await peer.send("+OK\r\n");
+    }
 
     co_await peer.expect({"WATCH", "key"});
     co_await peer.send("+OK\r\n");
@@ -96,8 +97,9 @@ static weave::Task<void> reuse(
 
       auto blocked = co_await weave::as_result(lease->execute({"RESET"}));
       CHECK_FALSE(blocked);
-      if (!blocked)
+      if (!blocked) {
         CHECK(blocked.error() == ClientError::unsupported);
+      }
       co_await lease->execute({"SELECT", "9"});
       co_await lease->execute({"WATCH", "key"});
       co_await lease->execute({"MULTI"});
@@ -137,8 +139,9 @@ TEST_CASE("Redis pool resets transactions, WATCH, database, RESP, authentication
     {.certificate_file = identity.leaf, .private_key_file = identity.private_key});
   auto client = weave::TlsContext::client({.ca_file = identity.ca});
   REQUIRE((server && client));
-  if (!server || !client)
+  if (!server || !client) {
     return;
+  }
   const std::array protocols{Protocol::resp2, Protocol::resp3};
   for (auto protocol : protocols) {
     run(reuse(protocol));
@@ -151,8 +154,9 @@ static weave::Task<void> ping_server(weave::TcpStream socket)
   Peer peer{socket};
   for (;;) {
     auto first = co_await weave::as_result(peer.line());
-    if (!first)
+    if (!first) {
       co_return;
+    }
     CHECK(*first == "*1");
 
     auto size = co_await peer.line();
@@ -170,8 +174,9 @@ static weave::Task<void> ping_server(weave::TcpStream socket)
 
 static weave::Task<void> wait_pending(Pool &pool)
 {
-  while (pool.stats().pending == 0)
+  while (pool.stats().pending == 0) {
     co_await weave::sleep_for(1ms);
+  }
 }
 
 static weave::Task<void> capacity(bool expire)
@@ -183,12 +188,14 @@ static weave::Task<void> capacity(bool expire)
     for (std::size_t index = 0; index < 2; ++index) {
       auto socket = co_await listener.accept();
       auto job = children.spawn(ping_server(std::move(socket)));
-      if (!job)
+      if (!job) {
         co_await weave::fail(job.error());
+      }
       jobs.push_back(std::move(*job));
     }
-    for (auto &job : jobs)
+    for (auto &job : jobs) {
       co_await std::move(job);
+    }
   };
 
   auto client = [&]() -> weave::Task<void> {
@@ -210,12 +217,14 @@ static weave::Task<void> capacity(bool expire)
       std::vector<weave::JoinHandle<void>> jobs;
       for (std::size_t index = 0; index < 16; ++index) {
         auto job = children.spawn(borrower());
-        if (!job)
+        if (!job) {
           co_await weave::fail(job.error());
+        }
         jobs.push_back(std::move(*job));
       }
-      for (auto &job : jobs)
+      for (auto &job : jobs) {
         co_await std::move(job);
+      }
     };
 
     co_await weave::scope(work);
@@ -228,45 +237,52 @@ static weave::Task<void> capacity(bool expire)
     if (expire) {
       auto timed = co_await weave::as_result(pool.acquire());
       CHECK_FALSE(timed);
-      if (!timed)
+      if (!timed) {
         CHECK(timed.error() == std::errc::timed_out);
+      }
       CHECK(pool.stats().pending == 0);
     }
 
     auto cancel = [&](weave::TaskScope &children) -> weave::Task<void> {
       auto job = children.spawn(pool.acquire());
-      if (!job)
+      if (!job) {
         co_await weave::fail(job.error());
+      }
       co_await wait_pending(pool);
       job->cancel();
       auto cancelled = co_await weave::as_result(std::move(*job));
       CHECK_FALSE(cancelled);
-      if (!cancelled)
+      if (!cancelled) {
         CHECK(cancelled.error() == std::errc::operation_canceled);
+      }
     };
 
     auto cancelled_scope = co_await weave::as_result(weave::scope(cancel));
     CHECK_FALSE(cancelled_scope);
-    if (!cancelled_scope)
+    if (!cancelled_scope) {
       CHECK(cancelled_scope.error() == std::errc::operation_canceled);
+    }
     CHECK(pool.stats().pending == 0);
 
     auto close = [&](weave::TaskScope &children) -> weave::Task<void> {
       auto job = children.spawn(pool.acquire());
-      if (!job)
+      if (!job) {
         co_await weave::fail(job.error());
+      }
       co_await wait_pending(pool);
       pool.close();
       auto closed = co_await weave::as_result(std::move(*job));
       CHECK_FALSE(closed);
-      if (!closed)
+      if (!closed) {
         CHECK(closed.error() == ClientError::closed);
+      }
     };
 
     auto closed_scope = co_await weave::as_result(weave::scope(close));
     CHECK_FALSE(closed_scope);
-    if (!closed_scope)
+    if (!closed_scope) {
       CHECK(closed_scope.error() == ClientError::closed);
+    }
     co_await first->ping();
     co_await second->ping();
     first.release();
@@ -344,23 +360,26 @@ static weave::Task<void> deferred()
 
   auto rejected = co_await weave::as_result(std::move(*acquisition));
   CHECK_FALSE(rejected);
-  if (!rejected)
+  if (!rejected) {
     CHECK(rejected.error() == ClientError::closed);
+  }
 
   auto idle = co_await Pool::create({.plaintext = true}, {.min_connections = 0});
 
   auto unstarted = [&](weave::TaskScope &children) -> weave::Task<void> {
     children.cancel();
     auto job = children.spawn(idle.acquire());
-    if (!job)
+    if (!job) {
       co_await weave::fail(job.error());
+    }
     static_cast<void>(co_await weave::as_result(children.join()));
   };
 
   auto cancelled = co_await weave::as_result(weave::scope(unstarted));
   CHECK_FALSE(cancelled);
-  if (!cancelled)
+  if (!cancelled) {
     CHECK(cancelled.error() == std::errc::operation_canceled);
+  }
   CHECK(idle.stats().pending == 0);
   CHECK(idle.stats().created == 0);
 }
@@ -369,8 +388,9 @@ TEST_CASE("Redis pool retains deferred acquisition state after handle movement a
 {
   auto ctx = weave::Context::create();
   REQUIRE(ctx);
-  if (!ctx)
+  if (!ctx) {
     return;
+  }
   CHECK(ctx->run(deferred()));
   CHECK(ctx->metrics().submitted == 0);
 }
@@ -379,8 +399,9 @@ TEST_CASE("Redis pool validates connection security and limits even with zero pr
 {
   auto ctx = weave::Context::create();
   REQUIRE(ctx);
-  if (!ctx)
+  if (!ctx) {
     return;
+  }
   const std::vector<weave::redis::PoolOptions> limits{
     {.max_connections = 0, .min_connections = 0},
     {.max_connections = 65537},
@@ -391,17 +412,20 @@ TEST_CASE("Redis pool validates connection security and limits even with zero pr
   for (auto policy : limits) {
     auto result = ctx->run(Pool::create({.plaintext = true}, policy));
     CHECK_FALSE(result);
-    if (!result)
+    if (!result) {
       CHECK(result.error() == std::errc::invalid_argument);
+    }
   }
   auto insecure = ctx->run(Pool::create({.password = "secret", .plaintext = true}, {.min_connections = 0}));
   CHECK_FALSE(insecure);
-  if (!insecure)
+  if (!insecure) {
     CHECK(insecure.error() == ClientError::tls_required);
+  }
   auto invalid = ctx->run(Pool::create({.port = 0, .plaintext = true}, {.min_connections = 0}));
   CHECK_FALSE(invalid);
-  if (!invalid)
+  if (!invalid) {
     CHECK(invalid.error() == ClientError::invalid_options);
+  }
   CHECK(ctx->metrics().submitted == 0);
 }
 
@@ -512,12 +536,13 @@ static weave::Task<void> reset_failure(
     auto result = co_await weave::as_result(pool.acquire());
     CHECK_FALSE(result);
     if (!result) {
-      if (failure == ResetFailure::deadline)
+      if (failure == ResetFailure::deadline) {
         CHECK(result.error() == std::errc::timed_out);
-      else if (failure == ResetFailure::malformed || failure == ResetFailure::negotiation)
+      } else if (failure == ResetFailure::malformed || failure == ResetFailure::negotiation) {
         CHECK(result.error() == ClientError::protocol);
-      else if (failure != ResetFailure::dropped)
+      } else if (failure != ResetFailure::dropped) {
         CHECK(result.error() == ClientError::server_error);
+      }
     }
     CHECK(pool.stats().pending == 0);
     CHECK(pool.stats().borrowed == 0);
@@ -543,15 +568,17 @@ TEST_CASE("Redis pool retires failed RESET, AUTH, HELLO and SELECT without retry
     ResetFailure::deadline,
     ResetFailure::negotiation,
     ResetFailure::selection};
-  for (auto failure : failures)
+  for (auto failure : failures) {
     run(reset_failure(failure));
+  }
   fixture::Certificates identity;
   auto server = weave::TlsContext::server(
     {.certificate_file = identity.leaf, .private_key_file = identity.private_key});
   auto client = weave::TlsContext::client({.ca_file = identity.ca});
   REQUIRE((server && client));
-  if (server && client)
+  if (server && client) {
     run(reset_failure(ResetFailure::authentication, &*server, &*client));
+  }
 }
 
 static weave::Task<void> uncertain_write()
@@ -608,10 +635,11 @@ static weave::Task<void> cancellation(unsigned phase)
         co_await peer.expect({"HELLO", "3"});
       } else {
         co_await setup(peer, Protocol::resp3);
-        if (phase == 1)
+        if (phase == 1) {
           co_await peer.expect({"RESET"});
-        else
+        } else {
           co_await peer.expect({"SET", "key", "uncertain"});
+        }
       }
       co_await ready.send(1);
       co_await peer.eof();
@@ -646,8 +674,9 @@ static weave::Task<void> cancellation(unsigned phase)
 
     auto body = [&](weave::TaskScope &children) -> weave::Task<void> {
       auto job = children.spawn(action());
-      if (!job)
+      if (!job) {
         co_await weave::fail(job.error());
+      }
       co_await ready.receive();
       children.cancel();
       static_cast<void>(co_await weave::as_result(children.join()));
@@ -655,8 +684,9 @@ static weave::Task<void> cancellation(unsigned phase)
 
     auto stopped = co_await weave::as_result(weave::scope(body));
     CHECK_FALSE(stopped);
-    if (!stopped)
+    if (!stopped) {
       CHECK(stopped.error() == std::errc::operation_canceled);
+    }
     held.reset();
     CHECK(pool.stats().pending == 0);
     CHECK(pool.stats().borrowed == 0);
@@ -673,8 +703,9 @@ static weave::Task<void> cancellation(unsigned phase)
 
 TEST_CASE("Redis pool drains cancellation during connection, reset and application I/O before returning capacity")
 {
-  for (unsigned phase = 0; phase < 3; ++phase)
+  for (unsigned phase = 0; phase < 3; ++phase) {
     run(cancellation(phase));
+  }
 }
 
 static weave::Task<void> close_during_setup()
@@ -700,21 +731,24 @@ static weave::Task<void> close_during_setup()
 
     auto body = [&](weave::TaskScope &children) -> weave::Task<void> {
       auto job = children.spawn(pool.acquire());
-      if (!job)
+      if (!job) {
         co_await weave::fail(job.error());
+      }
       co_await ready.receive();
       pool.close();
       co_await proceed.send(1);
       auto result = co_await weave::as_result(std::move(*job));
       CHECK_FALSE(result);
-      if (!result)
+      if (!result) {
         CHECK(result.error() == ClientError::closed);
+      }
     };
 
     auto closed = co_await weave::as_result(weave::scope(body));
     CHECK_FALSE(closed);
-    if (!closed)
+    if (!closed) {
       CHECK(closed.error() == ClientError::closed);
+    }
     CHECK(pool.stats().pending == 0);
     CHECK(pool.stats().idle == 0);
     CHECK(pool.stats().borrowed == 0);
@@ -752,8 +786,9 @@ static weave::Task<void> prewarm_failure()
         {.port = listener.local_port(), .plaintext = true, .protocol = Protocol::resp3},
         {.max_connections = 2, .min_connections = 2}));
     CHECK_FALSE(result);
-    if (!result)
+    if (!result) {
       CHECK(result.error() == ClientError::server_error);
+    }
   };
 
   co_await weave::when_all(server(), client());
@@ -806,13 +841,15 @@ int main(int argc, char **argv)
   if (argc == 2 && std::string_view{argv[1]}.starts_with("--pool-contract=")) {
     const auto mode = std::string_view{argv[1]}.substr(16);
     auto first = weave::Context::create();
-    if (!first)
+    if (!first) {
       return 2;
+    }
     if (mode == "context") {
       auto pool = first->run(Pool::create({.plaintext = true}, {.min_connections = 0}));
       auto second = weave::Context::create();
-      if (!pool || !second)
+      if (!pool || !second) {
         return 2;
+      }
       auto wrong = second->run(pool->acquire());
       return wrong ? 0 : 2;
     }

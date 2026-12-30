@@ -30,10 +30,11 @@ template <class C>
 static pg::Failure failure_snapshot(C &connection, std::error_code error)
 {
   auto transaction = connection.transaction();
-  if (connection.open())
+  if (connection.open()) {
     check(transaction != pg::Transaction::unknown && transaction != pg::Transaction::in_progress);
-  else
+  } else {
     check(transaction == pg::Transaction::unknown);
+  }
 
   auto snapshot = connection.last_failure();
   check(snapshot.has_value());
@@ -127,10 +128,11 @@ static weave::Task<void> phase(pg::Connection &connection, std::string_view mode
     check(pipeline.has_value());
     check(pipeline->execute(pg::Command{.sql = "PROBE"}).has_value());
     check(pipeline->sync().has_value());
-    if (mode == "pipeline_duplex")
+    if (mode == "pipeline_duplex") {
       co_await pipeline->flush();
-    else
+    } else {
       co_await weave::when_all(pipeline->send(), pipeline->receive());
+    }
   } else if (mode == "batch") {
     co_await connection.batch({pg::Command{.sql = "PROBE"}});
   } else if (mode == "encoding") {
@@ -230,20 +232,23 @@ static weave::Task<void> exercise(weave::Context &ctx, pg::Options options, std:
     auto closed = co_await weave::as_result(connection.query_outcomes("must_not_send"));
     check(!closed && closed.error() == pg::Error::closed);
     failure_snapshot(connection, snapshot.error);
-    if (mode == "oversized" || mode == "retained_resource")
+    if (mode == "oversized" || mode == "retained_resource") {
       check(result.error() == pg::Error::resource_limit);
-    else if (mode == "unexpected_copy")
+    } else if (mode == "unexpected_copy") {
       check(result.error() == pg::Error::unexpected_copy);
-    else if (mode != "eof")
+    } else if (mode != "eof") {
       check(result.error() == pg::Error::protocol);
-    if (mode == "retained_resource")
+    }
+    if (mode == "retained_resource") {
       check(connection.last_error().message().size() == 3500);
-    if (mode == "oversized" || mode == "retained_resource")
+    }
+    if (mode == "oversized" || mode == "retained_resource") {
       check(pg::status_name(result.error()) == "resource_limit");
-    else if (mode == "unexpected_copy")
+    } else if (mode == "unexpected_copy") {
       check(pg::status_name(result.error()) == "unexpected_copy");
-    else if (mode != "eof")
+    } else if (mode != "eof") {
       check(pg::status_name(result.error()) == "protocol_error");
+    }
     co_return;
   }
   check(result.has_value());
@@ -268,8 +273,9 @@ int main(int argc, char **argv)
     std::printf("Failure formatting passed: %u checks\n", checks.load());
     return 0;
   }
-  if (argc != 3)
+  if (argc != 3) {
     return 1;
+  }
   auto port = weave::parse_port(argv[1]);
   check(port.has_value());
   pg::Options options{.host = "127.0.0.1", .port = *port, .user = "test", .plaintext = true};
@@ -308,8 +314,9 @@ int main(int argc, char **argv)
       auto missing = connection->last_failure();
       check(!missing && missing.error() == pg::Error::closed);
       failure_snapshot(moved, snapshot.error);
-      if (mode == "blocking_duplicate_error")
+      if (mode == "blocking_duplicate_error") {
         check(snapshot.error == pg::Error::protocol);
+      }
       std::printf("Blocking failure controls passed: %u checks\n", checks.load());
       return 0;
     }
@@ -342,8 +349,9 @@ int main(int argc, char **argv)
     }
     for (auto &job : jobs) {
       auto result = std::move(job).get();
-      if (!result)
+      if (!result) {
         return weave::report_error(result.error());
+      }
     }
   }
 #endif
@@ -351,8 +359,9 @@ int main(int argc, char **argv)
     auto ctx = weave::Context::create();
     check(ctx.has_value());
     auto result = ctx->run(weave::timeout(10s, exercise(*ctx, options, mode)));
-    if (!result)
+    if (!result) {
       return weave::report_error(result.error());
+    }
   }
   std::printf("Failure session controls passed: %u checks\n", checks.load());
 }

@@ -45,14 +45,16 @@ TEST_CASE("Semaphore permits transfer ownership and release FIFO waiters")
     CHECK(order.empty());
 
     moved.release();
-    for (auto &job : jobs)
+    for (auto &job : jobs) {
       co_await std::move(job);
+    }
   };
 
   CHECK(ctx->run(body()));
   REQUIRE(order.size() == 32);
-  for (int id = 0; id < 32; ++id)
+  for (int id = 0; id < 32; ++id) {
     CHECK(order[id] == id);
+  }
 
   CHECK(semaphore.try_acquire());
 
@@ -81,10 +83,11 @@ TEST_CASE("Semaphore cancellation and closure unlink suspended waiters")
     auto cancel = [&]() -> weave::Task<void> {
       co_await ctx->yield();
 
-      if (close)
+      if (close) {
         semaphore.close();
-      else
+      } else {
         source.cancel();
+      }
     };
 
     auto stopper = ctx->spawn(cancel());

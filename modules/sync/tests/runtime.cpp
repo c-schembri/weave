@@ -9,8 +9,9 @@
 
 static weave::Task<void> messages(weave::Channel<int> &channel, int start)
 {
-  for (int i = 0; i < 256; ++i)
+  for (int i = 0; i < 256; ++i) {
     co_await channel.send(start + i);
+  }
 }
 
 static weave::Task<void> collect(weave::Channel<int> &channel, std::array<std::atomic<int>, 1024> &counts)
@@ -52,16 +53,19 @@ TEST_CASE("Channels and semaphore cancellation races drain across both runtime l
         senders.push_back(std::move(*sender));
       }
 
-      for (auto &sender : senders)
+      for (auto &sender : senders) {
         CHECK(std::move(sender).get());
+      }
 
       channel.close();
 
-      for (auto &receiver : receivers)
+      for (auto &receiver : receivers) {
         CHECK(std::move(receiver).get());
+      }
 
-      for (const auto &count : counts)
+      for (const auto &count : counts) {
         CHECK(count == 1);
+      }
 
       weave::Semaphore semaphore(1);
       for (int i = 0; i < 128; ++i) {

@@ -66,8 +66,9 @@ struct SocketIoAwaiter {
 
     void operator()() const noexcept
     {
-      if (!CancelIoEx(socket, operation))
+      if (!CancelIoEx(socket, operation)) {
         detail::require(GetLastError() == ERROR_NOT_FOUND);
+      }
     }
   };
 
@@ -101,8 +102,9 @@ struct SocketIoAwaiter {
     // Exclude shutdown cancellation until the operation has been submitted.
     std::shared_lock submission(io.io_mutex_, std::defer_lock);
 
-    if (io.scheduler_group_)
+    if (io.scheduler_group_) {
       submission.lock();
+    }
 
     if (io.stopping_.load(std::memory_order_relaxed)) {
       operation.error = win_error(ERROR_OPERATION_ABORTED);
@@ -129,22 +131,40 @@ struct SocketIoAwaiter {
 #if defined(WEAVE_PROFILE_RUNTIME)
       detail::IoAccess::count(ctx, io.metrics_.read_calls);
 #endif
-      if (kind == receive_from)
+      if (kind == receive_from) {
         result = WSARecvFrom(
-          socket, &buffer, 1, &bytes, &flags, endpoint->data(), &endpoint->size, &operation.overlapped, nullptr);
-      else
+          socket,
+          &buffer,
+          1,
+          &bytes,
+          &flags,
+          endpoint->data(),
+          &endpoint->size,
+          &operation.overlapped,
+          nullptr);
+      } else {
         result = WSARecv(socket, &buffer, 1, &bytes, &flags, &operation.overlapped, nullptr);
+      }
       break;
     case send:
     case send_to:
 #if defined(WEAVE_PROFILE_RUNTIME)
       detail::IoAccess::count(ctx, io.metrics_.write_calls);
 #endif
-      if (kind == send_to)
+      if (kind == send_to) {
         result = WSASendTo(
-          socket, &buffer, 1, &bytes, 0, endpoint->data(), endpoint->size, &operation.overlapped, nullptr);
-      else
+          socket,
+          &buffer,
+          1,
+          &bytes,
+          0,
+          endpoint->data(),
+          endpoint->size,
+          &operation.overlapped,
+          nullptr);
+      } else {
         result = WSASend(socket, &buffer, 1, &bytes, 0, &operation.overlapped, nullptr);
+      }
       break;
     case accept: {
       auto succeeded = accept_fn(
@@ -172,10 +192,12 @@ struct SocketIoAwaiter {
     const auto submission_time = std::chrono::steady_clock::now() - submission_start;
     const auto submission_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(submission_time).count();
     detail::IoAccess::count(ctx, io.metrics_.submission_ns, submission_ns);
-    if (kind == receive || kind == receive_from)
+    if (kind == receive || kind == receive_from) {
       detail::IoAccess::count(ctx, io.metrics_.read_submission_ns, submission_ns);
-    if (kind == send || kind == send_to)
+    }
+    if (kind == send || kind == send_to) {
       detail::IoAccess::count(ctx, io.metrics_.write_submission_ns, submission_ns);
+    }
 #endif
     if (result != 0) {
       if (error != WSA_IO_PENDING) {
@@ -184,8 +206,9 @@ struct SocketIoAwaiter {
       }
     }
 #if defined(WEAVE_PROFILE_RUNTIME)
-    if (result == 0)
+    if (result == 0) {
       detail::IoAccess::count(ctx, io.metrics_.immediate_successes);
+    }
 #endif
     if (result == 0 && skip_success) {
       operation.transferred = bytes;
@@ -220,20 +243,26 @@ struct SocketIoAwaiter {
     // Keep the socket alive through error translation, before the awaiter's guard is released.
     if (operation.failed) {
       DWORD flags = 0, transferred = 0;
-      if (!WSAGetOverlappedResult(socket, &operation.overlapped, &transferred, FALSE, &flags))
+      if (!WSAGetOverlappedResult(socket, &operation.overlapped, &transferred, FALSE, &flags)) {
         operation.error = last_error();
+      }
     }
 
-    if (operation.error.value() == ERROR_OPERATION_ABORTED && (cancellation->stop_requested() || ctx.stop_requested()))
+    if (operation.error.value() == ERROR_OPERATION_ABORTED &&
+      (cancellation->stop_requested() || ctx.stop_requested())) {
       operation.error = std::make_error_code(std::errc::operation_canceled);
-    if (operation.error)
+    }
+    if (operation.error) {
       return std::unexpected(operation.error);
+    }
 #if defined(WEAVE_PROFILE_RUNTIME)
     auto &io = detail::IoAccess::state(ctx);
-    if (kind == receive || kind == receive_from)
+    if (kind == receive || kind == receive_from) {
       detail::IoAccess::count(ctx, io.metrics_.read_bytes, operation.transferred);
-    if (kind == send || kind == send_to)
+    }
+    if (kind == send || kind == send_to) {
       detail::IoAccess::count(ctx, io.metrics_.write_bytes, operation.transferred);
+    }
 #endif
     return operation.transferred;
   }

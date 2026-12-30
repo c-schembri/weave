@@ -48,8 +48,9 @@ static void cancel_query(PGconn *connection)
     connection,
     [](void *state, const PGresult *notice) {
       auto *message = PQresultErrorField(notice, PG_DIAG_MESSAGE_PRIMARY);
-      if (message && std::string_view{message} == "native_direct_cancel_ready")
+      if (message && std::string_view{message} == "native_direct_cancel_ready") {
         static_cast<std::atomic<bool> *>(state)->store(true);
+      }
     },
     &ready);
   Cancel cancel{PQcancelCreate(connection), PQcancelFinish};
@@ -58,10 +59,12 @@ static void cancel_query(PGconn *connection)
   std::atomic<bool> canceled{false};
   std::thread worker{[&] {
     auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{5};
-    while (!ready && std::chrono::steady_clock::now() < deadline)
+    while (!ready && std::chrono::steady_clock::now() < deadline) {
       std::this_thread::sleep_for(std::chrono::milliseconds{10});
-    if (ready)
+    }
+    if (ready) {
       canceled = PQcancelBlocking(cancel.get()) == 1;
+    }
   }};
   Result result{
     PQexec(connection, "DO $$BEGIN RAISE NOTICE 'native_direct_cancel_ready'; PERFORM pg_sleep(6); END$$"),
@@ -140,8 +143,9 @@ int main()
       static_cast<const char *>(nullptr)};
 
     Connection connection{PQconnectdbParams(keys.data(), values.data(), 0), PQfinish};
-    if (PQstatus(connection.get()) != CONNECTION_OK)
+    if (PQstatus(connection.get()) != CONNECTION_OK) {
       std::fprintf(stderr, "%s", PQerrorMessage(connection.get()));
+    }
     query(connection.get());
     PQreset(connection.get());
     query(connection.get());

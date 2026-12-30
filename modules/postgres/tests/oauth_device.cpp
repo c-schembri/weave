@@ -43,8 +43,9 @@ static void json_checks()
     "host\",\"expires_in\":5,\"error\":\"bad\"}",
     "{\"device_code\":\"x\",\"user_code\":\"x\",\"verification_uri\":\"https://"
     "host\",\"expires_in\":5,\"interval\":0,\"inter\\u0076al\":1}"};
-  for (auto json : invalid_grants)
+  for (auto json : invalid_grants) {
     check(!wire::oauth_grant(bytes(json)), "Invalid grant rejected");
+  }
   const std::array invalid_tokens{
     "{}",
     "{\"access_token\":\"abc\",\"token_type\":\"DPoP\"}",
@@ -53,8 +54,9 @@ static void json_checks()
     "{\"access_token\":\"abc\",\"token_type\":\"Bearer\",\"expires_in\":-1}",
     "{\"access_token\":\"abc\",\"token_type\":\"Bearer\",\"scope\":\"a  b\"}",
     "{\"access_token\":\"abc\",\"token_type\":\"Bearer\",\"access_\\u0074oken\":\"abc\"}"};
-  for (auto json : invalid_tokens)
+  for (auto json : invalid_tokens) {
     check(!wire::oauth_poll(bytes(json), 200), "Invalid token rejected");
+  }
   check(!pg::OAuthClientSecret::parse(""), "Empty secret rejected");
   check(!pg::OAuthClientSecret::parse(std::string_view{"a\0b", 3}), "NUL secret rejected");
   check(!pg::OAuthClientSecret::parse("\xff"), "Invalid UTF8 secret rejected");
@@ -162,16 +164,18 @@ static weave::Task<void> acquire(pg::OAuthProvider provider, pg::OAuthRequest re
   if (expected) {
     check(!token && token.error() == expected, "Expected provider failure");
   } else {
-    if (!token)
+    if (!token) {
       std::fprintf(stderr, "provider: %s\n", token.error().message().c_str());
+    }
     check(bool(token) && token->value() == "abc", "Native token acquisition");
   }
 }
 
 static weave::Task<void> wait_for_prompt(std::shared_ptr<Counts> counts)
 {
-  while (counts->prompts == 0)
+  while (counts->prompts == 0) {
     co_await weave::sleep_for(1ms);
+  }
 }
 
 static weave::Task<pg::OAuthToken> join(weave::JoinHandle<pg::OAuthToken> job)
@@ -201,8 +205,9 @@ int main()
     check(prompt.verification_uri().starts_with("https://"), "Prompt verification URI");
     check(!prompt.verification_uri_complete().empty(), "Prompt complete URI");
     check(prompt.expires_at() > std::chrono::steady_clock::now(), "Prompt expiry");
-    if (mode == "handler_error")
+    if (mode == "handler_error") {
       co_await weave::fail(std::errc::permission_denied);
+    }
     if (mode == "prompt_cancel" || mode == "shutdown") {
       counts->prompt_storage.emplace(prompt.user_code());
       co_await weave::sleep_for(5s);
@@ -215,34 +220,43 @@ int main()
     check(bool(secret), "Secret owner");
     options.client_secret = std::move(*secret);
   }
-  if (mode == "timeout_retry")
+  if (mode == "timeout_retry") {
     options.request_timeout = 1s;
+  }
   if (mode == "request_override") {
     auto fallback = pg::OAuthClientSecret::parse("wrong-provider-default");
     check(bool(fallback), "Provider default");
     options.client_secret = std::move(*fallback);
   }
-  if (mode == "request_basic")
+  if (mode == "request_basic") {
     options.client_auth = pg::OAuthClientAuth::client_secret_basic;
-  if (mode == "request_post" || mode == "missing_post")
+  }
+  if (mode == "request_post" || mode == "missing_post") {
     options.client_auth = pg::OAuthClientAuth::client_secret_post;
-  if (mode == "request_none")
+  }
+  if (mode == "request_none") {
     options.client_auth = pg::OAuthClientAuth::none;
+  }
   auto provider = pg::OAuthProvider::device(std::move(handler), std::move(options));
   check(bool(provider), "Native provider factory");
   auto ctx = weave::Context::create();
   check(bool(ctx), "Context");
   std::error_code expected;
-  if (mode == "mismatch")
+  if (mode == "mismatch") {
     expected = pg::Error::authentication;
-  if (mode == "denied")
+  }
+  if (mode == "denied") {
     expected = std::make_error_code(std::errc::permission_denied);
-  if (mode == "handler_error")
+  }
+  if (mode == "handler_error") {
     expected = std::make_error_code(std::errc::permission_denied);
-  if (mode == "expired" || mode == "expiry" || mode == "stale")
+  }
+  if (mode == "expired" || mode == "expiry" || mode == "stale") {
     expected = std::make_error_code(std::errc::timed_out);
-  if (mode == "request_none" || mode.starts_with("missing_"))
+  }
+  if (mode == "request_none" || mode.starts_with("missing_")) {
     expected = std::make_error_code(std::errc::invalid_argument);
+  }
   if (mode == "shutdown") {
     std::optional<weave::JoinHandle<pg::OAuthToken>> retained;
     auto job = ctx->spawn(provider->request(request(issuer)));
@@ -280,8 +294,9 @@ int main()
         check(bool(job), "Concurrent spawn");
         jobs.push_back(std::move(*job));
       }
-      for (auto &job : jobs)
+      for (auto &job : jobs) {
         check(bool(std::move(job).get()), "Concurrent acquisition");
+      }
       runtime->join();
     }
 #else
@@ -292,10 +307,12 @@ int main()
     check(bool(result), "Provider graph completion");
   }
   unsigned expected_prompts = 1;
-  if (mode == "mismatch" || mode == "stale" || mode == "request_none" || mode.starts_with("missing_"))
+  if (mode == "mismatch" || mode == "stale" || mode == "request_none" || mode.starts_with("missing_")) {
     expected_prompts = 0;
-  if (mode == "concurrent_secret")
+  }
+  if (mode == "concurrent_secret") {
     expected_prompts = 64;
+  }
   check(counts->prompts == expected_prompts, "Prompt count");
   std::cout << "native device provider passed " << mode << " prompts=" << counts->prompts << std::endl;
 }

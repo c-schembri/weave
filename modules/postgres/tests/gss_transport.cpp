@@ -67,15 +67,17 @@ static weave::Task<void> native_peer(weave::TcpListener &listener, std::string m
     reply.bytes.clear();
     if (mode == "native-zero" || mode == "native-oversized" || mode == "native-corrupt") {
       reply.integer(mode == "native-zero" ? 0 : mode == "native-oversized" ? 65533 : 3);
-      if (mode == "native-corrupt")
+      if (mode == "native-corrupt") {
         reply.raw("bad");
+      }
       co_await client.write_all(reply.bytes);
     } else {
       pg::test::GssAcceptor server;
       co_await check(server.start());
       auto proof = server.accept(token);
-      if (!proof)
+      if (!proof) {
         co_await weave::fail(proof.error());
+      }
       co_await check(server.complete && !proof->empty());
       reply.integer(static_cast<weave::u32>(proof->size()));
       reply.raw(*proof);
@@ -102,14 +104,18 @@ static weave::Task<void> native_peer(weave::TcpListener &listener, std::string m
         reply.raw("bad");
       } else {
         auto record = server.wrap(message.bytes, mode != "integrity-only");
-        if (!record)
+        if (!record) {
           co_await weave::fail(record.error());
-        if (mode == "gap")
+        }
+        if (mode == "gap") {
           record = server.wrap(message.bytes);
-        if (!record)
+        }
+        if (!record) {
           co_await weave::fail(record.error());
-        if (mode == "tamper")
+        }
+        if (mode == "tamper") {
           record->back() ^= std::byte{1};
+        }
         reply.integer(static_cast<weave::u32>(record->size()));
         reply.raw(*record);
         if (mode == "replay") {
@@ -119,8 +125,9 @@ static weave::Task<void> native_peer(weave::TcpListener &listener, std::string m
       }
       co_await client.write_all(reply.bytes);
       if (mode == "partial-header" || mode == "partial-body") {
-        if (auto status = client.shutdown_send(); !status)
+        if (auto status = client.shutdown_send(); !status) {
           co_await weave::fail(status.error());
+        }
       }
     }
   }
@@ -150,20 +157,23 @@ static weave::Task<void> hostile_transport(weave::Context &context, pg::Options 
   for (const auto &mode : modes) {
     std::fprintf(stderr, "hostile=%s\n", mode);
     auto listener = weave::tcp::listen(context, "127.0.0.1", 0);
-    if (!listener)
+    if (!listener) {
       co_await weave::fail(listener.error());
+    }
     options.hosts[0].port = listener->local_port();
     options.gss_encryption = std::string_view{mode} == "decline-require" ? pg::GssEncryption::require
                                                                          : pg::GssEncryption::prefer;
     options.authentication.methods.clear();
     auto peer = context.spawn(native_peer(*listener, mode));
-    if (!peer)
+    if (!peer) {
       co_await weave::fail(peer.error());
+    }
     pg::Diagnostic diagnostic;
     auto connection = co_await weave::as_result(pg::connect(options, diagnostic));
     if (std::string_view{mode} == "decline-prefer") {
-      if (!connection)
+      if (!connection) {
         co_await weave::fail(connection.error());
+      }
       co_await check(!connection->gss_encrypted());
       co_await connection->disconnect();
     } else {
@@ -213,14 +223,17 @@ static weave::Task<void> fallback(weave::Context &context, pg::GssContext provid
   fixture::Certificates certificates;
   auto server = weave::TlsContext::server(
     {.certificate_file = certificates.leaf, .private_key_file = certificates.private_key});
-  if (!server)
+  if (!server) {
     co_await weave::fail(server.error());
+  }
   auto listener = weave::tcp::listen(context, "127.0.0.1", 0);
-  if (!listener)
+  if (!listener) {
     co_await weave::fail(listener.error());
+  }
   auto peer = context.spawn(fallback_peer(*listener, *server));
-  if (!peer)
+  if (!peer) {
     co_await weave::fail(peer.error());
+  }
   pg::Options options{.host = "localhost", .port = listener->local_port(), .user = "client"};
   options.hosts = {{.name = "localhost", .port = options.port, .address = *weave::IpAddress::parse("127.0.0.1")}};
   options.gss = provider;
@@ -254,12 +267,14 @@ static weave::Task<void> no_failover(weave::Context &context, pg::GssContext pro
 {
   auto stalled = weave::tcp::listen(context, "127.0.0.1", 0);
   auto other = weave::tcp::listen(context, "127.0.0.1", 0);
-  if (!stalled || !other)
+  if (!stalled || !other) {
     co_await weave::fail(std::errc::io_error);
+  }
   auto first = context.spawn(stalled_peer(*stalled));
   auto second = context.spawn(second_peer(*other));
-  if (!first || !second)
+  if (!first || !second) {
     co_await weave::fail(std::errc::io_error);
+  }
   pg::Options options{.user = "client", .plaintext = true, .connect_timeout = 100ms};
   auto address = *weave::IpAddress::parse("127.0.0.1");
   options.hosts = {
@@ -271,8 +286,9 @@ static weave::Task<void> no_failover(weave::Context &context, pg::GssContext pro
   second->cancel();
   auto attempted = co_await weave::as_result(std::move(*second));
   co_await std::move(*first);
-  if (connected)
+  if (connected) {
     co_await check(false);
+  }
   std::fprintf(stderr, "connect=%s second-attempt=%d\n", connected.error().message().c_str(), attempted.has_value());
   co_await check(connected.error() == std::errc::timed_out);
   co_await check(!attempted && attempted.error() == std::errc::operation_canceled);
@@ -289,12 +305,14 @@ static weave::Task<void> encrypted_login(pg::Options options, bool full)
   auto large = co_await connection.execute(std::move(statement));
   co_await check(large.rows.size() == 1 && large.rows[0][0].bytes() == std::string(200000, 'x'));
   std::vector<pg::Command> commands;
-  for (unsigned index = 0; index < 16; ++index)
+  for (unsigned index = 0; index < 16; ++index) {
     commands.push_back({.sql = "SELECT repeat('b',8192)"});
+  }
   auto batch = co_await connection.batch(std::move(commands));
   co_await check(batch.size() == 16);
-  for (const auto &outcome : batch)
+  for (const auto &outcome : batch) {
     co_await check(outcome.result && outcome.result->rows[0][0].bytes() == std::string(8192, 'b'));
+  }
 
   if (full) {
     auto parameter = std::string(300000, 'p');
@@ -307,8 +325,9 @@ static weave::Task<void> encrypted_login(pg::Options options, bool full)
     co_await connection.end_copy();
     co_await connection.start_copy("COPY protected_copy TO STDOUT");
     std::string copied;
-    while (auto chunk = co_await connection.read_copy())
+    while (auto chunk = co_await connection.read_copy()) {
       copied.append(reinterpret_cast<const char *>(chunk->data()), chunk->size());
+    }
     co_await check(copied == lines);
     co_await connection.reset(options);
     co_await check(connection.gss_encrypted());
@@ -333,8 +352,9 @@ static weave::Task<void> encrypted_cancel(pg::Options options)
 {
   auto connection = co_await pg::connect(options);
   auto handle = connection.cancel_handle();
-  if (!handle)
+  if (!handle) {
     co_await weave::fail(handle.error());
+  }
   co_await weave::when_all(interrupted(connection), dispatch(*handle));
   co_await handle->request();
   auto pending = connection.request_cancel();
@@ -357,8 +377,9 @@ static weave::Task<void> rejected_login(pg::Options options, std::string mode)
   pg::Diagnostic diagnostic;
   auto result = co_await weave::as_result(pg::connect(options, diagnostic));
   co_await check(!result);
-  if (mode == "missing" || mode == "wrong-service")
+  if (mode == "missing" || mode == "wrong-service") {
     co_await check(!diagnostic.message().empty());
+  }
 }
 
 static weave::Task<void> single_slot(pg::Options options)
@@ -366,8 +387,9 @@ static weave::Task<void> single_slot(pg::Options options)
   auto connection = co_await pg::connect(options);
   co_await connection.reset(options);
   co_await check(answer(co_await connection.execute("SELECT 42")));
-  if (auto closed = connection.close(); !closed)
+  if (auto closed = connection.close(); !closed) {
     co_await weave::fail(closed.error());
+  }
   co_await connection.reset(options);
   co_await check(connection.gss_encrypted());
   co_await connection.disconnect();
@@ -379,10 +401,11 @@ static weave::Task<void> interrupt_record(weave::CancelSource &source, RecordCou
 {
   for (unsigned attempt = 0; attempt < 1000; ++attempt) {
     if (count() > baseline) {
-      if (stop)
+      if (stop) {
         weave::detail::current_context->request_stop();
-      else
+      } else {
         source.cancel();
+      }
       co_return;
     }
     co_await weave::sleep_for(1ms);
@@ -424,8 +447,9 @@ static weave::Task<void> record_cancellation(pg::Options options, std::string mo
 static int protected_suite(weave::u16 port, const char *cache)
 {
   auto provider = pg::GssContext::create({.workers = 2, .capacity = 64, .credential_cache = cache});
-  if (!provider)
+  if (!provider) {
     return weave::report_error(provider.error());
+  }
   pg::Options options{.host = "localhost", .port = port, .user = "client", .database = "postgres", .plaintext = true};
   options.hosts = {{.name = "localhost", .port = port, .address = *weave::IpAddress::parse("127.0.0.1")}};
   options.gss = *provider;
@@ -433,14 +457,17 @@ static int protected_suite(weave::u16 port, const char *cache)
   options.authentication.methods = {pg::Authentication::gss};
   {
     auto context = weave::Context::create();
-    if (!context)
+    if (!context) {
       return weave::report_error(context.error());
+    }
     auto result = context->run(encrypted_login(options, true));
-    if (!result)
+    if (!result) {
       return weave::report_error(result.error());
+    }
     result = context->run(encrypted_cancel(options));
-    if (!result)
+    if (!result) {
       return weave::report_error(result.error());
+    }
   }
   {
     pg::Diagnostic diagnostic;
@@ -449,132 +476,159 @@ static int protected_suite(weave::u16 port, const char *cache)
       std::fprintf(stderr, "Blocking native diagnostic: %s\n", std::string(diagnostic.message()).c_str());
       return weave::report_error(connection.error());
     }
-    if (!connection->gss_encrypted())
+    if (!connection->gss_encrypted()) {
       return 1;
+    }
     auto result = connection->execute("SELECT 42");
-    if (!result || !answer(*result))
+    if (!result || !answer(*result)) {
       return 1;
-    if (!connection->reset(options) || !connection->disconnect())
+    }
+    if (!connection->reset(options) || !connection->disconnect()) {
       return 1;
+    }
   }
   std::optional<weave::Task<void>> pending;
   {
     auto context = weave::Context::create();
-    if (!context)
+    if (!context) {
       return weave::report_error(context.error());
+    }
     auto owned = context->run(owning_cancel(options));
-    if (!owned)
+    if (!owned) {
       return weave::report_error(owned.error());
+    }
     pending.emplace(std::move(*owned));
   }
   {
     auto context = weave::Context::create();
-    if (!context)
+    if (!context) {
       return weave::report_error(context.error());
+    }
     auto result = context->run(std::move(*pending));
-    if (!result)
+    if (!result) {
       return weave::report_error(result.error());
+    }
   }
 #if defined(WEAVE_POSTGRES_TEST_RUNTIME)
   const std::array schedulers{weave::Scheduler::worker_affine, weave::Scheduler::work_stealing};
   for (auto scheduler : schedulers) {
     auto runtime = weave::Runtime::create({.workers = 4, .scheduler = scheduler});
-    if (!runtime)
+    if (!runtime) {
       return weave::report_error(runtime.error());
+    }
     std::vector<weave::JoinHandle<void>> jobs;
     for (unsigned index = 0; index < 32; ++index) {
       auto job = runtime->spawn(encrypted_login(options, false));
-      if (!job)
+      if (!job) {
         return weave::report_error(job.error());
+      }
       jobs.push_back(std::move(*job));
     }
     for (auto &job : jobs) {
       auto result = std::move(job).get();
-      if (!result)
+      if (!result) {
         return weave::report_error(result.error());
+      }
     }
   }
 #endif
   auto single = pg::GssContext::create({.workers = 1, .capacity = 1, .credential_cache = cache});
-  if (!single)
+  if (!single) {
     return weave::report_error(single.error());
+  }
   options.gss = *single;
   auto context = weave::Context::create();
-  if (!context)
+  if (!context) {
     return weave::report_error(context.error());
+  }
   auto result = context->run(single_slot(options));
-  if (!result)
+  if (!result) {
     return weave::report_error(result.error());
+  }
   std::puts("Protected real-server transfers, batching, COPY, owning cancellation and single-slot reset passed");
   return 0;
 }
 
 int main(int argc, char **argv)
 {
-  if (argc != 4)
+  if (argc != 4) {
     return 2;
+  }
   std::string mode = argv[2];
   if (mode.starts_with("enc-")) {
     mode.erase(0, 4);
     auto provider = pg::GssContext::create(
       {.workers = 2, .capacity = mode == "saturation" ? 2u : 64u, .credential_cache = argv[3]});
-    if (!provider)
+    if (!provider) {
       return weave::report_error(provider.error());
+    }
     auto port = weave::parse_port(argv[1]);
-    if (!port)
+    if (!port) {
       return 2;
+    }
     pg::Options
       options{.host = "localhost", .port = *port, .user = "client", .database = "postgres", .plaintext = true};
     options.hosts = {{.name = "localhost", .port = *port, .address = *weave::IpAddress::parse("127.0.0.1")}};
     options.gss = *provider;
     options.gss_encryption = mode == "prefer" ? pg::GssEncryption::prefer : pg::GssEncryption::require;
     options.authentication.methods = {pg::Authentication::gss};
-    if (mode == "tls-priority" || mode == "binding")
+    if (mode == "tls-priority" || mode == "binding") {
       options.plaintext = false;
-    if (mode == "binding")
+    }
+    if (mode == "binding") {
       options.channel_binding = pg::ChannelBinding::require;
-    if (mode == "wrong-service")
+    }
+    if (mode == "wrong-service") {
       options.gss_service = "absent_service";
-    if (mode == "policy")
+    }
+    if (mode == "policy") {
       options.authentication.methods = {pg::Authentication::scram_sha256};
-    if (mode == "none")
+    }
+    if (mode == "none") {
       options.authentication.methods = {pg::Authentication::none};
-    if (mode == "excluded")
+    }
+    if (mode == "excluded") {
       options.authentication = {.methods = {pg::Authentication::gss}, .exclude = true};
+    }
 #if defined(WEAVE_POSTGRES_TEST_RUNTIME)
     if (mode == "saturation" || mode == "runtime-cancel") {
       auto runtime = weave::Runtime::create({.workers = 4, .scheduler = weave::Scheduler::work_stealing});
-      if (!runtime)
+      if (!runtime) {
         return weave::report_error(runtime.error());
+      }
       std::vector<weave::JoinHandle<void>> jobs;
       for (unsigned index = 0; index < 32; ++index) {
         auto job = runtime->spawn(
           mode == "runtime-cancel" ? cancellation(options, mode) : encrypted_login(options, false));
-        if (!job)
+        if (!job) {
           return weave::report_error(job.error());
+        }
         jobs.push_back(std::move(*job));
       }
       unsigned rejected = 0;
       unsigned completed = 0;
       for (auto &job : jobs) {
         auto result = std::move(job).get();
-        if (!result && mode == "saturation" && result.error() == std::errc::no_buffer_space)
+        if (!result && mode == "saturation" && result.error() == std::errc::no_buffer_space) {
           ++rejected;
-        else if (!result)
+        } else if (!result) {
           return weave::report_error(result.error());
-        else
+        } else {
           ++completed;
+        }
       }
       return mode == "saturation" && (!rejected || !completed) ? 1 : 0;
     }
 #endif
     auto context = weave::Context::create();
-    if (!context)
+    if (!context) {
       return weave::report_error(context.error());
+    }
     const bool cancelled = mode == "cancel" || mode == "pre-cancel" || mode == "context-stop";
     const bool rejected = mode == "missing" || mode == "wrong-service" || mode == "binding" || mode == "policy";
-    if (mode == "normal")
+    if (mode == "normal") {
       return protected_suite(*port, argv[3]);
+    }
     const bool record = mode.starts_with("wrap-") || mode.starts_with("unwrap-");
     auto operation = mode == "no-failover" ? no_failover(*context, *provider)
       : mode == "fallback"                 ? fallback(*context, *provider)
@@ -584,8 +638,9 @@ int main(int argc, char **argv)
       : rejected                           ? rejected_login(options, mode)
                                            : encrypted_login(options, false);
     auto result = context->run(std::move(operation));
-    if (mode == "context-stop" || mode == "wrap-stop" || mode == "unwrap-stop")
+    if (mode == "context-stop" || mode == "wrap-stop" || mode == "unwrap-stop") {
       return !result && result.error() == std::errc::operation_canceled ? 0 : 1;
+    }
     return result ? 0 : weave::report_error(result.error());
   }
   return 2;

@@ -39,14 +39,16 @@ static us_socket_t *flush(us_socket_t *socket)
     const int size = static_cast<int>((std::min)(state.pending.size() - state.offset, std::size_t{65536}));
     const int sent = us_socket_write(ssl, socket, state.pending.data() + state.offset, size, 0);
     state.offset += static_cast<std::size_t>(sent);
-    if (sent < size)
+    if (sent < size) {
       return socket; // on_writable resumes the unsent tail.
+    }
   }
 
   state.pending.clear();
   state.offset = 0;
-  if (state.eof)
+  if (state.eof) {
     return us_socket_close(ssl, socket, 0, nullptr);
+  }
 
   return socket;
 }

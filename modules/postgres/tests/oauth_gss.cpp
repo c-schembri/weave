@@ -78,10 +78,12 @@ static pg::OAuthProvider provider(std::shared_ptr<Counts> counts, weave::TlsCont
     [counts](const pg::OAuthRequest &request) noexcept -> weave::Result<std::optional<pg::OAuthToken>> {
     ++counts->lookups;
     if (request.user != "weave" || request.database != "postgres" || request.scope != "read write" ||
-      !request.scope_explicit || !request.client_secret || request.client_secret->value() != "s:e c+/&=")
+      !request.scope_explicit || !request.client_secret || request.client_secret->value() != "s:e c+/&=") {
       return std::unexpected(std::make_error_code(std::errc::bad_message));
-    if (counts->phase == Phase::miss || counts->phase == Phase::stalled)
+    }
+    if (counts->phase == Phase::miss || counts->phase == Phase::stalled) {
       return std::optional<pg::OAuthToken>{};
+    }
     auto token = pg::OAuthToken::parse(counts->phase == Phase::rejected ? "rejected" : "abc");
     return std::optional{std::move(*token)};
   };
@@ -182,8 +184,9 @@ static weave::Task<void> dispatch(pg::Options options, pg::CancelHandle handle, 
   for (;;) {
     auto activity = co_await monitor.execute(query);
     check(activity.rows.size() == 1, "Target backend remains live");
-    if (activity.rows[0][0].bytes() == "t")
+    if (activity.rows[0][0].bytes() == "t") {
       break;
+    }
     co_await weave::sleep_for(1ms);
   }
   co_await handle.request();
@@ -210,8 +213,9 @@ static weave::Task<void> cancel_session(pg::Options options)
 
 static weave::Task<void> waiting(std::shared_ptr<Counts> counts)
 {
-  while (!counts->entered.load())
+  while (!counts->entered.load()) {
     co_await weave::sleep_for(1ms);
+  }
 }
 
 static weave::Task<wire::Bytes> packet(weave::TcpStream &client)
@@ -360,8 +364,9 @@ static weave::Task<void> downgrade(weave::Context &ctx, pg::Options options)
   unsigned acquisitions = 0;
   auto oauth = pg::OAuthProvider::create(
     [&counts, &acquisitions](pg::OAuthRequest) noexcept -> weave::Task<pg::OAuthToken> {
-      while (!counts.discovery_closed)
+      while (!counts.discovery_closed) {
         co_await weave::sleep_for(1ms);
+      }
       ++acquisitions;
       co_return std::move(*pg::OAuthToken::parse("abc"));
     });
@@ -496,7 +501,8 @@ int main()
     "Downgrade controls");
   counts->phase = Phase::hit;
   auto cancelled = ctx->run(weave::timeout(10s, cancel_session(configuration(*port, issuer, *gss, oauth))));
-  if (!cancelled)
+  if (!cancelled) {
     return weave::report_error(cancelled.error());
+  }
   std::cout << "Combined native GSS/OAuth controls passed" << std::endl;
 }

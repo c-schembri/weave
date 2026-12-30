@@ -44,12 +44,14 @@ using LocalIoAwaiter = detail::SocketIoAwaiter;
 Result<int> make_socket(Context &context)
 {
   detail::IoAccess::check_thread(context);
-  if (context.stop_requested())
+  if (context.stop_requested()) {
     return std::unexpected(std::make_error_code(std::errc::operation_canceled));
+  }
 
   const auto socket = ::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
-  if (socket < 0)
+  if (socket < 0) {
     return std::unexpected(last_error());
+  }
   auto attached = detail::IoAccess::attach(context, socket, false);
   if (!attached) {
     ::close(socket);
@@ -62,8 +64,9 @@ Result<void> close_socket(Context &context, std::uintptr_t socket)
 {
   return detail::IoAccess::close(context, socket, [](std::uintptr_t handle) noexcept -> Error {
     // Linux releases the descriptor even if close reports EINTR; never retry it.
-    if (::close(static_cast<int>(handle)) != 0 && errno != EINTR)
+    if (::close(static_cast<int>(handle)) != 0 && errno != EINTR) {
       return last_error();
+    }
     return {};
   });
 }
@@ -82,8 +85,9 @@ Task<LocalListener> local::listen(std::string address, int backlog)
   auto *context = detail::current_context;
   detail::require(context != nullptr);
   auto listener = local::listen(*context, std::move(address), backlog);
-  if (!listener)
+  if (!listener) {
     co_await fail(listener.error());
+  }
   co_return std::move(*listener);
 }
 
@@ -92,20 +96,23 @@ Task<LocalStream> local::connect(Context &context, std::string address)
   detail::IoAccess::check_execution(context);
   co_await cancellation_point();
   auto native = detail::local_socket_address(address);
-  if (!native)
+  if (!native) {
     co_await fail(native.error());
+  }
 
   bool skip_success = false;
   auto socket = make_socket(context);
-  if (!socket)
+  if (!socket) {
     co_await fail(socket.error());
+  }
   LocalStream stream(context, *socket, skip_success);
 
   LocalIoAwaiter operation(LocalIoAwaiter::connect, context, *socket);
   operation.endpoint = &*native;
   auto connected = co_await operation;
-  if (!connected)
+  if (!connected) {
     co_await fail(connected.error());
+  }
 
   co_return std::move(stream);
 }
@@ -113,23 +120,28 @@ Task<LocalStream> local::connect(Context &context, std::string address)
 Result<LocalListener> local::listen(Context &context, std::string address, int backlog)
 {
   detail::IoAccess::check_thread(context);
-  if (backlog <= 0)
+  if (backlog <= 0) {
     return std::unexpected(std::make_error_code(std::errc::invalid_argument));
+  }
   auto native = detail::local_socket_address(address);
-  if (!native)
+  if (!native) {
     return std::unexpected(native.error());
+  }
 
   bool skip_success = false;
   auto socket = make_socket(context);
-  if (!socket)
+  if (!socket) {
     return std::unexpected(socket.error());
+  }
   LocalListener listener(context, *socket, skip_success, std::move(address));
-  if (bind(*socket, native->data(), native->size) != 0)
+  if (bind(*socket, native->data(), native->size) != 0) {
     return std::unexpected(last_error());
+  }
 
   auto native_backlog = backlog;
-  if (::listen(*socket, native_backlog) != 0)
+  if (::listen(*socket, native_backlog) != 0) {
     return std::unexpected(last_error());
+  }
   return listener;
 }
 
@@ -148,12 +160,14 @@ LocalStream::~LocalStream()
 Result<void> LocalStream::close()
 {
   detail::IoAccess::check_thread(*ctx_);
-  if (reading_ || writing_)
+  if (reading_ || writing_) {
     return std::unexpected(busy());
+  }
   if (socket_ != invalid_socket) {
     auto result = close_socket(*ctx_, socket_);
-    if (!result)
+    if (!result) {
       return result;
+    }
     socket_ = invalid_socket;
   }
   return {};
@@ -162,18 +176,21 @@ Result<void> LocalStream::close()
 Result<void> LocalStream::shutdown_send()
 {
   detail::IoAccess::check_thread(*ctx_);
-  if (writing_)
+  if (writing_) {
     return std::unexpected(busy());
-  if (shutdown(static_cast<int>(socket_), SHUT_WR) != 0)
+  }
+  if (shutdown(static_cast<int>(socket_), SHUT_WR) != 0) {
     return std::unexpected(last_error());
+  }
   return {};
 }
 
 Result<void> LocalStream::cancel()
 {
   detail::IoAccess::check_thread(*ctx_);
-  if (socket_ == invalid_socket)
+  if (socket_ == invalid_socket) {
     return std::unexpected(native_error(EBADF));
+  }
   detail::IoAccess::cancel_socket(*ctx_, static_cast<int>(socket_));
   return {};
 }
@@ -181,30 +198,36 @@ Result<void> LocalStream::cancel()
 Task<std::size_t> LocalStream::read(std::span<std::byte> buffer)
 {
   detail::IoAccess::check_execution(*ctx_);
-  if (reading_)
+  if (reading_) {
     co_await fail(busy());
-  if (socket_ == invalid_socket)
+  }
+  if (socket_ == invalid_socket) {
     co_await fail(native_error(EBADF));
-  if (buffer.empty())
+  }
+  if (buffer.empty()) {
     co_return std::size_t{0};
+  }
 
   LocalOperationFlag guard(reading_);
   LocalIoAwaiter operation(LocalIoAwaiter::receive, *ctx_, static_cast<int>(socket_));
   operation.buffer = buffer.data();
   operation.size = static_cast<unsigned>(std::min(buffer.size(), std::size_t{65536}));
   auto result = co_await operation;
-  if (!result)
+  if (!result) {
     co_await fail(result.error());
+  }
   co_return *result;
 }
 
 Task<void> LocalStream::read_exactly(std::span<std::byte> buffer)
 {
   detail::IoAccess::check_execution(*ctx_);
-  if (reading_)
+  if (reading_) {
     co_await fail(busy());
-  if (socket_ == invalid_socket)
+  }
+  if (socket_ == invalid_socket) {
     co_await fail(native_error(EBADF));
+  }
 
   LocalOperationFlag guard(reading_);
   while (!buffer.empty()) {
@@ -212,10 +235,12 @@ Task<void> LocalStream::read_exactly(std::span<std::byte> buffer)
     operation.buffer = buffer.data();
     operation.size = static_cast<unsigned>(std::min(buffer.size(), std::size_t{65536}));
     auto result = co_await operation;
-    if (!result)
+    if (!result) {
       co_await fail(result.error());
-    if (*result == 0)
+    }
+    if (*result == 0) {
       co_await fail(std::errc::connection_reset);
+    }
     buffer = buffer.subspan(*result);
   }
 }
@@ -223,10 +248,12 @@ Task<void> LocalStream::read_exactly(std::span<std::byte> buffer)
 Task<void> LocalStream::write_all(std::span<const std::byte> buffer)
 {
   detail::IoAccess::check_execution(*ctx_);
-  if (writing_)
+  if (writing_) {
     co_await fail(busy());
-  if (socket_ == invalid_socket)
+  }
+  if (socket_ == invalid_socket) {
     co_await fail(native_error(EBADF));
+  }
 
   LocalOperationFlag guard(writing_);
   while (!buffer.empty()) {
@@ -234,10 +261,12 @@ Task<void> LocalStream::write_all(std::span<const std::byte> buffer)
     operation.buffer = const_cast<std::byte *>(buffer.data());
     operation.size = static_cast<unsigned>(std::min(buffer.size(), std::size_t{65536}));
     auto result = co_await operation;
-    if (!result)
+    if (!result) {
       co_await fail(result.error());
-    if (*result == 0)
+    }
+    if (*result == 0) {
       co_await fail(std::errc::broken_pipe);
+    }
     buffer = buffer.subspan(*result);
   }
 }
@@ -247,8 +276,9 @@ Result<std::string> LocalStream::local_address() const
   detail::IoAccess::check_thread(*ctx_);
   sockaddr_un address{};
   socklen_t size = sizeof(address);
-  if (getsockname(static_cast<int>(socket_), reinterpret_cast<sockaddr *>(&address), &size) != 0)
+  if (getsockname(static_cast<int>(socket_), reinterpret_cast<sockaddr *>(&address), &size) != 0) {
     return std::unexpected(last_error());
+  }
   return detail::local_socket_name(address, static_cast<std::size_t>(size));
 }
 
@@ -257,8 +287,9 @@ Result<std::string> LocalStream::peer_address() const
   detail::IoAccess::check_thread(*ctx_);
   sockaddr_un address{};
   socklen_t size = sizeof(address);
-  if (getpeername(static_cast<int>(socket_), reinterpret_cast<sockaddr *>(&address), &size) != 0)
+  if (getpeername(static_cast<int>(socket_), reinterpret_cast<sockaddr *>(&address), &size) != 0) {
     return std::unexpected(last_error());
+  }
   return detail::local_socket_name(address, static_cast<std::size_t>(size));
 }
 
@@ -267,10 +298,12 @@ Result<LocalPeer> LocalStream::peer_credentials() const
   detail::IoAccess::check_thread(*ctx_);
   ucred credentials{};
   socklen_t size = sizeof(credentials);
-  if (getsockopt(static_cast<int>(socket_), SOL_SOCKET, SO_PEERCRED, &credentials, &size) != 0)
+  if (getsockopt(static_cast<int>(socket_), SOL_SOCKET, SO_PEERCRED, &credentials, &size) != 0) {
     return std::unexpected(last_error());
-  if (size != sizeof(credentials) || credentials.pid < 0)
+  }
+  if (size != sizeof(credentials) || credentials.pid < 0) {
     return std::unexpected(std::make_error_code(std::errc::bad_message));
+  }
   return LocalPeer{static_cast<u64>(credentials.pid), credentials.uid, credentials.gid};
 }
 
@@ -290,12 +323,14 @@ LocalListener::~LocalListener()
 Result<void> LocalListener::close()
 {
   detail::IoAccess::check_thread(*ctx_);
-  if (accepting_)
+  if (accepting_) {
     return std::unexpected(busy());
+  }
   if (socket_ != invalid_socket) {
     auto result = close_socket(*ctx_, socket_);
-    if (!result)
+    if (!result) {
       return result;
+    }
     socket_ = invalid_socket;
   }
   return {};
@@ -304,8 +339,9 @@ Result<void> LocalListener::close()
 Result<void> LocalListener::cancel()
 {
   detail::IoAccess::check_thread(*ctx_);
-  if (socket_ == invalid_socket)
+  if (socket_ == invalid_socket) {
     return std::unexpected(native_error(EBADF));
+  }
   detail::IoAccess::cancel_socket(*ctx_, static_cast<int>(socket_));
   return {};
 }
@@ -319,15 +355,18 @@ const std::string &LocalListener::local_address() const noexcept
 Task<LocalStream> LocalListener::accept()
 {
   detail::IoAccess::check_execution(*ctx_);
-  if (accepting_)
+  if (accepting_) {
     co_await fail(busy());
-  if (socket_ == invalid_socket)
+  }
+  if (socket_ == invalid_socket) {
     co_await fail(native_error(EBADF));
+  }
   LocalOperationFlag guard(accepting_);
   LocalIoAwaiter operation(LocalIoAwaiter::accept, *ctx_, static_cast<int>(socket_));
   auto accepted = co_await operation;
-  if (!accepted)
+  if (!accepted) {
     co_await fail(accepted.error());
+  }
   auto socket = static_cast<int>(*accepted);
   auto attached = detail::IoAccess::attach(*ctx_, socket, false);
   if (!attached) {

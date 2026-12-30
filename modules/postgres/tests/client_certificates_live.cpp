@@ -33,13 +33,14 @@ static void check(bool value, std::source_location where = std::source_location:
 
 static void completed(weave::Result<void> result)
 {
-  if (!result)
+  if (!result) {
     std::fprintf(
       stderr,
       "Root failure: category=%s value=%d message=%s\n",
       result.error().category().name(),
       result.error().value(),
       result.error().message().c_str());
+  }
   check(result.has_value());
 }
 
@@ -52,8 +53,9 @@ static std::string scalar(const pg::Results &results, std::size_t column = 0)
 
 static bool sends_identity(const pg::Options &options, bool requests)
 {
-  if (!requests || options.client_certificate == Mode::disable)
+  if (!requests || options.client_certificate == Mode::disable) {
     return false;
+  }
   return options.tls.has_value() || (options.tls_options && !options.tls_options->certificate_file.empty());
 }
 
@@ -64,8 +66,9 @@ static void metadata(pg::ConnectionInfo info, pg::OptionsInfo snapshot, const pg
   check(info.authentication.complete && info.authentication.method == pg::Authentication::scram_sha256);
   check(snapshot.client_certificate == options.client_certificate);
   check(snapshot.tls_negotiation == options.tls_negotiation);
-  if (options.tls_negotiation == pg::TlsNegotiation::direct)
+  if (options.tls_negotiation == pg::TlsNegotiation::direct) {
     check(info.tls->negotiated_protocol == "postgresql");
+  }
 }
 
 static weave::Task<void> cancel_after_notice(pg::Connection &connection)
@@ -141,24 +144,27 @@ static weave::Task<void> session(pg::Options options, bool requests, bool succes
   pg::ConnectionReport report;
   auto connection = co_await weave::as_result(pg::connect(options, report));
   if (!success) {
-    if (connection)
+    if (connection) {
       std::fprintf(
         stderr,
         "Unexpected successful connection: mode=%u strict=%u request=%u\n",
         static_cast<unsigned>(options.client_certificate),
         strict,
         requests);
+    }
     check(!connection);
     check(report.completed && report.attempts.size() == 1);
-    if (strict)
+    if (strict) {
       check(pg::sqlstate(connection.error()) == "28000");
-    else
+    } else {
       check(connection.error() == weave::TlsError::client_certificate_required);
+    }
     co_return;
   }
 
-  if (!connection)
+  if (!connection) {
     std::fprintf(stderr, "Connect failed: %s\n", connection.error().message().c_str());
+  }
   check(connection.has_value());
   auto info = connection->info();
   auto snapshot = connection->configuration();
@@ -217,8 +223,9 @@ static void blocking_cancel(
 {
   auto handle = connection.cancel_handle();
   check(handle.has_value());
-  if (snapshot)
+  if (snapshot) {
     *handle = *snapshot;
+  }
   auto process = connection.backend_process();
   std::atomic<bool> dispatched{false};
   std::optional<std::error_code> failure;
@@ -242,15 +249,18 @@ static void blocking_cancel(
       if (scalar(*active) == "t") {
         phase = "cancel dispatch";
         auto status = handle.request_blocking();
-        if (!status)
+        if (!status) {
           failure = status.error();
-        else
+        } else {
           dispatched = true;
-        if (!failure)
+        }
+        if (!failure) {
           phase = "observer disconnect";
+        }
         auto finish = observer->disconnect();
-        if (!finish && !failure)
+        if (!finish && !failure) {
           failure = finish.error();
+        }
         return;
       }
       std::this_thread::sleep_for(std::chrono::milliseconds{10});
@@ -269,13 +279,14 @@ static void blocking_cancel(
       dispatched.load(),
       phase,
       result ? "successful query" : result.error().message().c_str());
-    if (failure)
+    if (failure) {
       std::fprintf(
         stderr,
         "Worker failure: category=%s value=%d message=%s\n",
         failure->category().name(),
         failure->value(),
         failure->message().c_str());
+    }
   }
   check(dispatched && !failure);
   if (snapshot) {
@@ -328,8 +339,9 @@ static void blocking(pg::Options options, bool requests, bool success)
 int main()
 {
   static fixture::Certificates files;
-  if (OpenSSL_version_num() != OPENSSL_VERSION_NUMBER)
+  if (OpenSSL_version_num() != OPENSSL_VERSION_NUMBER) {
     std::fprintf(stderr, "OpenSSL mismatch: runtime=%lx headers=%lx\n", OpenSSL_version_num(), OPENSSL_VERSION_NUMBER);
+  }
   check(OpenSSL_version_num() == OPENSSL_VERSION_NUMBER);
   std::printf("%s\n%s\n%s\n", files.ca.c_str(), files.leaf.c_str(), files.private_key.c_str());
   std::fflush(stdout);
@@ -358,8 +370,9 @@ int main()
   for (auto negotiation : negotiations) {
     for (auto mode : modes) {
       for (std::string_view identity : identities) {
-        if (identity == "ignored" && mode != Mode::disable)
+        if (identity == "ignored" && mode != Mode::disable) {
           continue;
+        }
         pg::Options options;
         options.host = "localhost";
         options.port = *port;
@@ -425,8 +438,9 @@ int main()
                 check(job.has_value());
                 jobs.push_back(std::move(*job));
               }
-              for (auto &job : jobs)
+              for (auto &job : jobs) {
                 completed(std::move(job).get());
+              }
               expected_cancellations += 8;
             }
           }
@@ -436,8 +450,9 @@ int main()
           options.user = "weave_mtls";
           bool strict_success = mode == Mode::allow;
           completed(ctx->run(session(options, requests, strict_success, true)));
-          if (strict_success)
+          if (strict_success) {
             ++expected_cancellations;
+          }
         }
       }
     }

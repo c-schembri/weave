@@ -65,10 +65,12 @@ TEST_CASE("Frame cache has a bounded capacity and bypasses oversized or over-ali
   const std::array<std::size_t, 5> capacities{128, 256, 512, 1024, 2048};
   for (auto size : capacities) {
     std::vector<void *> live;
-    for (std::size_t i = 0; i < FrameCache::bucket_limit + 10; ++i)
+    for (std::size_t i = 0; i < FrameCache::bucket_limit + 10; ++i) {
       live.push_back(cache.allocate(size));
-    for (auto *memory : live)
+    }
+    for (auto *memory : live) {
       cache.deallocate(memory, size);
+    }
   }
   CHECK(cache.cached_frames() == capacities.size() * FrameCache::bucket_limit);
   cache.clear();
@@ -88,8 +90,9 @@ TEST_CASE("Frame cache has a bounded capacity and bypasses oversized or over-ali
 WEAVE_TEST_NOINLINE static weave::Task<std::size_t> checksum(std::span<std::byte> bytes)
 {
   std::size_t sum = 0;
-  for (auto value : bytes)
+  for (auto value : bytes) {
     sum += std::to_integer<unsigned>(value);
+  }
   co_return sum;
 }
 
@@ -231,8 +234,9 @@ TEST_CASE("An earlier TLS destructor creates a lazy task after frame cache clean
   CHECK(cleaned.registered);
   CHECK(cleaned.cached == 0);
   REQUIRE(task.has_value());
-  if (!task)
+  if (!task) {
     return;
+  }
   CHECK(calls == 0);
   CHECK(destroyed == 0);
   CHECK(complete(std::move(*task)) == 42);
@@ -286,8 +290,9 @@ TEST_CASE("Coroutine frames can outlive their creation thread and destroy parame
   CHECK(complete(large_frame(std::byte{3})) == 8192 * 3);
   auto aligned = complete(aligned_frame(17));
   REQUIRE(aligned);
-  if (!aligned)
+  if (!aligned) {
     return;
+  }
   CHECK(aligned->value == 17);
 }
 

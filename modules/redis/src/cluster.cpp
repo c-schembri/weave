@@ -17,17 +17,20 @@ Result<Value> raw(Value value)
 
 Result<std::optional<std::string>> optional_text(Value value)
 {
-  if (value.kind == ValueKind::null || value.kind == ValueKind::null_bulk)
+  if (value.kind == ValueKind::null || value.kind == ValueKind::null_bulk) {
     return std::nullopt;
-  if (value.kind != ValueKind::bulk_string)
+  }
+  if (value.kind != ValueKind::bulk_string) {
     return std::unexpected(make_error_code(ClientError::protocol));
+  }
   return std::move(value.text);
 }
 
 Result<void> ok(Value value)
 {
-  if (value.kind != ValueKind::simple_string || value.text != "OK")
+  if (value.kind != ValueKind::simple_string || value.text != "OK") {
     return std::unexpected(make_error_code(ClientError::protocol));
+  }
   return {};
 }
 
@@ -36,25 +39,31 @@ Result<std::optional<u16>> validate_cluster_command(
   const std::vector<std::size_t> &key_indexes,
   const Options &options)
 {
-  if (auto checked = detail::validate_managed_command(command); !checked)
+  if (auto checked = detail::validate_managed_command(command); !checked) {
     return std::unexpected(checked.error());
-  if (key_indexes.size() > options.max_arguments || command.size() > options.max_arguments)
+  }
+  if (key_indexes.size() > options.max_arguments || command.size() > options.max_arguments) {
     return std::unexpected(make_error_code(ClientError::resource_limit));
+  }
 
   std::vector<std::string_view> views;
-  for (const auto &argument : command)
+  for (const auto &argument : command) {
     views.push_back(argument);
-  if (auto size = detail::request_size(views, options); !size)
+  }
+  if (auto size = detail::request_size(views, options); !size) {
     return std::unexpected(size.error());
+  }
 
   std::optional<u16> slot;
   for (auto index : key_indexes) {
-    if (index == 0 || index >= command.size())
+    if (index == 0 || index >= command.size()) {
       return std::unexpected(make_error_code(ClientError::invalid_command));
+    }
 
     const auto current = key_slot(command[index]);
-    if (slot && *slot != current)
+    if (slot && *slot != current) {
       return std::unexpected(make_error_code(ClientError::cross_slot));
+    }
     slot = current;
   }
 
@@ -68,15 +77,17 @@ u16 key_slot(std::string_view key) noexcept
   const auto open = key.find('{');
   if (open != std::string_view::npos) {
     const auto close = key.find('}', open + 1);
-    if (close != std::string_view::npos && close != open + 1)
+    if (close != std::string_view::npos && close != open + 1) {
       key = key.substr(open + 1, close - open - 1);
+    }
   }
 
   u16 crc = 0;
   for (auto letter : key) {
     crc ^= static_cast<u16>(static_cast<unsigned char>(letter)) << 8;
-    for (unsigned bit = 0; bit < 8; ++bit)
+    for (unsigned bit = 0; bit < 8; ++bit) {
       crc = static_cast<u16>((crc & 0x8000) ? (crc << 1) ^ 0x1021 : crc << 1);
+    }
   }
 
   return crc & 16383;
@@ -117,10 +128,12 @@ struct Cluster::Impl {
   Result<void> check() const
   {
     weave::detail::ContextAccess::check_execution(*context);
-    if (closed)
+    if (closed) {
       return std::unexpected(make_error_code(ClientError::closed));
-    if (busy)
+    }
+    if (busy) {
       return std::unexpected(make_error_code(ClientError::busy));
+    }
     return {};
   }
 
@@ -134,8 +147,9 @@ struct Cluster::Impl {
     } else {
       if (nodes.size() == options.max_nodes) {
         if (nodes.front()->connection) {
-          if (auto result = nodes.front()->connection->close(); !result)
+          if (auto result = nodes.front()->connection->close(); !result) {
             co_await fail(result.error());
+          }
         }
         nodes.erase(nodes.begin());
       }
@@ -163,18 +177,22 @@ struct Cluster::Impl {
   {
     std::vector<Server> candidates;
     auto append = [&](const Server &server) {
-      if (std::find(candidates.begin(), candidates.end(), server) == candidates.end())
+      if (std::find(candidates.begin(), candidates.end(), server) == candidates.end()) {
         candidates.push_back(server);
+      }
     };
 
-    for (auto position = nodes.rbegin(); position != nodes.rend(); ++position)
+    for (auto position = nodes.rbegin(); position != nodes.rend(); ++position) {
       append((*position)->server);
-    for (const auto &route : table.routes) {
-      if (route.slots != 0)
-        append(route.server);
     }
-    for (const auto &seed : options.seeds)
+    for (const auto &route : table.routes) {
+      if (route.slots != 0) {
+        append(route.server);
+      }
+    }
+    for (const auto &seed : options.seeds) {
       append(seed);
+    }
 
     Error last = make_error_code(ClientError::closed);
     for (const auto &server : candidates) {
@@ -182,8 +200,9 @@ struct Cluster::Impl {
       Connection::ConnectPhase phase = Connection::ConnectPhase::setup;
       auto selected = co_await as_result(node(server, &phase));
       if (!selected) {
-        if (!Connection::retryable_connect_failure(selected.error(), phase))
+        if (!Connection::retryable_connect_failure(selected.error(), phase)) {
           co_await fail(selected.error());
+        }
         last = selected.error();
         continue;
       }
@@ -201,21 +220,24 @@ struct Cluster::Impl {
 
       if (!reply) {
         auto failure = connection.last_failure();
-        if (failure)
+        if (failure) {
           diagnostic = std::move(*failure);
+        }
 
         // Discovery is read-only; unavailable transports can move to another seed, never TLS/auth/protocol errors.
         const bool transport_lost = reply.error() == std::errc::connection_reset ||
           reply.error() == std::errc::connection_aborted || detail::cluster_unavailable(reply.error());
-        if (!transport_lost)
+        if (!transport_lost) {
           co_await fail(reply.error());
+        }
         last = reply.error();
         continue;
       }
 
       auto parse_topology = [&]() {
-        if (legacy)
+        if (legacy) {
           return detail::cluster_slots(*reply, server, options.max_nodes);
+        }
 
         return detail::cluster_shards(*reply, server, options.max_nodes, options.connection.plaintext);
       };
@@ -244,8 +266,9 @@ struct Cluster::Impl {
 
       ~AskingGuard()
       {
-        if (advanced && !completed)
+        if (advanced && !completed) {
           static_cast<void>(connection.close());
+        }
       }
     } guard{connection};
 
@@ -253,14 +276,16 @@ struct Cluster::Impl {
       guard.advanced = true;
 
       auto reply = co_await connection.execute({"ASKING"});
-      if (auto checked = ok(std::move(reply)); !checked)
+      if (auto checked = ok(std::move(reply)); !checked) {
         co_await fail(checked.error());
+      }
     }
 
     auto result = co_await as_result(connection.execute(command));
     guard.completed = result.has_value() || result.error() == ClientError::server_error;
-    if (!result)
+    if (!result) {
       co_await fail(result.error());
+    }
 
     co_return std::move(*result);
   }
@@ -294,12 +319,14 @@ struct Cluster::Impl {
       }
 
       auto failure = selected->connection->last_failure();
-      if (failure)
+      if (failure) {
         diagnostic = std::move(*failure);
+      }
 
       const bool redirected = diagnostic && (diagnostic->code == "MOVED" || diagnostic->code == "ASK");
-      if (reply.error() != ClientError::server_error || !redirected)
+      if (reply.error() != ClientError::server_error || !redirected) {
         co_await fail(reply.error());
+      }
 
       auto moved = detail::cluster_redirection(*diagnostic, target);
       if (!moved || !slot || moved->slot != *slot) {
@@ -308,11 +335,13 @@ struct Cluster::Impl {
       }
 
       if (!moved->asking) {
-        if (auto updated = table.assign(*slot, moved->server, options.max_nodes); !updated)
+        if (auto updated = table.assign(*slot, moved->server, options.max_nodes); !updated) {
           co_await fail(updated.error());
+        }
       }
-      if (redirects == options.max_redirections)
+      if (redirects == options.max_redirections) {
         co_await fail(make_error_code(ClientError::redirection_limit));
+      }
 
       asking = moved->asking;
       target = std::move(moved->server);
@@ -326,12 +355,14 @@ struct Cluster::Impl {
     for (auto &node : nodes) {
       if (node->connection) {
         auto result = node->connection->close();
-        if (!result && !error)
+        if (!result && !error) {
           error = result.error();
+        }
       }
     }
-    if (error)
+    if (error) {
       return std::unexpected(error);
+    }
 
     return {};
   }
@@ -339,8 +370,9 @@ struct Cluster::Impl {
 
 Cluster::Borrow::Borrow(Cluster &cluster) noexcept : impl(cluster.impl_.get())
 {
-  if (impl)
+  if (impl) {
     impl->borrowers.fetch_add(1, std::memory_order_relaxed);
+  }
 }
 
 Cluster::Borrow::Borrow(Borrow &&other) noexcept : impl(std::exchange(other.impl, nullptr))
@@ -349,8 +381,9 @@ Cluster::Borrow::Borrow(Borrow &&other) noexcept : impl(std::exchange(other.impl
 
 Cluster::Borrow::~Borrow()
 {
-  if (impl)
+  if (impl) {
     impl->borrowers.fetch_sub(1, std::memory_order_relaxed);
+  }
 }
 
 Cluster::Cluster(std::unique_ptr<Impl> impl) noexcept : impl_(std::move(impl))
@@ -373,18 +406,21 @@ Task<Cluster> Cluster::establish(ClusterOptions options)
   const bool invalid_capacity = options.max_nodes == 0 || options.max_nodes > 16384 ||
     options.seeds.size() > options.max_nodes;
   const bool invalid_policy = options.max_redirections > 1024 || options.connection.database != 0;
-  if (options.seeds.empty() || invalid_capacity || invalid_policy)
+  if (options.seeds.empty() || invalid_capacity || invalid_policy) {
     co_await fail(make_error_code(ClientError::invalid_options));
+  }
 
   for (const auto &seed : options.seeds) {
-    if (!detail::valid_server(seed))
+    if (!detail::valid_server(seed)) {
       co_await fail(make_error_code(ClientError::invalid_options));
+    }
   }
 
   options.connection.host = options.seeds.front().host;
   options.connection.port = options.seeds.front().port;
-  if (auto configured = Connection::configure(options.connection); !configured)
+  if (auto configured = Connection::configure(options.connection); !configured) {
     co_await fail(configured.error());
+  }
 
   auto impl = std::make_unique<Impl>(std::move(options));
   co_await impl->discover();
@@ -396,8 +432,9 @@ Task<Cluster> Cluster::connect(ClusterOptions options)
 {
   const auto deadline = options.connection.connect_timeout;
   auto task = establish(std::move(options));
-  if (deadline.count() <= 0)
+  if (deadline.count() <= 0) {
     return task;
+  }
 
   return timeout(deadline, std::move(task));
 }
@@ -409,17 +446,20 @@ Task<T> Cluster::command_impl(
   std::vector<std::size_t> key_indexes,
   Result<T> (*decode)(Value))
 {
-  if (!borrow.impl)
+  if (!borrow.impl) {
     co_await fail(make_error_code(ClientError::closed));
+  }
 
   auto &impl = *borrow.impl;
-  if (auto checked = impl.check(); !checked)
+  if (auto checked = impl.check(); !checked) {
     co_await fail(checked.error());
+  }
 
   co_await cancellation_point();
   auto slot = validate_cluster_command(command, key_indexes, impl.options.connection);
-  if (!slot)
+  if (!slot) {
     co_await fail(slot.error());
+  }
 
   impl.busy = true;
   Impl::Guard guard{impl};
@@ -432,10 +472,11 @@ Task<T> Cluster::command_impl(
     co_await fail(decoded.error());
   }
 
-  if constexpr (std::is_void_v<T>)
+  if constexpr (std::is_void_v<T>) {
     co_return;
-  else
+  } else {
     co_return std::move(*decoded);
+  }
 }
 
 Task<Value> Cluster::execute(Command command, std::vector<std::size_t> key_indexes)
@@ -455,12 +496,14 @@ Task<void> Cluster::set(std::string key, std::string value)
 
 Task<void> Cluster::refresh_impl(Borrow borrow)
 {
-  if (!borrow.impl)
+  if (!borrow.impl) {
     co_await fail(make_error_code(ClientError::closed));
+  }
 
   auto &impl = *borrow.impl;
-  if (auto checked = impl.check(); !checked)
+  if (auto checked = impl.check(); !checked) {
     co_await fail(checked.error());
+  }
 
   co_await cancellation_point();
 
@@ -474,30 +517,35 @@ Task<void> Cluster::refresh_impl(Borrow borrow)
 Task<void> Cluster::refresh()
 {
   auto task = refresh_impl(Borrow{*this});
-  if (!impl_ || impl_->options.connection.connect_timeout.count() <= 0)
+  if (!impl_ || impl_->options.connection.connect_timeout.count() <= 0) {
     return task;
+  }
 
   return timeout(impl_->options.connection.connect_timeout, std::move(task));
 }
 
 Result<std::vector<SlotRange>> Cluster::topology() const
 {
-  if (!impl_ || impl_->closed)
+  if (!impl_ || impl_->closed) {
     return std::unexpected(make_error_code(ClientError::closed));
-  if (impl_->busy)
+  }
+  if (impl_->busy) {
     return std::unexpected(make_error_code(ClientError::busy));
+  }
 
   return impl_->table.snapshot();
 }
 
 Task<void> Cluster::disconnect_impl(Borrow borrow)
 {
-  if (!borrow.impl || borrow.impl->closed)
+  if (!borrow.impl || borrow.impl->closed) {
     co_return;
+  }
 
   auto &impl = *borrow.impl;
-  if (auto checked = impl.check(); !checked)
+  if (auto checked = impl.check(); !checked) {
     co_await fail(checked.error());
+  }
 
   co_await cancellation_point();
 
@@ -514,8 +562,9 @@ Task<void> Cluster::disconnect_impl(Borrow borrow)
   } close{impl};
 
   for (auto &node : impl.nodes) {
-    if (node->connection)
+    if (node->connection) {
       co_await node->connection->disconnect();
+    }
   }
 }
 
@@ -526,10 +575,12 @@ Task<void> Cluster::disconnect()
 
 Result<void> Cluster::close() noexcept
 {
-  if (!impl_)
+  if (!impl_) {
     return {};
-  if (impl_->busy)
+  }
+  if (impl_->busy) {
     return std::unexpected(make_error_code(ClientError::busy));
+  }
   return impl_->close();
 }
 
@@ -540,10 +591,12 @@ bool Cluster::open() const noexcept
 
 Result<std::optional<Failure>> Cluster::last_failure() const
 {
-  if (!impl_)
+  if (!impl_) {
     return std::optional<Failure>{};
-  if (impl_->busy)
+  }
+  if (impl_->busy) {
     return std::unexpected(make_error_code(ClientError::busy));
+  }
   return impl_->diagnostic;
 }
 
@@ -563,12 +616,14 @@ BlockingCluster::~BlockingCluster() = default;
 Result<BlockingCluster> BlockingCluster::connect(ClusterOptions options)
 {
   auto driver = std::make_unique<Driver>();
-  if (!driver->ctx)
+  if (!driver->ctx) {
     return std::unexpected(driver->ctx.error());
+  }
 
   auto cluster = driver->ctx->run(Cluster::connect(std::move(options)));
-  if (!cluster)
+  if (!cluster) {
     return std::unexpected(cluster.error());
+  }
   driver->cluster.emplace(std::move(*cluster));
 
   return BlockingCluster{std::move(driver)};
@@ -612,8 +667,9 @@ Result<void> BlockingCluster::disconnect()
 
 Result<void> BlockingCluster::close() noexcept
 {
-  if (!driver_)
+  if (!driver_) {
     return {};
+  }
   return driver_->cluster->close();
 }
 
@@ -624,8 +680,9 @@ bool BlockingCluster::open() const noexcept
 
 Result<std::optional<Failure>> BlockingCluster::last_failure() const
 {
-  if (!driver_)
+  if (!driver_) {
     return std::optional<Failure>{};
+  }
   return driver_->cluster->last_failure();
 }
 

@@ -25,8 +25,9 @@ TEST_CASE("RESP3 preserves scalar, aggregate, attribute, push and streamed encod
 {
   auto ctx = weave::Context::create();
   REQUIRE(ctx);
-  if (!ctx)
+  if (!ctx) {
     return;
+  }
   const std::vector<std::pair<std::string, ValueKind>> cases{
     {"+OK\r\n", ValueKind::simple_string},
     {"-ERR fixture\r\n", ValueKind::error},
@@ -61,16 +62,18 @@ TEST_CASE("RESP3 preserves scalar, aggregate, attribute, push and streamed encod
     for (auto fragment : fragments) {
       auto value = decode(*ctx, wire, fragment);
       REQUIRE(value);
-      if (!value)
+      if (!value) {
         continue;
+      }
       CHECK(value->kind == kind);
       if (kind == ValueKind::verbatim_string) {
         CHECK(value->format == "txt");
         CHECK(value->text == "hello");
       }
     }
-    for (std::size_t size = 0; size < wire.size(); ++size)
+    for (std::size_t size = 0; size < wire.size(); ++size) {
       CHECK_FALSE(decode(*ctx, std::string_view{wire}.substr(0, size), 3));
+    }
   }
   auto attributes = decode(*ctx, "|1\r\n+first\r\n:1\r\n|1\r\n+second\r\n:2\r\n$3\r\nabc\r\n");
   REQUIRE(attributes);
@@ -84,16 +87,18 @@ TEST_CASE("RESP3 preserves scalar, aggregate, attribute, push and streamed encod
   }
   auto streamed = decode(*ctx, "$?\r\n;3\r\nabc\r\n;2\r\nde\r\n;0\r\n");
   REQUIRE(streamed);
-  if (streamed)
+  if (streamed) {
     CHECK(streamed->text == "abcde");
+  }
 }
 
 TEST_CASE("RESP3 rejects malformed scalar grammars, invalid streams, nested pushes and declared-length attacks")
 {
   auto ctx = weave::Context::create();
   REQUIRE(ctx);
-  if (!ctx)
+  if (!ctx) {
     return;
+  }
   const std::array malformed{
     "_x\r\n",
     "#true\r\n",
@@ -129,16 +134,18 @@ TEST_CASE("RESP3 rejects malformed scalar grammars, invalid streams, nested push
     CHECK_FALSE(decode(*ctx, wire, 1));
   }
   const std::array resp3{"_\r\n", "#t\r\n", ",1\r\n", "%0\r\n", "~0\r\n", "$?\r\n;0\r\n"};
-  for (auto wire : resp3)
+  for (auto wire : resp3) {
     CHECK_FALSE(decode(*ctx, wire, 1, weave::redis::Protocol::resp2));
+  }
 }
 
 TEST_CASE("RESP parser deterministic mutation corpus stays bounded and safe")
 {
   auto ctx = weave::Context::create();
   REQUIRE(ctx);
-  if (!ctx)
+  if (!ctx) {
     return;
+  }
   const std::array seeds{
     "$3\r\nabc\r\n",
     "*2\r\n:42\r\n_\r\n",
@@ -152,10 +159,11 @@ TEST_CASE("RESP parser deterministic mutation corpus stays bounded and safe")
     const auto changes = 1 + random() % 8;
     for (std::size_t index = 0; index < changes; ++index) {
       const auto position = random() % (wire.size() + 1);
-      if (position == wire.size())
+      if (position == wire.size()) {
         wire.push_back(static_cast<char>(random()));
-      else
+      } else {
         wire[position] = static_cast<char>(random());
+      }
     }
     static_cast<void>(decode(*ctx, wire, 1 + random() % 17));
   }

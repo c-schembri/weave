@@ -19,8 +19,9 @@ weave::Task<void> sentinel(std::array<weave::u16, 3> ports, redis::Options sourc
     .max_sentinels = 4,
     .discover_sentinels = true};
   policy.sentinels.clear();
-  for (auto port : ports)
+  for (auto port : ports) {
     policy.sentinels.push_back({"127.0.0.1", port});
+  }
   auto db = co_await redis::Sentinel::connect(policy);
   auto first = db.primary();
   verify(first && *first, "Sentinel exposes verified primary history");
@@ -51,8 +52,9 @@ weave::Task<void> sentinel(std::array<weave::u16, 3> ports, redis::Options sourc
   bool replica = false;
   // Healthy old-primary repair follows Sentinel's normal ten-second INFO cadence.
   for (std::size_t attempt = 0; attempt < 400; ++attempt) {
-    if (!old)
+    if (!old) {
       old.emplace(co_await redis::connect(old_options));
+    }
     auto role = co_await weave::as_result(execute(*old, "ROLE"));
     if (!role) {
       // Sentinel's reconfiguration transaction explicitly kills existing normal/pubsub clients.

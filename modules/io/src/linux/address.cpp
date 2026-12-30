@@ -11,33 +11,38 @@ Result<IpAddress> IpAddress::parse(std::string_view literal) noexcept
   auto invalid = [] {
     return std::unexpected(std::make_error_code(std::errc::invalid_argument));
   };
-  if (literal.empty() || literal.size() >= 64 || literal.find('\0') != std::string_view::npos)
+  if (literal.empty() || literal.size() >= 64 || literal.find('\0') != std::string_view::npos) {
     return invalid();
+  }
 
   u32 scope = 0;
   auto percent = literal.find('%');
   if (percent != std::string_view::npos) {
     const auto zone = literal.substr(percent + 1);
     auto parsed = std::from_chars(zone.data(), zone.data() + zone.size(), scope);
-    if (zone.empty() || parsed.ec != std::errc{} || parsed.ptr != zone.data() + zone.size())
+    if (zone.empty() || parsed.ec != std::errc{} || parsed.ptr != zone.data() + zone.size()) {
       return invalid();
+    }
     literal = literal.substr(0, percent);
-    if (literal.find(':') == std::string_view::npos)
+    if (literal.find(':') == std::string_view::npos) {
       return invalid();
+    }
   }
 
   std::array<char, 64> text{};
   std::copy(literal.begin(), literal.end(), text.begin());
   if (literal.find(':') != std::string_view::npos) {
     std::array<u8, 16> bytes{};
-    if (inet_pton(AF_INET6, text.data(), bytes.data()) != 1)
+    if (inet_pton(AF_INET6, text.data(), bytes.data()) != 1) {
       return invalid();
+    }
     return v6(bytes, scope);
   }
 
   std::array<u8, 4> bytes{};
-  if (inet_pton(AF_INET, text.data(), bytes.data()) != 1)
+  if (inet_pton(AF_INET, text.data(), bytes.data()) != 1) {
     return invalid();
+  }
   return v4(bytes);
 }
 
@@ -47,24 +52,27 @@ std::string IpAddress::to_string() const
   auto formatted = inet_ntop(is_v4() ? AF_INET : AF_INET6, bytes_.data(), text.data(), text.size());
   detail::require(formatted != nullptr);
   std::string result(text.data());
-  if (scope_id_)
+  if (scope_id_) {
     result += '%' + std::to_string(scope_id_);
+  }
   return result;
 }
 
 Result<Endpoint> Endpoint::parse(std::string_view literal, u16 port) noexcept
 {
   auto address = IpAddress::parse(literal);
-  if (!address)
+  if (!address) {
     return std::unexpected(address.error());
+  }
   return Endpoint{*address, port};
 }
 
 std::string Endpoint::to_string() const
 {
   auto text = address.to_string();
-  if (address.is_v6())
+  if (address.is_v6()) {
     text = '[' + text + ']';
+  }
   return text + ':' + std::to_string(port);
 }
 
@@ -92,8 +100,9 @@ detail::SocketAddress detail::socket_address(const Endpoint &endpoint) noexcept
 
 Result<Endpoint> detail::socket_endpoint(const sockaddr *address, std::size_t size) noexcept
 {
-  if (!address || size < sizeof(address->sa_family))
+  if (!address || size < sizeof(address->sa_family)) {
     return std::unexpected(std::make_error_code(std::errc::address_family_not_supported));
+  }
   if (address && address->sa_family == AF_INET && size >= sizeof(sockaddr_in)) {
     sockaddr_in native{};
     std::memcpy(&native, address, sizeof(native));

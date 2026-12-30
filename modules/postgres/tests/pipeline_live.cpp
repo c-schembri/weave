@@ -8,15 +8,17 @@ using namespace std::chrono_literals;
 
 static weave::Task<void> pipeline_check(bool valid)
 {
-  if (!valid)
+  if (!valid) {
     co_await weave::fail(std::errc::bad_message);
+  }
 }
 
 static weave::Task<std::vector<pg::PipelineResult>> pipeline_results(pg::Pipeline &pipeline)
 {
   std::vector<pg::PipelineResult> results;
-  while (auto result = co_await pipeline.next())
+  while (auto result = co_await pipeline.next()) {
     results.push_back(std::move(*result));
+  }
 
   co_return results;
 }
@@ -72,14 +74,18 @@ weave::Task<void> fixture::pipeline(pg::Connection &connection)
         }
 
         co_await pipeline_check(event->id == ++completed);
-        if (event->id == 2)
+        if (event->id == 2) {
           co_await pipeline_check(event->outcome.result->rows.empty() && event->outcome.result->command == "SELECT 9");
-        if (event->id == 3)
+        }
+        if (event->id == 3) {
           co_await pipeline_check(event->outcome.result->rows.front().front().bytes() == "42");
-        if (event->id == 4)
+        }
+        if (event->id == 4) {
           co_await pipeline_check(event->outcome.result->rows.empty() && event->outcome.result->command == "SELECT 0");
-        if (event->id == 6)
+        }
+        if (event->id == 6) {
           co_await pipeline_check(event->transaction == pg::Transaction::idle);
+        }
       }
     });
     co_await pipeline_check(rows == 9 && completed == 6 && pipeline->finish());
@@ -107,8 +113,9 @@ weave::Task<void> fixture::pipeline(pg::Connection &connection)
 
   {
     auto pipeline = connection.pipeline();
-    if (!pipeline)
+    if (!pipeline) {
       co_await weave::fail(pipeline.error());
+    }
 
     co_await pipeline_check(pipeline->prepare("pipeline_answer", "SELECT $1::integer + 1", {23}).has_value());
     co_await pipeline_check(pipeline->describe("pipeline_answer").has_value());
@@ -124,8 +131,9 @@ weave::Task<void> fixture::pipeline(pg::Connection &connection)
 
     auto results = co_await pipeline_results(*pipeline);
     co_await pipeline_check(results.size() == 10);
-    for (std::size_t index = 0; index < results.size(); ++index)
+    for (std::size_t index = 0; index < results.size(); ++index) {
       co_await pipeline_check(results[index].id == index + 1);
+    }
 
     co_await pipeline_check(results[1].outcome.result->parameter_types == std::vector<weave::u32>{23});
     co_await pipeline_check(results[2].outcome.result->rows.front().front().binary_integer<int>() == 42);
@@ -193,8 +201,9 @@ weave::Task<void> fixture::pipeline(pg::Connection &connection)
   {
     auto pipeline = connection.pipeline();
     const std::string payload(65536, 'x');
-    for (int index = 0; index < 64; ++index)
+    for (int index = 0; index < 64; ++index) {
       co_await pipeline_check(pipeline->execute({"SELECT $1::text", {{payload}}}).has_value());
+    }
     co_await pipeline_check(pipeline->sync().has_value());
     co_await pipeline->flush();
 
@@ -292,113 +301,144 @@ weave::Task<void> fixture::pipeline_terminal(pg::Options options)
 weave::Result<void> fixture::pipeline(pg::BlockingConnection &connection)
 {
   auto pipeline = connection.pipeline();
-  if (!pipeline)
+  if (!pipeline) {
     return std::unexpected(pipeline.error());
+  }
 
   auto command = pipeline->execute({"SELECT 42"});
   auto barrier = pipeline->sync();
-  if (!command || !barrier)
+  if (!command || !barrier) {
     return std::unexpected(std::make_error_code(std::errc::bad_message));
+  }
   auto unavailable = pipeline->next();
-  if (unavailable || unavailable.error() != std::errc::resource_unavailable_try_again)
+  if (unavailable || unavailable.error() != std::errc::resource_unavailable_try_again) {
     return std::unexpected(std::make_error_code(std::errc::bad_message));
-  if (auto flushed = pipeline->flush(); !flushed)
+  }
+  if (auto flushed = pipeline->flush(); !flushed) {
     return std::unexpected(flushed.error());
+  }
 
   auto answer = pipeline->next();
   auto synced = pipeline->next();
   if (!answer || !*answer || (**answer).id != *command || !(**answer).outcome.result ||
     (**answer).outcome.result->rows.front().front().integer<int>() != 42 || !synced || !*synced ||
-    (**synced).id != *barrier || (**synced).transaction != pg::Transaction::idle)
+    (**synced).id != *barrier || (**synced).transaction != pg::Transaction::idle) {
     return std::unexpected(std::make_error_code(std::errc::bad_message));
-  if (auto finished = pipeline->finish(); !finished)
+  }
+  if (auto finished = pipeline->finish(); !finished) {
     return std::unexpected(finished.error());
-  if (pipeline->flush())
+  }
+  if (pipeline->flush()) {
     return std::unexpected(std::make_error_code(std::errc::bad_message));
+  }
 
   const std::array split_modes{false, true};
   for (auto split : split_modes) {
     auto stream = connection.pipeline();
-    if (!stream)
+    if (!stream) {
       return std::unexpected(stream.error());
-    if (!stream->execute({"SELECT g::int AS value FROM generate_series(1,71) g"}, {.chunk_rows = 8}) || !stream->sync())
+    }
+    if (!stream->execute({"SELECT g::int AS value FROM generate_series(1,71) g"}, {.chunk_rows = 8}) ||
+      !stream->sync()) {
       return std::unexpected(std::make_error_code(std::errc::bad_message));
+    }
     auto rejected = stream->flush();
-    if (rejected || rejected.error() != std::errc::operation_not_supported)
+    if (rejected || rejected.error() != std::errc::operation_not_supported) {
       return std::unexpected(std::make_error_code(std::errc::bad_message));
+    }
     if (split) {
-      if (auto written = stream->send(); !written)
+      if (auto written = stream->send(); !written) {
         return written;
+      }
       auto buffered = stream->receive();
-      if (buffered || buffered.error() != std::errc::operation_not_supported)
+      if (buffered || buffered.error() != std::errc::operation_not_supported) {
         return std::unexpected(std::make_error_code(std::errc::bad_message));
+      }
     }
     auto started = split ? stream->start_receive() : stream->start();
-    if (!started)
+    if (!started) {
       return started;
-    if (stream->start() || stream->execute({"SELECT 2"}) || stream->finish())
+    }
+    if (stream->start() || stream->execute({"SELECT 2"}) || stream->finish()) {
       return std::unexpected(std::make_error_code(std::errc::bad_message));
+    }
 
     auto moved = std::move(*stream);
     unsigned rows = 0;
     unsigned completed = 0;
     for (;;) {
       auto event = moved.next();
-      if (!event)
+      if (!event) {
         return std::unexpected(event.error());
-      if (!*event)
+      }
+      if (!*event) {
         break;
+      }
       const auto &result = **event;
       if (result.complete) {
         ++completed;
       } else {
-        if (!result.outcome.result || result.outcome.result->columns.front().name != "value")
+        if (!result.outcome.result || result.outcome.result->columns.front().name != "value") {
           return std::unexpected(std::make_error_code(std::errc::bad_message));
+        }
         for (const auto &row : result.outcome.result->rows) {
-          if (row.front().integer<int>() != static_cast<int>(++rows))
+          if (row.front().integer<int>() != static_cast<int>(++rows)) {
             return std::unexpected(std::make_error_code(std::errc::bad_message));
+          }
         }
       }
     }
-    if (rows != 71 || completed != 2)
+    if (rows != 71 || completed != 2) {
       return std::unexpected(std::make_error_code(std::errc::bad_message));
-    if (auto finished = moved.finish(); !finished)
+    }
+    if (auto finished = moved.finish(); !finished) {
       return finished;
+    }
   }
 
   {
     auto split = connection.pipeline();
-    if (!split || !split->execute({"SELECT 42"}) || !split->sync())
+    if (!split || !split->execute({"SELECT 42"}) || !split->sync()) {
       return std::unexpected(std::make_error_code(std::errc::bad_message));
-    if (split->receive() || split->start_receive())
+    }
+    if (split->receive() || split->start_receive()) {
       return std::unexpected(std::make_error_code(std::errc::bad_message));
-    if (auto written = split->send(); !written)
+    }
+    if (auto written = split->send(); !written) {
       return written;
-    if (split->send() || split->flush() || split->finish() || split->execute({"SELECT 1"}))
+    }
+    if (split->send() || split->flush() || split->finish() || split->execute({"SELECT 1"})) {
       return std::unexpected(std::make_error_code(std::errc::bad_message));
-    if (auto read = split->receive(); !read)
+    }
+    if (auto read = split->receive(); !read) {
       return read;
+    }
 
     auto answer = split->next();
     auto barrier = split->next();
     auto ended = split->next();
     if (!answer || !*answer || !(**answer).outcome.result ||
       (**answer).outcome.result->rows.front().front().integer<int>() != 42 || !barrier || !*barrier ||
-      (**barrier).kind != pg::PipelineKind::sync || !ended || *ended)
+      (**barrier).kind != pg::PipelineKind::sync || !ended || *ended) {
       return std::unexpected(std::make_error_code(std::errc::bad_message));
-    if (auto finished = split->finish(); !finished)
+    }
+    if (auto finished = split->finish(); !finished) {
       return finished;
+    }
   }
 
   {
     auto unstarted = connection.pipeline();
-    if (!unstarted || !unstarted->execute({"SELECT 1"}, {.chunk_rows = 1}))
+    if (!unstarted || !unstarted->execute({"SELECT 1"}, {.chunk_rows = 1})) {
       return std::unexpected(std::make_error_code(std::errc::bad_message));
-    if (auto started = unstarted->start(); !started)
+    }
+    if (auto started = unstarted->start(); !started) {
       return started;
+    }
   }
-  if (auto reused = connection.query("SELECT 42"); !reused)
+  if (auto reused = connection.query("SELECT 42"); !reused) {
     return std::unexpected(reused.error());
+  }
 
   return {};
 }

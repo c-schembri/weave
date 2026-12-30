@@ -13,8 +13,9 @@ namespace fixture {
 
 inline void require(bool condition)
 {
-  if (!condition)
+  if (!condition) {
     std::abort();
+  }
 }
 
 using Key = std::unique_ptr<EVP_PKEY, decltype(&EVP_PKEY_free)>;
@@ -72,8 +73,9 @@ inline Certificate certificate(
 
   auto *authority = issuer ? issuer : value.get();
   extension(value.get(), authority, NID_subject_key_identifier, "hash");
-  if (issuer)
+  if (issuer) {
     extension(value.get(), authority, NID_authority_key_identifier, "keyid:always");
+  }
   extension(value.get(), authority, NID_basic_constraints, issuer ? "critical,CA:FALSE" : "critical,CA:TRUE");
   extension(
     value.get(),
@@ -115,8 +117,9 @@ struct Certificates {
     for (;;) {
       directory = parent / ("weave-tls-" + std::to_string(stamp) + "-" + std::to_string(sequence++));
       std::error_code error;
-      if (std::filesystem::create_directory(directory, error))
+      if (std::filesystem::create_directory(directory, error)) {
         break;
+      }
       require(!error);
     }
 
@@ -160,8 +163,9 @@ struct Certificates {
   {
     const std::array files{ca, untrusted, leaf, expired, private_key, client, client_key};
     std::error_code error;
-    for (const auto &file : files)
+    for (const auto &file : files) {
       std::filesystem::remove(file, error);
+    }
     std::filesystem::remove(directory, error);
   }
 };

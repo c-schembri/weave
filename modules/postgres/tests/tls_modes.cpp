@@ -49,8 +49,9 @@ static void connected(
       connection.error().message().c_str(),
       connection.error().value());
     auto formatted = report.format();
-    if (formatted)
+    if (formatted) {
       std::fprintf(stderr, "%s\n", formatted->c_str());
+    }
   }
   check(connection.has_value() != rejected(mode));
   check(report.completed && report.current.elapsed.count() > 0);
@@ -62,12 +63,15 @@ static void connected(
   check(accounted <= report.current.elapsed);
   if (!connection) {
     check(!report.attempts.empty() && report.error == connection.error());
-    if (mode == "verify-full-wrong" || mode == "verify-ca-untrusted" || mode == "prefer-ca-untrusted")
+    if (mode == "verify-full-wrong" || mode == "verify-ca-untrusted" || mode == "prefer-ca-untrusted") {
       check(connection.error() == weave::TlsError::certificate_verification);
-    if (mode == "prefer-timeout")
+    }
+    if (mode == "prefer-timeout") {
       check(connection.error() == std::errc::timed_out && report.current.error == std::errc::timed_out);
-    if (mode.ends_with("auth-failure"))
+    }
+    if (mode.ends_with("auth-failure")) {
       check(pg::sqlstate(connection.error()) == "28P01");
+    }
     return;
   }
   auto info = connection->info();
@@ -84,8 +88,9 @@ static void connected(
   }
   const bool retried = mode == "allow-upgrade" || mode == "prefer-broken";
   check(report.attempts.size() == (retried ? 1 : 0));
-  if (retried)
+  if (retried) {
     check(report.attempts[0].endpoint == report.current.endpoint);
+  }
 }
 
 static weave::Task<void> session(pg::Options options, std::string mode)
@@ -93,8 +98,9 @@ static weave::Task<void> session(pg::Options options, std::string mode)
   pg::ConnectionReport report;
   auto connection = co_await weave::as_result(pg::connect(std::move(options), report));
   connected(connection, report, mode);
-  if (!connection)
+  if (!connection) {
     co_return;
+  }
   auto rows = co_await connection->query("SELECT 42");
   check(rows.size() == 1 && rows[0].rows.size() == 1 && rows[0].rows[0][0].bytes() == "42");
   co_await connection->request_cancel();
@@ -106,8 +112,9 @@ static void blocking(pg::Options options, const std::string &mode)
   pg::ConnectionReport report;
   auto connection = pg::BlockingConnection::connect(std::move(options), report);
   connected(connection, report, mode);
-  if (!connection)
+  if (!connection) {
     return;
+  }
   auto rows = connection->query("SELECT 42");
   check(rows && rows->size() == 1 && (*rows)[0].rows.size() == 1 && (*rows)[0].rows[0][0].bytes() == "42");
   auto cancellation = connection->cancel_handle();
@@ -120,7 +127,7 @@ static void exercise(const pg::Options &options, const std::string &mode)
   auto ctx = weave::Context::create();
   check(ctx.has_value());
   auto result = ctx->run(session(options, mode));
-  if (!result)
+  if (!result) {
     std::fprintf(
       stderr,
       "%s: %s (%s:%d)\n",
@@ -128,6 +135,7 @@ static void exercise(const pg::Options &options, const std::string &mode)
       result.error().message().c_str(),
       result.error().category().name(),
       result.error().value());
+  }
   check(result.has_value());
   blocking(options, mode);
 #ifdef WEAVE_POSTGRES_TEST_RUNTIME
@@ -144,7 +152,7 @@ static void exercise(const pg::Options &options, const std::string &mode)
       }
       for (auto &job : jobs) {
         auto outcome = std::move(job).get();
-        if (!outcome)
+        if (!outcome) {
           std::fprintf(
             stderr,
             "%s worker: %s (%s:%d)\n",
@@ -152,6 +160,7 @@ static void exercise(const pg::Options &options, const std::string &mode)
             outcome.error().message().c_str(),
             outcome.error().category().name(),
             outcome.error().value());
+        }
         check(outcome.has_value());
       }
     }
@@ -163,10 +172,11 @@ static pg::Options configure(fixture::Certificates &files, weave::u16 port, cons
 {
   auto separator = mode.find('-');
   std::string policy = mode.substr(0, separator);
-  if (mode.starts_with("verify-full"))
+  if (mode.starts_with("verify-full")) {
     policy = "verify-full";
-  else if (mode.starts_with("verify-ca"))
+  } else if (mode.starts_with("verify-ca")) {
     policy = "verify-ca";
+  }
   auto options = pg::Options::parse("user=weave dbname=postgres sslmode=" + policy);
   check(options.has_value());
   options->host = mode == "verify-full-wrong" || mode == "verify-ca" || mode == "require-ca" ? "wrong.invalid"
@@ -180,11 +190,13 @@ static pg::Options configure(fixture::Certificates &files, weave::u16 port, cons
     options->password = "must-never-be-sent";
   }
   if (policy.starts_with("verify") || mode == "require-ca" || mode == "prefer-ca-untrusted") {
-    if (!options->tls_options)
+    if (!options->tls_options) {
       options->tls_options.emplace();
+    }
     options->tls_options->ca_file = mode.ends_with("-untrusted") ? files.untrusted : files.ca;
-    if (mode == "verify-full")
+    if (mode == "verify-full") {
       options->tls_options->key_log_file = (files.directory / "postgres.keys").string();
+    }
   }
 
   return std::move(*options);
@@ -204,8 +216,9 @@ int main(int argc, char **argv)
     exercise(configure(files, *port, argv[1]), argv[1]);
   } else {
     std::array<std::string, 4> configuration;
-    for (auto &field : configuration)
+    for (auto &field : configuration) {
       check(static_cast<bool>(std::getline(std::cin, field)));
+    }
     const std::array modes{
       "disable",
       "allow",
@@ -220,8 +233,9 @@ int main(int argc, char **argv)
       auto options = configure(files, *port, mode);
       options.password = configuration[0];
       if (options.tls_mode != pg::TlsMode::disable) {
-        if (!options.tls_options)
+        if (!options.tls_options) {
           options.tls_options.emplace();
+        }
         options.tls_options->certificate_file = files.client;
         options.tls_options->private_key_file = files.client_key;
       }

@@ -70,50 +70,59 @@ struct Subscriptions {
   Result<SubscriptionFrame> decode(Value value, Protocol protocol) const
   {
     const auto kind = protocol == Protocol::resp3 ? ValueKind::push : ValueKind::array;
-    if (!mode || value.kind != kind || value.elements.empty() || value.elements[0].kind != ValueKind::bulk_string)
+    if (!mode || value.kind != kind || value.elements.empty() || value.elements[0].kind != ValueKind::bulk_string) {
       return std::unexpected(make_error_code(ClientError::protocol));
+    }
 
     auto &fields = value.elements;
     const auto &type = fields[0].text;
     const bool pattern = *mode == SubscriptionMode::patterns;
     if (type == subscription_message(*mode)) {
       const std::size_t width = pattern ? 4 : 3;
-      if (fields.size() != width)
+      if (fields.size() != width) {
         return std::unexpected(make_error_code(ClientError::protocol));
-      for (std::size_t index = 1; index < fields.size(); ++index) {
-        if (fields[index].kind != ValueKind::bulk_string)
-          return std::unexpected(make_error_code(ClientError::protocol));
       }
-      if (!names.contains(fields[1].text))
+      for (std::size_t index = 1; index < fields.size(); ++index) {
+        if (fields[index].kind != ValueKind::bulk_string) {
+          return std::unexpected(make_error_code(ClientError::protocol));
+        }
+      }
+      if (!names.contains(fields[1].text)) {
         return std::unexpected(make_error_code(ClientError::protocol));
+      }
 
       Message message{std::move(fields[width - 2].text), std::move(fields[width - 1].text), std::nullopt};
-      if (pattern)
+      if (pattern) {
         message.pattern = std::move(fields[1].text);
+      }
 
       return SubscriptionFrame{std::move(message)};
     }
 
     const bool adding = type == subscription_ack(*mode, false);
     const bool removing = type == subscription_ack(*mode, true);
-    if ((!adding && !removing) || fields.size() != 3)
+    if ((!adding && !removing) || fields.size() != 3) {
       return std::unexpected(make_error_code(ClientError::protocol));
-    if (fields[2].kind != ValueKind::integer || fields[2].integer < 0)
+    }
+    if (fields[2].kind != ValueKind::integer || fields[2].integer < 0) {
       return std::unexpected(make_error_code(ClientError::protocol));
+    }
 
     SubscriptionAck ack{removing, std::nullopt, fields[2].integer};
-    if (fields[1].kind == ValueKind::bulk_string)
+    if (fields[1].kind == ValueKind::bulk_string) {
       ack.name = std::move(fields[1].text);
-    else if (fields[1].kind != ValueKind::null_bulk && fields[1].kind != ValueKind::null)
+    } else if (fields[1].kind != ValueKind::null_bulk && fields[1].kind != ValueKind::null) {
       return std::unexpected(make_error_code(ClientError::protocol));
+    }
 
     return SubscriptionFrame{std::move(ack)};
   }
 
   Result<void> enqueue(Message message, std::size_t bytes, const Options &options)
   {
-    if (messages.size() >= options.max_pending_pushes || bytes > options.max_pending_push_bytes - message_bytes)
+    if (messages.size() >= options.max_pending_pushes || bytes > options.max_pending_push_bytes - message_bytes) {
       return std::unexpected(make_error_code(ClientError::resource_limit));
+    }
 
     message_bytes += bytes;
     messages.push_back({std::move(message), bytes});

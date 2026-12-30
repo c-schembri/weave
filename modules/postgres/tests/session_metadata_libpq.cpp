@@ -5,8 +5,9 @@
 
 static void hex(const char *value)
 {
-  for (auto pointer = reinterpret_cast<const unsigned char *>(value); *pointer; ++pointer)
+  for (auto pointer = reinterpret_cast<const unsigned char *>(value); *pointer; ++pointer) {
     std::printf("%02x", static_cast<unsigned>(*pointer));
+  }
 }
 
 static void optional(const char *value)
@@ -60,8 +61,9 @@ static void snapshot(PGconn *connection, unsigned phase)
 
 int main(int argc, char **argv)
 {
-  if (argc != 3)
+  if (argc != 3) {
     return 1;
+  }
   if (PQlibVersion() != WEAVE_POSTGRES_TEST_LIBPQ_VERSION) {
     std::fprintf(stderr, "Loaded libpq does not match configured headers\n");
     return 1;

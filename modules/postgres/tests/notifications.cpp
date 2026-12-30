@@ -83,8 +83,9 @@ static weave::Task<void> observe(pg::Options options)
 
   auto pipeline = connection.pipeline();
   check(bool(pipeline) && !connection.on_notification({}));
-  for (unsigned index = 0; index < 8; ++index)
+  for (unsigned index = 0; index < 8; ++index) {
     check(bool(pipeline->execute({"SELECT 1"})));
+  }
   check(bool(pipeline->sync()));
   co_await weave::when_all(pipeline->send(), pipeline->receive());
   unsigned results = 0;
@@ -214,16 +215,17 @@ static weave::Task<void> competing_waits(pg::Options options)
 
 static weave::Task<void> dispatch(pg::Options options, const std::string &mode)
 {
-  if (mode.starts_with("MALFORMED") || mode.starts_with("OVERSIZED"))
+  if (mode.starts_with("MALFORMED") || mode.starts_with("OVERSIZED")) {
     co_await invalid_messages(options, mode);
-  else if (mode == "competing")
+  } else if (mode == "competing") {
     co_await competing_waits(options);
-  else if (mode == "backlog")
+  } else if (mode == "backlog") {
     co_await backlog(options);
-  else if (mode == "observe")
+  } else if (mode == "observe") {
     co_await observe(options);
-  else
+  } else {
     check(false);
+  }
 }
 
 static void blocking(pg::Options options)
@@ -276,8 +278,9 @@ int main(int argc, char **argv)
     }
     for (auto &job : jobs) {
       auto result = std::move(job).get();
-      if (!result)
+      if (!result) {
         return weave::report_error(result.error());
+      }
     }
   }
 #endif
@@ -286,8 +289,9 @@ int main(int argc, char **argv)
     check(bool(ctx));
     auto operation = dispatch(options, mode);
     auto result = ctx->run(weave::timeout(10s, std::move(operation)));
-    if (!result)
+    if (!result) {
       return weave::report_error(result.error());
+    }
   }
   WEAVE_LOG_INFO("Notification mode %s passed", mode.c_str());
 }

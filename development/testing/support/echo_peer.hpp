@@ -84,8 +84,9 @@ inline bool write_all(Socket socket, const char *data, std::size_t size)
     constexpr int flags = MSG_NOSIGNAL;
 #endif
     int n = send(socket, data, static_cast<int>((std::min)(size, std::size_t{65536})), flags);
-    if (n <= 0)
+    if (n <= 0) {
       return false;
+    }
     data += n;
     size -= n;
   }
@@ -96,8 +97,9 @@ inline bool read_exactly(Socket socket, char *data, std::size_t size)
 {
   while (size) {
     int n = recv(socket, data, static_cast<int>((std::min)(size, std::size_t{65536})), 0);
-    if (n <= 0)
+    if (n <= 0) {
       return false;
+    }
     data += n;
     size -= n;
   }
@@ -124,14 +126,16 @@ public:
     port_ = ntohs(endpoint.sin_port);
     thread_ = std::thread([this, chunk] {
       auto client = accept(listener_, nullptr, nullptr);
-      if (client == invalid_socket)
+      if (client == invalid_socket) {
         return;
+      }
       configure(client);
       std::vector<char> buffer(chunk);
       for (;;) {
         int n = recv(client, buffer.data(), static_cast<int>(buffer.size()), 0);
-        if (n == 0)
+        if (n == 0) {
           break;
+        }
         if (n < 0 || !write_all(client, buffer.data(), static_cast<std::size_t>(n))) {
           ok_ = false;
           break;
@@ -144,8 +148,9 @@ public:
   ~EchoPeer()
   {
     close_socket(listener_);
-    if (thread_.joinable())
+    if (thread_.joinable()) {
       thread_.join();
+    }
 #if defined(_WIN32)
     WSACleanup();
 #endif
@@ -153,8 +158,9 @@ public:
 
   void join()
   {
-    if (thread_.joinable())
+    if (thread_.joinable()) {
       thread_.join();
+    }
   }
 
   bool ok() const

@@ -41,19 +41,23 @@ struct Field {
   template <class T>
   weave::Result<T> as() const
   {
-    if (error)
+    if (error) {
       return std::unexpected(error);
+    }
     if constexpr (std::same_as<T, std::optional<weave::i64>>) {
-      if (std::holds_alternative<std::monostate>(value))
+      if (std::holds_alternative<std::monostate>(value)) {
         return T{};
+      }
       auto number = as<weave::i64>();
-      if (!number)
+      if (!number) {
         return std::unexpected(number.error());
+      }
       return T{*number};
     } else {
       auto selected = std::get_if<T>(&value);
-      if (!selected)
+      if (!selected) {
         return std::unexpected(std::make_error_code(std::errc::invalid_argument));
+      }
       return *selected;
     }
   }
@@ -68,8 +72,9 @@ struct NativeRow {
   Field operator[](std::string_view name) const
   {
     auto selected = weave::db::find_column(columns, name);
-    if (!selected)
+    if (!selected) {
       return {{}, std::make_error_code(std::errc::no_such_file_or_directory)};
+    }
     return fields[*selected];
   }
 };
@@ -141,8 +146,9 @@ TEST_CASE("lazy arena bookkeeping shares its first allocation without freeing li
       CHECK(counters.allocations == 1);
       CHECK(first.storage->bytes() == counters.retained);
       CHECK(reinterpret_cast<std::uintptr_t>(first.data) % alignment == 0);
-      if (size)
+      if (size) {
         std::memset(first.data, 17, size);
+      }
 
       auto *second = first.storage->allocate(33, 64);
       CHECK(counters.allocations == 2);
@@ -152,8 +158,9 @@ TEST_CASE("lazy arena bookkeeping shares its first allocation without freeing li
 
       first.storage->release();
       CHECK(counters.frees == 0);
-      if (size)
+      if (size) {
         CHECK(static_cast<const unsigned char *>(first.data)[size - 1] == 17);
+      }
       storage::ResultStorage::deallocate(first.data, size);
       CHECK(counters.frees == 0);
       CHECK(static_cast<const unsigned char *>(second)[32] == 43);
@@ -172,8 +179,9 @@ TEST_CASE("a growing arena list returns outgrown buffers and packs small text in
     auto arena = storage::ResultArena::create({&counters, fixture::allocate, fixture::deallocate});
     storage::ResultList<weave::u64> values{storage::ResultAllocator<weave::u64>{arena}};
     constexpr std::size_t count = 64 * 1024;
-    for (std::size_t index = 0; index < count; ++index)
+    for (std::size_t index = 0; index < count; ++index) {
       values.push_back(index);
+    }
     CHECK(arena.bytes() == counters.retained);
     // Only the current buffer and the small early growth steps remain.
     CHECK(arena.bytes() < values.capacity() * sizeof(weave::u64) + 32 * 1024);
@@ -181,10 +189,11 @@ TEST_CASE("a growing arena list returns outgrown buffers and packs small text in
 
     const auto allocations = counters.allocations;
     std::vector<storage::ResultText> texts;
-    for (std::size_t index = 0; index < 256; ++index)
+    for (std::size_t index = 0; index < 256; ++index) {
       texts.emplace_back(
         std::string_view{"a value too long for the small buffer"},
         storage::ResultAllocator<char>{arena});
+    }
     CHECK(counters.allocations - allocations < 16);
     CHECK(texts.front() == texts.back());
   }
@@ -210,8 +219,9 @@ TEST_CASE("standard arena small copies stay lazy and grow independently of their
     copied_empty.emplace(empty);
     REQUIRE(copied_text);
     REQUIRE(copied_empty);
-    if (!copied_text || !copied_empty)
+    if (!copied_text || !copied_empty) {
       return;
+    }
     CHECK(*copied_text == "tiny");
     CHECK(copied_empty->empty());
 
@@ -239,14 +249,16 @@ TEST_CASE("standard arena small copies stay lazy and grow independently of their
 
   REQUIRE(copied_text);
   REQUIRE(copied_empty);
-  if (!copied_text || !copied_empty)
+  if (!copied_text || !copied_empty) {
     return;
+  }
   std::string expected{"tiny"};
   expected.append(256, 'x');
   CHECK(std::string_view{*copied_text} == expected);
   REQUIRE(copied_empty->size() == 8);
-  if (copied_empty->size() != 8)
+  if (copied_empty->size() != 8) {
     return;
+  }
   CHECK(copied_empty->back() == 84);
 }
 
@@ -270,8 +282,9 @@ TEST_CASE("small custom arena copies retain eager provider policy after their so
     storage::ResultText text{"tiny", storage::ResultAllocator<char>{arena}};
     copied.emplace(text);
     REQUIRE(copied);
-    if (!copied)
+    if (!copied) {
       return;
+    }
     CHECK(copied->get_allocator().arena().identity() != nullptr);
     CHECK(copied->get_allocator().arena().identity() != arena.identity());
     const auto copied_heap = copied->get_allocator().arena().heap();
@@ -281,8 +294,9 @@ TEST_CASE("small custom arena copies retain eager provider policy after their so
   }
 
   REQUIRE(copied);
-  if (!copied)
+  if (!copied) {
     return;
+  }
   CHECK(*copied == "tiny");
   copied->append(256, 'x');
   std::string expected{"tiny"};
@@ -318,8 +332,9 @@ TEST_CASE("portable record decoding leaves native codec and lifetimes to the row
   fixture::NativeRow row;
   auto result = weave::db::decode<fixture::Shipment>(row);
   REQUIRE(result);
-  if (!result)
+  if (!result) {
     return;
+  }
 
   CHECK(result->id == 42);
   CHECK((result->charge == fixture::Decimal{9007199254740993, 2}));
@@ -328,16 +343,18 @@ TEST_CASE("portable record decoding leaves native codec and lifetimes to the row
 
   auto alias = weave::db::decode<fixture::Alias>(row);
   REQUIRE(alias);
-  if (!alias)
+  if (!alias) {
     return;
+  }
   CHECK(alias->key == 42);
   CHECK(alias->untouched == 17);
 
   row.fields[1].error = std::make_error_code(std::errc::result_out_of_range);
   auto failed = weave::db::decode<fixture::Shipment>(row);
   REQUIRE(!failed);
-  if (failed)
+  if (failed) {
     return;
+  }
   CHECK(failed.error() == std::errc::result_out_of_range);
   CHECK(std::get<weave::i64>(row.fields[2].value) == 42);
 }
@@ -350,8 +367,9 @@ TEST_CASE("column lookup and fixed selector binding preserve errors")
   auto found = weave::db::find_column(columns, "name");
   REQUIRE(!missing);
   REQUIRE(!duplicate);
-  if (missing || duplicate)
+  if (missing || duplicate) {
     return;
+  }
   CHECK(missing.error() == weave::db::ColumnError::missing);
   CHECK(duplicate.error() == weave::db::ColumnError::ambiguous);
   CHECK(found == 1);
@@ -360,14 +378,16 @@ TEST_CASE("column lookup and fixed selector binding preserve errors")
   std::size_t lookups = 0;
   auto indices = weave::db::bind_columns(names, [&](std::string_view name) -> weave::Result<std::size_t> {
     ++lookups;
-    if (name == "id")
+    if (name == "id") {
       return std::unexpected(std::error_code{});
+    }
     return 1;
   });
   CHECK(lookups == 2);
   REQUIRE(!indices);
-  if (indices)
+  if (indices) {
     return;
+  }
   CHECK(indices.error() == std::error_code{});
 
   const std::array<std::string_view, 0> empty{};
@@ -390,8 +410,9 @@ TEST_CASE("portable arena containers preserve allocator ownership and standard a
 
     auto moved = std::move(values);
     REQUIRE(moved.size() == 1);
-    if (moved.empty())
+    if (moved.empty()) {
       return;
+    }
     CHECK(std::format("{}", moved[0]) == "a deliberately non-SSO result string");
     CHECK(std::hash<storage::ResultText>{}(moved[0]) == std::hash<std::string_view>{}(moved[0]));
     CHECK(arena.bytes() > sizeof(storage::ResultStorage));
@@ -435,18 +456,21 @@ TEST_CASE("synchronous pool bookkeeping needs no execution context or async admi
 
   const bool admitted = inventory.begin_acquire();
   REQUIRE(admitted);
-  if (!admitted)
+  if (!admitted) {
     return;
+  }
   std::unique_ptr<int> entry;
   const bool open = inventory.take_idle(entry);
   REQUIRE(open);
   REQUIRE(entry);
-  if (!open || !entry)
+  if (!open || !entry) {
     return;
+  }
   const bool borrowed = inventory.publish_borrow();
   REQUIRE(borrowed);
-  if (!borrowed)
+  if (!borrowed) {
     return;
+  }
   inventory.finish_acquire(false);
 
   inventory.return_entry(entry, true, [](int &value) noexcept {
@@ -455,8 +479,9 @@ TEST_CASE("synchronous pool bookkeeping needs no execution context or async admi
   CHECK(!entry);
   auto retired = inventory.retire_idle();
   REQUIRE(retired.size() == 1);
-  if (retired.size() != 1)
+  if (retired.size() != 1) {
     return;
+  }
   CHECK(*retired[0] == 17);
   CHECK(inventory.stats().borrowed == 0);
   CHECK(inventory.stats().discarded == 1);

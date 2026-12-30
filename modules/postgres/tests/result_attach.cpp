@@ -118,8 +118,9 @@ static pg::EventHandler handler(std::shared_ptr<State> state, unsigned index)
       }
       event.data = std::make_shared<Data>(state, std::static_pointer_cast<Data>(*event.source_data)->value);
       if (state->reject[index]) {
-        if (index == 0 && state->zero_error)
+        if (index == 0 && state->zero_error) {
           return std::unexpected(std::error_code{});
+        }
         auto error = index == 0 ? std::errc::permission_denied : std::errc::io_error;
         return std::unexpected(std::make_error_code(error));
       }
@@ -187,8 +188,9 @@ static weave::Task<pg::ResultSet> attach(pg::Options options, std::shared_ptr<St
   check(bool(moved.attach_events(result)) && state->data == 6);
   auto counts = std::array{state->created[0].load(), state->created[1].load(), state->created[2].load()};
   check(bool(moved.attach_events(result)));
-  for (unsigned index = 0; index < 3; ++index)
+  for (unsigned index = 0; index < 3; ++index) {
     check(state->created[index] == counts[index]);
+  }
 
   co_await moved.reset(options);
   check(std::static_pointer_cast<Data>(*result.event_data(state->ids[0]))->value == 100);
@@ -233,23 +235,26 @@ static weave::Task<pg::ResultSet> attach(pg::Options options, std::shared_ptr<St
 static void remaining(pg::ResultSet result, const std::shared_ptr<State> &state)
 {
   check(state->owners == 4 && state->data == 4);
-  for (unsigned index = 0; index < 4; ++index)
+  for (unsigned index = 0; index < 4; ++index) {
     check(state->closed[index] == 1 && result.event_data(state->ids[index]));
+  }
   std::vector<std::thread> workers;
   for (unsigned index = 0; index < 8; ++index) {
     workers.emplace_back([&result, &state] {
       for (unsigned iteration = 0; iteration < 32; ++iteration) {
         auto copy = result;
         shape(copy);
-        for (auto id : state->ids)
+        for (auto id : state->ids) {
           check(bool(copy.event_data(id)));
+        }
         auto bare = copy.copy({.observers = false});
         check(!bare.event_data(state->ids[0]));
       }
     });
   }
-  for (auto &worker : workers)
+  for (auto &worker : workers) {
     worker.join();
+  }
   check(state->data == 4 && state->owners == 4);
 }
 

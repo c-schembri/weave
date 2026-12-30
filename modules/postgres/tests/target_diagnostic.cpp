@@ -27,16 +27,17 @@ static void check(bool value, std::source_location location = std::source_locati
 
 static void failure(std::error_code error, const pg::Diagnostic &diagnostic, std::string_view mode)
 {
-  if (mode == "sql")
+  if (mode == "sql") {
     check(pg::sqlstate(error) == "42501");
-  else if (mode == "cancel" || mode == "cancel_after_sql")
+  } else if (mode == "cancel" || mode == "cancel_after_sql") {
     check(error == std::errc::operation_canceled);
-  else if (mode == "eof")
+  } else if (mode == "eof") {
     check(error == std::errc::connection_reset);
-  else if (mode == "reject")
+  } else if (mode == "reject") {
     check(error == pg::Error::target_session);
-  else
+  } else {
     check(error == pg::Error::protocol);
+  }
 
   const bool received_error = mode == "sql" || mode == "protocol_after_sql" || mode == "cancel_after_sql";
   if (received_error) {
@@ -58,8 +59,9 @@ static weave::Task<void> exercise(weave::Context &ctx, pg::Options options, std:
   pg::Diagnostic diagnostic{{{'M', "stale caller text"}}};
   weave::CancelSource cancellation;
   auto operation = pg::connect(options, diagnostic, [&](const pg::Diagnostic &notice) noexcept {
-    if (notice.message() == "PENDING")
+    if (notice.message() == "PENDING") {
       cancellation.cancel();
+    }
   });
   auto job = ctx.spawn(std::move(operation), {.cancel = cancellation.token()});
   check(job.has_value());
@@ -103,12 +105,13 @@ int main(int argc, char **argv)
       nullptr};
     auto connection = PQconnectdbParams(keys.data(), values.data(), 0);
     check(connection != nullptr);
-    if (mode == "success" || mode == "any")
+    if (mode == "success" || mode == "any") {
       check(PQstatus(connection) == CONNECTION_OK);
-    else {
+    } else {
       check(PQstatus(connection) == CONNECTION_BAD);
-      if (mode == "sql")
+      if (mode == "sql") {
         check(std::string_view{PQerrorMessage(connection)}.find("target policy denied") != std::string_view::npos);
+      }
     }
     PQfinish(connection);
 #else
@@ -144,8 +147,9 @@ int main(int argc, char **argv)
       check(job.has_value());
       jobs.push_back(std::move(*job));
     }
-    for (auto &job : jobs)
+    for (auto &job : jobs) {
       check(std::move(job).get().has_value());
+    }
 #else
     check(false);
 #endif

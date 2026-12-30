@@ -35,20 +35,27 @@ struct Clients {
 #else
       timeval timeout{0, 200000};
 #endif
-      if (setsockopt(client.native_handle(), SOL_SOCKET, SO_RCVTIMEO,
-          reinterpret_cast<const char *>(&timeout), sizeof(timeout)))
+      if (setsockopt(
+            client.native_handle(),
+            SOL_SOCKET,
+            SO_RCVTIMEO,
+            reinterpret_cast<const char *>(&timeout),
+            sizeof(timeout))) {
         failed("receiver timeout");
+      }
     }
   }
 
   void report() const
   {
     std::printf(R"(,"clients":%u,"sizes":[)", peer_count);
-    for (unsigned i = 0; i < packet_sizes.size(); ++i)
+    for (unsigned i = 0; i < packet_sizes.size(); ++i) {
       std::printf("%s%u", i ? "," : "", packet_sizes[i]);
+    }
     std::printf(R"(],"per_client":[)");
-    for (unsigned i = 0; i < peer_count; ++i)
+    for (unsigned i = 0; i < peer_count; ++i) {
       std::printf("%s%u", i ? "," : "", received[i]);
+    }
     std::printf("]");
   }
 };
@@ -61,8 +68,9 @@ struct ReplySet {
 
   explicit ReplySet(Clients &clients)
   {
-    for (unsigned i = 0; i < clients.sockets.size(); ++i)
+    for (unsigned i = 0; i < clients.sockets.size(); ++i) {
       descriptors[i] = {clients.sockets[i].native_handle(), POLLIN, 0};
+    }
   }
 
   unsigned next()
@@ -74,17 +82,21 @@ struct ReplySet {
 #else
         int n = ::poll(descriptors.data(), peer_count, 200);
 #endif
-        if (n < 0)
+        if (n < 0) {
           failed("reply readiness");
-        if (!n)
+        }
+        if (!n) {
           return peer_count;
+        }
         cursor = 0;
       }
       const auto i = cursor++;
-      if (descriptors[i].revents & POLLIN)
+      if (descriptors[i].revents & POLLIN) {
         return i;
-      if (descriptors[i].revents)
+      }
+      if (descriptors[i].revents) {
         failed("reply socket error");
+      }
     }
   }
 };

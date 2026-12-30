@@ -31,15 +31,18 @@ bool host_character(unsigned char byte) noexcept
 
 bool dns_name(std::string_view host) noexcept
 {
-  if (host.ends_with('.'))
+  if (host.ends_with('.')) {
     host.remove_suffix(1);
+  }
   while (!host.empty()) {
     auto end = host.find('.');
     auto label = host.substr(0, end);
-    if (label.empty() || label.size() > 63 || label.front() == '-' || label.back() == '-')
+    if (label.empty() || label.size() > 63 || label.front() == '-' || label.back() == '-') {
       return false;
-    if (end == std::string_view::npos)
+    }
+    if (end == std::string_view::npos) {
       return true;
+    }
     host.remove_prefix(end + 1);
   }
   return false;
@@ -56,8 +59,9 @@ Result<OAuthHttpsUrl> oauth_https_url(std::string_view url, bool allow_fragment)
 {
   if (url.empty() || url.size() > 8192 || !std::ranges::all_of(url, [](unsigned char byte) {
         return byte >= 0x21 && byte <= 0x7e;
-      }))
+      })) {
     return std::unexpected(invalid());
+  }
 
   ParsedUri parsed;
   auto result = uriParseSingleUriExA(&parsed.value, url.data(), url.data() + url.size(), nullptr);
@@ -67,26 +71,32 @@ Result<OAuthHttpsUrl> oauth_https_url(std::string_view url, bool allow_fragment)
   }
   const auto &uri = parsed.value;
   if (text(uri.scheme) != "https" || uri.userInfo.first || (!allow_fragment && uri.fragment.first) ||
-    uri.hostData.ipFuture.first)
+    uri.hostData.ipFuture.first) {
     return std::unexpected(invalid());
+  }
 
   auto host = text(uri.hostText);
-  if (host.empty() || host.size() > 253)
+  if (host.empty() || host.size() > 253) {
     return std::unexpected(invalid());
+  }
   if (uri.hostData.ip6) {
     auto numeric = IpAddress::parse(host);
-    if (!numeric || numeric->family() != AddressFamily::v6)
+    if (!numeric || numeric->family() != AddressFamily::v6) {
       return std::unexpected(invalid());
+    }
   } else {
-    if (!std::ranges::all_of(host, host_character))
+    if (!std::ranges::all_of(host, host_character)) {
       return std::unexpected(invalid());
+    }
     bool numeric_spelling = std::ranges::all_of(host, [](unsigned char byte) {
       return (byte >= '0' && byte <= '9') || byte == '.';
     });
-    if (numeric_spelling && !uri.hostData.ip4)
+    if (numeric_spelling && !uri.hostData.ip4) {
       return std::unexpected(invalid());
-    if (!uri.hostData.ip4 && !dns_name(host))
+    }
+    if (!uri.hostData.ip4 && !dns_name(host)) {
       return std::unexpected(invalid());
+    }
   }
 
   OAuthHttpsUrl endpoint;
@@ -95,8 +105,9 @@ Result<OAuthHttpsUrl> oauth_https_url(std::string_view url, bool allow_fragment)
   if (uri.portText.first) {
     auto port = text(uri.portText);
     auto converted = std::from_chars(port.data(), port.data() + port.size(), endpoint.port);
-    if (converted.ec != std::errc{} || converted.ptr != port.data() + port.size() || !endpoint.port)
+    if (converted.ec != std::errc{} || converted.ptr != port.data() + port.size() || !endpoint.port) {
       return std::unexpected(invalid());
+    }
     endpoint.authority += ':';
     endpoint.authority += port;
   }
@@ -105,8 +116,9 @@ Result<OAuthHttpsUrl> oauth_https_url(std::string_view url, bool allow_fragment)
   endpoint.target = "/";
   for (auto *segment = uri.pathHead; segment; segment = segment->next) {
     endpoint.target += text(segment->text);
-    if (segment->next)
+    if (segment->next) {
       endpoint.target += '/';
+    }
   }
   if (uri.query.first) {
     endpoint.target += '?';

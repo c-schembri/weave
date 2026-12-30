@@ -17,13 +17,15 @@ Task<void> exchange_packets(IpAddress address, bool dual)
   auto client = co_await udp::bind({address, 0});
   auto local = server.local_endpoint();
   auto source = client.local_endpoint();
-  if (!local || !source)
+  if (!local || !source) {
     co_await fail(std::errc::io_error);
+  }
   CHECK(local->port != 0);
   Endpoint destination{address, local->port};
   auto connected = client.connect(destination);
-  if (!connected)
+  if (!connected) {
     co_await fail(connected.error());
+  }
 
   std::array payload{std::byte{0}, std::byte{42}, std::byte{255}};
   std::array<std::byte, 3> buffer{};
@@ -31,10 +33,11 @@ Task<void> exchange_packets(IpAddress address, bool dual)
   auto packet = co_await server.receive_from(buffer);
   CHECK(packet.size == payload.size());
   CHECK(packet.sender.port == source->port);
-  if (!dual)
+  if (!dual) {
     CHECK(packet.sender == *source);
-  else
+  } else {
     CHECK(packet.sender.address.is_v6());
+  }
   CHECK(buffer == payload);
 
   co_await server.send_to(packet.sender, {});
@@ -53,8 +56,9 @@ Task<void> exchange_packets(IpAddress address, bool dual)
   co_await client.send(payload);
   auto short_read = co_await as_result(server.receive_from({}));
   REQUIRE_FALSE(short_read);
-  if (!short_read)
+  if (!short_read) {
     CHECK(short_read.error() == std::errc::message_size);
+  }
   auto wrong_mode = co_await as_result(client.send_to(destination, {}));
   CHECK(wrong_mode == std::unexpected(std::make_error_code(std::errc::already_connected)));
 }
@@ -63,8 +67,9 @@ TEST_CASE("UDP preserves sender, packet boundaries, empty datagrams and truncati
 {
   auto ctx = Context::create();
   REQUIRE(ctx);
-  if (!ctx)
+  if (!ctx) {
     return;
+  }
   CHECK(ctx->run(timeout(5s, exchange_packets(IpAddress::loopback_v4(), false))));
   CHECK(ctx->run(timeout(5s, exchange_packets(IpAddress::loopback_v6(), false))));
   CHECK(ctx->run(timeout(5s, exchange_packets(IpAddress::loopback_v4(), true))));
@@ -74,24 +79,28 @@ TEST_CASE("Pending UDP receives distinguish truncation from a subsequent empty p
 {
   auto ctx = Context::create();
   REQUIRE(ctx);
-  if (!ctx)
+  if (!ctx) {
     return;
+  }
   auto receiver = udp::bind(*ctx, {IpAddress::loopback_v4(), 0});
   auto sender = udp::bind(*ctx, {IpAddress::loopback_v4(), 0});
   REQUIRE(receiver);
   REQUIRE(sender);
-  if (!receiver || !sender)
+  if (!receiver || !sender) {
     return;
+  }
   auto local = receiver->local_endpoint();
   REQUIRE(local);
-  if (!local)
+  if (!local) {
     return;
+  }
   auto read = [&]() -> Task<void> {
     std::array<std::byte, 1> buffer{};
     auto result = co_await as_result(receiver->receive_from(buffer));
     CHECK_FALSE(result);
-    if (!result)
+    if (!result) {
       CHECK(result.error() == std::errc::message_size);
+    }
     auto next = co_await receiver->receive_from(buffer);
     CHECK(next.size == 0);
   };
@@ -110,15 +119,17 @@ Task<void> batches()
   auto sender = co_await udp::bind("127.0.0.1", 0);
   auto local = receiver.local_endpoint();
   auto source = sender.local_endpoint();
-  if (!local || !source)
+  if (!local || !source) {
     co_await fail(std::errc::io_error);
+  }
   std::array payload{std::byte{1}, std::byte{2}};
   std::array<std::byte, 65536> oversized{};
   udp::SendSlot out[]{{*local, payload}, {*local, {}}, {*local, oversized}};
   auto rejected = co_await as_result(sender.send_batch(std::span(out).last(1)));
   CHECK_FALSE(rejected);
-  if (!rejected)
+  if (!rejected) {
     CHECK(rejected.error() == std::errc::message_size);
+  }
   auto sent = co_await sender.send_batch(out);
   CHECK(sent.count == 2);
   CHECK(sent.error == std::errc::message_size);
@@ -151,13 +162,15 @@ Task<void> batches()
   co_await sender.send_to(*local, payload);
   auto truncated = co_await as_result(receiver.receive_batch(in));
   CHECK_FALSE(truncated);
-  if (!truncated)
+  if (!truncated) {
     CHECK(truncated.error() == std::errc::message_size);
+  }
   CHECK(in[0].packet.size == 0);
   auto cancelled = co_await as_result(timeout(10ms, receiver.receive_batch(in)));
   CHECK_FALSE(cancelled);
-  if (!cancelled)
+  if (!cancelled) {
     CHECK(cancelled.error() == std::errc::timed_out);
+  }
   CHECK(receiver.close());
 }
 
@@ -167,12 +180,14 @@ TEST_CASE("UDP batches stop at available packets and report partial progress")
     CAPTURE(skip);
     auto ctx = Context::create({.skip_successful_completions = skip});
     REQUIRE(ctx);
-    if (!ctx)
+    if (!ctx) {
       return;
+    }
     CHECK(ctx->run(timeout(5s, batches())));
     CHECK(ctx->metrics().submitted == ctx->metrics().completed);
-    if (!skip)
+    if (!skip) {
       CHECK(ctx->metrics().inline_completions == 0);
+    }
   }
 }
 
@@ -183,8 +198,9 @@ Task<void> vector_batches(IpAddress address)
   auto receiver = co_await udp::bind({address, 0});
   auto local = receiver.local_endpoint();
   auto source = sender.local_endpoint();
-  if (!local || !source)
+  if (!local || !source) {
     co_await fail(std::errc::io_error);
+  }
 
   std::array<udp::SendSlot, 65> out{};
   std::array<udp::ReceiveSlot, 65> in{};
@@ -228,8 +244,9 @@ Task<void> segmented_batches(IpAddress address)
   auto source = sender.local_endpoint();
   auto a = first.local_endpoint();
   auto b = second.local_endpoint();
-  if (!source || !a || !b)
+  if (!source || !a || !b) {
     co_await fail(std::errc::io_error);
+  }
 
   // A full group plus a short group. Read each packet independently so
   // a coalesced datagram, duplicate or missing segment cannot pass.
@@ -275,13 +292,15 @@ Task<void> segmented_batches(IpAddress address)
   auto zeros = co_await sender.send_batch(empty);
   CHECK(zeros.count == 2);
   CHECK_FALSE(zeros.error);
-  for (int i = 0; i < 2; ++i)
+  for (int i = 0; i < 2; ++i) {
     CHECK((co_await first.receive_from({})).size == 0);
+  }
   auto separate = co_await sender.send_batch(big);
   CHECK(separate.count == 2);
   CHECK_FALSE(separate.error);
-  for (int i = 0; i < 2; ++i)
+  for (int i = 0; i < 2; ++i) {
     CHECK((co_await first.receive_from(large)).size == large.size());
+  }
 }
 
 Task<void> retained_packets()
@@ -290,8 +309,9 @@ Task<void> retained_packets()
   auto receiver = co_await udp::bind("127.0.0.1", 0);
   auto local = receiver.local_endpoint();
   auto source = sender.local_endpoint();
-  if (!local || !source)
+  if (!local || !source) {
     co_await fail(std::errc::io_error);
+  }
   std::array full{std::byte{1}, std::byte{2}, std::byte{3}, std::byte{4}};
   auto one = std::span(full).first(1);
   udp::SendSlot out[]{{*local, one}, {*local, full}, {*local, full}, {*local, {}}, {*local, full}, {*local, one}};
@@ -307,8 +327,9 @@ Task<void> retained_packets()
   auto first = co_await receiver.receive_batch(in);
   CHECK(first.count == 1);
   CHECK(first.error == std::errc::message_size);
-  for (unsigned i = 1; i < in.size(); ++i)
+  for (unsigned i = 1; i < in.size(); ++i) {
     CHECK(in[i].packet.size == 99);
+  }
   bytes.fill(std::byte{0});
   auto moved = std::move(receiver);
   CHECK(moved.connect(*source) == std::unexpected(std::make_error_code(std::errc::operation_in_progress)));
@@ -348,8 +369,9 @@ TEST_CASE("Linux UDP vectors preserve batch bounds, native errors and trailing p
 {
   auto ctx = Context::create();
   REQUIRE(ctx);
-  if (!ctx)
+  if (!ctx) {
     return;
+  }
   CHECK(ctx->run(timeout(5s, vector_batches(IpAddress::loopback_v4()))));
   CHECK(ctx->run(timeout(5s, vector_batches(IpAddress::loopback_v6()))));
   CHECK(ctx->run(timeout(5s, segmented_batches(IpAddress::loopback_v4()))));
@@ -394,16 +416,19 @@ TEST_CASE("Ready UDP packets honor the inline budget and queued-only mode")
     CAPTURE(batch);
     auto ctx = Context::create({.skip_successful_completions = skip});
     REQUIRE(ctx);
-    if (!ctx)
+    if (!ctx) {
       return;
+    }
     auto socket = udp::bind(*ctx, {IpAddress::loopback_v4(), 0});
     REQUIRE(socket);
-    if (!socket)
+    if (!socket) {
       return;
+    }
     auto local = socket->local_endpoint();
     REQUIRE(local);
-    if (!local)
+    if (!local) {
       return;
+    }
     CHECK(ctx->run(timeout(5s, ready_loop(*socket, *local, batch))));
     auto metrics = ctx->metrics();
     CHECK(metrics.submitted == metrics.completed);
@@ -422,19 +447,22 @@ TEST_CASE("UDP owns its bind, rejects invalid operations and closes idempotently
 {
   auto ctx = Context::create();
   REQUIRE(ctx);
-  if (!ctx)
+  if (!ctx) {
     return;
+  }
   CHECK_FALSE(ctx->run(udp::bind("not-an-ip", 0)));
   auto bound = udp::bind(*ctx, {IpAddress::loopback_v4(), 0}, {.broadcast = true});
   REQUIRE(bound);
-  if (!bound)
+  if (!bound) {
     return;
+  }
   auto socket = std::move(*bound);
   CHECK_FALSE(bound->local_endpoint());
   auto local = socket.local_endpoint();
   REQUIRE(local);
-  if (!local)
+  if (!local) {
     return;
+  }
   CHECK_FALSE(udp::bind(*ctx, *local));
   CHECK_FALSE(socket.join_multicast(local->address));
   CHECK_FALSE(socket.connect({local->address, 0}));
@@ -451,12 +479,14 @@ TEST_CASE("UDP cancellation drains multiple pending receives before close and al
 {
   auto ctx = Context::create();
   REQUIRE(ctx);
-  if (!ctx)
+  if (!ctx) {
     return;
+  }
   auto socket = udp::bind(*ctx, {IpAddress::loopback_v4(), 0});
   REQUIRE(socket);
-  if (!socket)
+  if (!socket) {
     return;
+  }
   std::array<std::byte, 2> first{}, second{};
   auto a = ctx->spawn(socket->receive_from(first));
   auto b = ctx->spawn(socket->receive_from(second));
@@ -471,8 +501,9 @@ TEST_CASE("UDP cancellation drains multiple pending receives before close and al
     auto early = socket->close();
     CHECK(early == std::unexpected(std::make_error_code(std::errc::operation_in_progress)));
     auto cancelled = socket->cancel();
-    if (!cancelled)
+    if (!cancelled) {
       co_await fail(cancelled.error());
+    }
   };
   CHECK(ctx->run(cancel()));
   auto one = ctx->run(std::move(*a).as_task());
@@ -485,8 +516,9 @@ TEST_CASE("UDP cancellation drains multiple pending receives before close and al
   }
   auto timed = ctx->run(timeout(10ms, socket->receive_from(first)));
   CHECK_FALSE(timed);
-  if (!timed)
+  if (!timed) {
     CHECK(timed.error() == std::errc::timed_out);
+  }
   auto local = socket->local_endpoint();
   REQUIRE(local);
   if (local) {

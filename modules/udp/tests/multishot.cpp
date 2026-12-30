@@ -15,8 +15,9 @@ struct Packets {
 
   Packets()
   {
-    for (std::size_t i = 0; i < slots.size(); ++i)
+    for (std::size_t i = 0; i < slots.size(); ++i) {
       slots[i].buffer = std::span(data).subspan(i, 1);
+    }
   }
 };
 
@@ -24,8 +25,9 @@ Task<void> exercise(Context &ctx)
 {
   auto socket = co_await udp::bind("127.0.0.1", 0, {.multishot = true});
   auto local = socket.local_endpoint();
-  if (!local)
+  if (!local) {
     co_await fail(local.error());
+  }
   Packets input;
   std::array large{std::byte{1}, std::byte{2}};
   std::array next{std::byte{42}};
@@ -34,14 +36,16 @@ Task<void> exercise(Context &ctx)
   co_await socket.send_to(*local, {});
   auto truncated = co_await as_result(socket.receive_batch(input.slots));
   CHECK_FALSE(truncated);
-  if (!truncated)
+  if (!truncated) {
     CHECK(truncated.error() == std::errc::message_size);
+  }
 #if defined(WEAVE_HAS_MULTISHOT_RECVMSG)
   auto &state = detail::IoAccess::state(ctx);
   if (!state.multishot_unavailable_) {
     REQUIRE(state.receive_group_);
-    if (state.receive_group_ && state.receive_group_->leased.load())
+    if (state.receive_group_ && state.receive_group_->leased.load()) {
       CHECK_FALSE(socket.connect(*local));
+    }
   }
 #else
   (void)ctx;
@@ -59,8 +63,9 @@ Task<void> exercise(Context &ctx)
   // No traffic: a token cancellation must drain the request and release the group.
   auto timed = co_await as_result(timeout(10ms, moved.receive_batch(input.slots)));
   CHECK_FALSE(timed);
-  if (!timed)
+  if (!timed) {
     CHECK(timed.error() == std::errc::timed_out);
+  }
 
 #if defined(WEAVE_HAS_MULTISHOT_RECVMSG)
   if (!state.multishot_unavailable_) {
@@ -68,8 +73,9 @@ Task<void> exercise(Context &ctx)
     // cancellation must not hide its completed prefix.
     co_await moved.send_to(*local, next);
     auto pending = ctx.spawn(moved.receive_batch(input.slots));
-    if (!pending)
+    if (!pending) {
       co_await fail(pending.error());
+    }
     co_await ctx.yield();
     auto cancelled = moved.cancel();
     auto partial = co_await as_result(std::move(*pending).as_task());
@@ -95,8 +101,9 @@ Task<void> exercise(Context &ctx)
   std::size_t total = 0;
   while (total < 36) {
     auto batch = co_await moved.receive_batch(input.slots);
-    if (batch.error || !batch.count || batch.count > input.slots.size())
+    if (batch.error || !batch.count || batch.count > input.slots.size()) {
       co_await fail(std::errc::io_error);
+    }
     for (std::size_t i = 0; i < batch.count; ++i) {
       CHECK(input.slots[i].packet.sender == *local);
       CHECK(input.slots[i].packet.size == 1);
@@ -114,8 +121,9 @@ Task<void> exercise(Context &ctx)
   if (!prefix.error) {
     auto tail = co_await as_result(moved.receive_batch(input.slots));
     CHECK_FALSE(tail);
-    if (!tail)
+    if (!tail) {
       CHECK(tail.error() == std::errc::message_size);
+    }
   } else {
     CHECK(prefix.error == std::errc::message_size);
   }
@@ -127,8 +135,9 @@ TEST_CASE("Multishot preserves trailing packets through truncation, moves and ca
   for (bool fallback : {false, true}) {
     auto ctx = Context::create();
     REQUIRE(ctx);
-    if (!ctx)
+    if (!ctx) {
       return;
+    }
 #if defined(WEAVE_HAS_MULTISHOT_RECVMSG)
     detail::IoAccess::state(*ctx).multishot_unavailable_ = fallback;
 #else
@@ -144,12 +153,14 @@ TEST_CASE("Concurrent batch readers drain on socket cancel and Context shutdown"
   for (bool shutdown : {false, true}) {
     auto ctx = Context::create();
     REQUIRE(ctx);
-    if (!ctx)
+    if (!ctx) {
       return;
+    }
     auto socket = udp::bind(*ctx, {IpAddress::loopback_v4(), 0}, {.multishot = true});
     REQUIRE(socket);
-    if (!socket)
+    if (!socket) {
       return;
+    }
     Packets first, second;
     auto a = ctx->spawn(socket->receive_batch(first.slots));
     auto b = ctx->spawn(socket->receive_batch(second.slots));
@@ -163,10 +174,11 @@ TEST_CASE("Concurrent batch readers drain on socket cancel and Context shutdown"
       co_await ctx->yield();
       co_await ctx->yield();
       CHECK_FALSE(socket->close());
-      if (shutdown)
+      if (shutdown) {
         ctx->request_stop();
-      else
+      } else {
         CHECK(socket->cancel());
+      }
     };
     CHECK(ctx->run(stop()));
     ctx->shutdown();

@@ -69,8 +69,9 @@ weave::Task<void> commands(redis::Options options)
     auto result = co_await db.scan(cursor, {.match = "weave:live:*", .count = 100});
     cursor = std::move(result.cursor);
     scanned.insert(scanned.end(), result.keys.begin(), result.keys.end());
-    if (cursor == "0")
+    if (cursor == "0") {
       break;
+    }
   }
   verify(cursor == "0", "bounded SCAN traversal");
   const std::array<std::string, 9> expected_keys{
@@ -83,8 +84,9 @@ weave::Task<void> commands(redis::Options options)
     "weave:live:list",
     "weave:live:set",
     "weave:live:sorted"};
-  for (const auto &expected : expected_keys)
+  for (const auto &expected : expected_keys) {
     verify(std::find(scanned.begin(), scanned.end(), expected) != scanned.end(), "SCAN found each known key");
+  }
 
   verify(co_await db.publish("weave:live:unused", binary) == 0, "PUBLISH without receivers");
   verify(co_await db.spublish("weave:live:unused-shard", binary) == 0, "SPUBLISH without receivers");

@@ -24,14 +24,16 @@ TEST_CASE("pool failure cleanup retires entries before refunding admission")
   bool destroyed_before_refund = false;
   const bool admitted = inventory.begin_acquire();
   REQUIRE(admitted);
-  if (!admitted)
+  if (!admitted) {
     return;
+  }
   {
     weave::db::detail::PoolAdmission<fixture::Entry> admission{inventory};
     auto permit = capacity.try_acquire();
     REQUIRE(permit);
-    if (!permit)
+    if (!permit) {
       return;
+    }
     admission.permit.emplace(std::move(*permit));
     admission.entry = std::unique_ptr<fixture::Entry>{new fixture::Entry{capacity, destroyed_before_refund}};
     CHECK(inventory.stats().pending == 1);
@@ -51,17 +53,21 @@ TEST_CASE("pool close rejects publication without revoking existing leases")
   inventory.add_idle(std::move(entry));
   const bool admitted = inventory.begin_acquire();
   REQUIRE(admitted);
-  if (!admitted)
+  if (!admitted) {
     return;
-  if (!inventory.take_idle(entry))
+  }
+  if (!inventory.take_idle(entry)) {
     return;
+  }
   REQUIRE(entry);
-  if (!entry)
+  if (!entry) {
     return;
+  }
   const bool published = inventory.publish_borrow();
   REQUIRE(published);
-  if (!published)
+  if (!published) {
     return;
+  }
   inventory.finish_acquire(false);
 
   auto retired = inventory.retire_idle();

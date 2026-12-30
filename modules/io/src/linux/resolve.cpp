@@ -77,8 +77,9 @@ struct ResolverAwaiter {
 
   ~ResolverAwaiter()
   {
-    if (query.native.ar_result)
+    if (query.native.ar_result) {
       api.release(api.state, query.native.ar_result);
+    }
   }
 
   bool await_ready() const noexcept
@@ -108,8 +109,9 @@ struct ResolverAwaiter {
     query.notify = [](detail::ResolverRequest &query) noexcept {
       auto &operation = *static_cast<ResolverAwaiter *>(query.state);
       const auto previous = operation.phase.fetch_or(notified, std::memory_order_acq_rel);
-      if (previous & published)
+      if (previous & published) {
         detail::post(operation.context, operation.event);
+      }
     };
 
     setup_error = api.start(api.state, query);
@@ -128,13 +130,16 @@ struct ResolverAwaiter {
     shutdown.reset();
     std::lock_guard lock(mutex);
     detail::require(phase.load(std::memory_order_acquire) & notified);
-    if (cancelled)
+    if (cancelled) {
       return std::unexpected(std::make_error_code(std::errc::operation_canceled));
+    }
     const auto error = setup_error ? setup_error : api.status(api.state, query);
-    if (error == EAI_CANCELED)
+    if (error == EAI_CANCELED) {
       return std::unexpected(std::make_error_code(std::errc::operation_canceled));
-    if (error)
+    }
+    if (error) {
       return std::unexpected(resolver_error(error));
+    }
     return {};
   }
 };
@@ -176,44 +181,52 @@ Task<std::vector<Endpoint>> detail::resolve_with(
 {
   detail::IoAccess::check_execution(context);
   co_await cancellation_point();
-  if (context.stop_requested())
+  if (context.stop_requested()) {
     co_await fail(std::errc::operation_canceled);
+  }
   if (options.family != AddressFamily::any && options.family != AddressFamily::v4 &&
-    options.family != AddressFamily::v6)
+    options.family != AddressFamily::v6) {
     co_await fail(std::errc::invalid_argument);
+  }
 
   auto numeric = IpAddress::parse(host);
   if (numeric) {
-    if (options.family != AddressFamily::any && options.family != numeric->family())
+    if (options.family != AddressFamily::any && options.family != numeric->family()) {
       co_await fail(std::errc::address_family_not_supported);
+    }
     co_return std::vector<Endpoint>{{*numeric, port}};
   }
-  if (!valid_host(host))
+  if (!valid_host(host)) {
     co_await fail(std::errc::invalid_argument);
+  }
 
   auto service = std::to_string(port);
   ResolverAwaiter operation(context, api);
   operation.query.native.ar_name = host.c_str();
   operation.query.native.ar_service = service.c_str();
   operation.hints.ai_family = AF_UNSPEC;
-  if (options.family == AddressFamily::v4)
+  if (options.family == AddressFamily::v4) {
     operation.hints.ai_family = AF_INET;
-  else if (options.family == AddressFamily::v6)
+  } else if (options.family == AddressFamily::v6) {
     operation.hints.ai_family = AF_INET6;
+  }
   operation.hints.ai_socktype = SOCK_STREAM;
   operation.hints.ai_protocol = IPPROTO_TCP;
   auto completed = co_await operation;
-  if (!completed)
+  if (!completed) {
     co_await fail(completed.error());
+  }
 
   std::vector<Endpoint> endpoints;
   for (auto *result = operation.query.native.ar_result; result; result = result->ai_next) {
     auto endpoint = detail::socket_endpoint(result->ai_addr, result->ai_addrlen);
-    if (endpoint && std::find(endpoints.begin(), endpoints.end(), *endpoint) == endpoints.end())
+    if (endpoint && std::find(endpoints.begin(), endpoints.end(), *endpoint) == endpoints.end()) {
       endpoints.push_back(*endpoint);
+    }
   }
-  if (endpoints.empty())
+  if (endpoints.empty()) {
     co_await fail(resolver_error(EAI_NONAME));
+  }
   co_return endpoints;
 }
 

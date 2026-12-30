@@ -18,8 +18,9 @@ struct Callback {
 
   void operator()(bool ok) const
   {
-    if (invoke)
+    if (invoke) {
       invoke(data, ok);
+    }
   }
 };
 
@@ -106,10 +107,11 @@ public:
     command.next = nullptr;
     {
       std::lock_guard lock(mutex_);
-      if (tail_)
+      if (tail_) {
         tail_->next = &command;
-      else
+      } else {
         head_ = &command;
+      }
       tail_ = &command;
     }
     weave::detail::require(uv_async_send(&wakeup_) == 0);
@@ -132,8 +134,9 @@ public:
 
   void close_wakeup()
   {
-    if (!std::exchange(wakeup_closed_, true))
+    if (!std::exchange(wakeup_closed_, true)) {
       uv_close(reinterpret_cast<uv_handle_t *>(&wakeup_), nullptr);
+    }
   }
 };
 

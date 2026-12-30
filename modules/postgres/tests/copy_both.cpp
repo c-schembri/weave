@@ -14,8 +14,9 @@ static weave::Task<wire::Bytes> startup(weave::TcpStream &socket)
   co_await socket.read_exactly(header);
   wire::Reader reader{header};
   auto size = reader.integer();
-  if (size < 8 || size > 1024)
+  if (size < 8 || size > 1024) {
     co_await weave::fail(std::errc::bad_message);
+  }
 
   wire::Bytes body(size - 4);
   co_await socket.read_exactly(body);
@@ -29,8 +30,9 @@ static weave::Task<char> request(weave::TcpStream &socket)
   wire::Reader reader{header};
   auto kind = static_cast<char>(reader.integer(1));
   auto size = reader.integer();
-  if (size < 4 || size > 1024)
+  if (size < 4 || size > 1024) {
     co_await weave::fail(std::errc::bad_message);
+  }
 
   wire::Bytes body(size - 4);
   co_await socket.read_exactly(body);
@@ -77,8 +79,9 @@ static weave::Task<void> copy_writer(weave::TcpStream &socket)
   body.bytes.assign(1024 * 1024, std::byte{'x'});
   wire::Writer chunk;
   chunk.message('d', body);
-  for (unsigned index = 0; index < 4; ++index)
+  for (unsigned index = 0; index < 4; ++index) {
     co_await socket.write_all(chunk.bytes);
+  }
   wire::Writer done;
   done.message('c');
   co_await socket.write_all(done.bytes);
@@ -144,8 +147,9 @@ static weave::Task<void> duplex_send(pg::Connection &connection)
 static weave::Task<void> duplex_read(pg::Connection &connection)
 {
   std::size_t bytes = 0;
-  while (auto data = co_await connection.read_copy())
+  while (auto data = co_await connection.read_copy()) {
     bytes += data->size();
+  }
   CHECK(bytes == 4 * 1024 * 1024);
 }
 
@@ -297,8 +301,9 @@ TEST_CASE("PostgreSQL COPY BOTH validates framing, half-close and terminal failu
     REQUIRE(listener);
     auto result = ctx->run(
       weave::timeout(2s, weave::when_all(probe_backend(*listener, mode), probe_client(listener->local_port(), mode))));
-    if (!result)
+    if (!result) {
       std::fprintf(stderr, "Hostile: %s\n", result.error().message().c_str());
+    }
     REQUIRE(result);
   }
 }

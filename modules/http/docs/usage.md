@@ -54,8 +54,9 @@ Use `open` to see the status before reading the body:
 
 ```cpp
 auto stream = co_await client.open("/download");
-if (stream.response().status != 200)
+if (stream.response().status != 200) {
   co_return;
+}
 
 std::array<std::byte, 8192> buffer;
 while (auto count = co_await stream.read(buffer)) {
@@ -96,8 +97,9 @@ weave::Task<http::Response> upload(http::Request &request)
 {
   std::array<std::byte, 8192> buffer;
   std::size_t count = 0;
-  while (auto bytes = co_await request.source(buffer))
+  while (auto bytes = co_await request.source(buffer)) {
     count += bytes;
+  }
   co_return http::text(std::to_string(count));
 }
 ```

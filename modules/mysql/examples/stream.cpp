@@ -11,8 +11,9 @@ static weave::Task<void> query(weave::u16 port)
 
   while (auto row = co_await stream.next()) {
     auto id = (*row)["id"].as<int>();
-    if (!id)
+    if (!id) {
       co_await weave::fail(id.error());
+    }
     WEAVE_LOG_INFO("ID: %d", *id);
   }
 
@@ -29,10 +30,12 @@ int main(int argc, char **argv)
   }
 
   auto ctx = weave::Context::create();
-  if (!ctx)
+  if (!ctx) {
     return weave::report_error(ctx.error());
+  }
 
   auto result = ctx->run(query(*port));
-  if (!result)
+  if (!result) {
     return weave::report_error(result.error());
+  }
 }

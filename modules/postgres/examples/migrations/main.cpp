@@ -22,13 +22,16 @@ int main(int argc, char **argv)
     return EXIT_FAILURE;
   }
   auto options = weave::pg::Options::load(argc == 2 ? argv[1] : "");
-  if (!options)
+  if (!options) {
     return weave::report_error(options.error());
+  }
   auto ctx = weave::Context::create();
-  if (!ctx)
+  if (!ctx) {
     return weave::report_error(ctx.error());
+  }
 
   auto result = ctx->run(example(std::move(*options)));
-  if (!result)
+  if (!result) {
     return weave::report_error(result.error());
+  }
 }

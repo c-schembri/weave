@@ -83,16 +83,19 @@ struct Control {
 
   void arrive()
   {
-    if (ready.fetch_add(1, std::memory_order_acq_rel) + 1 == count)
+    if (ready.fetch_add(1, std::memory_order_acq_rel) + 1 == count) {
       weave::detail::require(SetEvent(ready_event.value) != 0);
+    }
   }
 
   void leave()
   {
-    if (!go.load(std::memory_order_acquire))
+    if (!go.load(std::memory_order_acquire)) {
       weave::detail::require(SetEvent(ready_event.value) != 0);
-    if (done.fetch_add(1, std::memory_order_acq_rel) + 1 == count)
+    }
+    if (done.fetch_add(1, std::memory_order_acq_rel) + 1 == count) {
       weave::detail::require(SetEvent(done_event.value) != 0);
+    }
   }
 };
 
@@ -126,8 +129,9 @@ struct Payload {
     tx.resize(bytes);
     rx.resize(bytes);
     latency.resize(capacity);
-    for (std::size_t i = 0; i < bytes; ++i)
+    for (std::size_t i = 0; i < bytes; ++i) {
       tx[i] = static_cast<std::byte>((id * 31 + i * 17) & 255);
+    }
     tx[0] = static_cast<std::byte>(id & 255);
     tx[1] = static_cast<std::byte>((id >> 8) & 255);
     seed = id + 1;
@@ -148,8 +152,9 @@ struct Payload {
 
   bool record(Clock::time_point start)
   {
-    if (samples == latency.size())
+    if (samples == latency.size()) {
       return false;
+    }
     latency[samples++] = std::chrono::duration<weave::f64, std::micro>(Clock::now() - start).count();
     return true;
   }
@@ -164,27 +169,34 @@ static weave::Task<void> weave_explicit_session(weave::Context &ctx, WeaveConnec
   OnExit done{control};
   for (int i = 0; i < control.warmups; ++i) {
     auto sent = co_await weave::as_result(p.socket->write_all(p.tx));
-    if (!sent)
+    if (!sent) {
       co_await weave::fail(sent.error());
+    }
     auto received = co_await weave::as_result(p.socket->read_exactly(p.rx));
-    if (!received)
+    if (!received) {
       co_await weave::fail(received.error());
-    if (!p.validate())
+    }
+    if (!p.validate()) {
       co_await weave::fail(std::errc::bad_message);
+    }
   }
   control.arrive();
-  while (!control.go.load(std::memory_order_acquire))
+  while (!control.go.load(std::memory_order_acquire)) {
     co_await ctx.yield();
+  }
   while (Clock::now() < control.deadline) {
     const auto start = Clock::now();
     auto sent = co_await weave::as_result(p.socket->write_all(p.tx));
-    if (!sent)
+    if (!sent) {
       co_await weave::fail(sent.error());
+    }
     auto received = co_await weave::as_result(p.socket->read_exactly(p.rx));
-    if (!received)
+    if (!received) {
       co_await weave::fail(received.error());
-    if (!p.validate(control.extra_work) || !p.record(start))
+    }
+    if (!p.validate(control.extra_work) || !p.record(start)) {
       co_await weave::fail(std::errc::bad_message);
+    }
   }
   co_return;
 }
@@ -195,18 +207,21 @@ static weave::Task<void> weave_session(weave::Context &ctx, WeaveConnection &p, 
   for (int i = 0; i < control.warmups; ++i) {
     co_await p.socket->write_all(p.tx);
     co_await p.socket->read_exactly(p.rx);
-    if (!p.validate())
+    if (!p.validate()) {
       co_await weave::fail(std::errc::bad_message);
+    }
   }
   control.arrive();
-  while (!control.go.load(std::memory_order_acquire))
+  while (!control.go.load(std::memory_order_acquire)) {
     co_await ctx.yield();
+  }
   while (Clock::now() < control.deadline) {
     const auto start = Clock::now();
     co_await p.socket->write_all(p.tx);
     co_await p.socket->read_exactly(p.rx);
-    if (!p.validate(control.extra_work) || !p.record(start))
+    if (!p.validate(control.extra_work) || !p.record(start)) {
       co_await weave::fail(std::errc::bad_message);
+    }
   }
 }
 
@@ -215,27 +230,34 @@ static asio::awaitable<Outcome> asio_session(tcp::socket &socket, Payload &p, Co
   OnExit done{control};
   for (int i = 0; i < control.warmups; ++i) {
     auto [send_error, sent] = co_await asio::async_write(socket, asio::buffer(p.tx), bench::use_result);
-    if (send_error)
+    if (send_error) {
       co_return std::unexpected(send_error);
+    }
     auto [read_error, received] = co_await asio::async_read(socket, asio::buffer(p.rx), bench::use_result);
-    if (read_error)
+    if (read_error) {
       co_return std::unexpected(read_error);
-    if (sent != p.tx.size() || received != p.rx.size() || !p.validate())
+    }
+    if (sent != p.tx.size() || received != p.rx.size() || !p.validate()) {
       co_return std::unexpected(std::make_error_code(std::errc::bad_message));
+    }
   }
   control.arrive();
-  while (!control.go.load(std::memory_order_acquire))
+  while (!control.go.load(std::memory_order_acquire)) {
     co_await asio::post(asio::use_awaitable);
+  }
   while (Clock::now() < control.deadline) {
     const auto start = Clock::now();
     auto [send_error, sent] = co_await asio::async_write(socket, asio::buffer(p.tx), bench::use_result);
-    if (send_error)
+    if (send_error) {
       co_return std::unexpected(send_error);
+    }
     auto [read_error, received] = co_await asio::async_read(socket, asio::buffer(p.rx), bench::use_result);
-    if (read_error)
+    if (read_error) {
       co_return std::unexpected(read_error);
-    if (sent != p.tx.size() || received != p.rx.size() || !p.validate() || !p.record(start))
+    }
+    if (sent != p.tx.size() || received != p.rx.size() || !p.validate() || !p.record(start)) {
       co_return std::unexpected(std::make_error_code(std::errc::bad_message));
+    }
   }
   co_return Outcome{};
 }
@@ -279,11 +301,13 @@ struct Measurement {
       least = std::min(least, p.samples);
       most = std::max(most, p.samples);
     }
-    if (!count || !least)
+    if (!count || !least) {
       return false;
+    }
     latency.reserve(count);
-    for (const auto &p : payloads)
+    for (const auto &p : payloads) {
       latency.insert(latency.end(), p.latency.begin(), p.latency.begin() + p.samples);
+    }
     std::sort(latency.begin(), latency.end());
     auto percentile = [&](weave::f64 q) { return latency[static_cast<std::size_t>(std::ceil(q * count)) - 1]; };
     counters["p50_us"] = percentile(0.50);
@@ -328,8 +352,9 @@ static bool weave_window(
   for (std::size_t i = 0; i < count; ++i) {
     connections[i].samples = 0;
     auto factory = [&, i](weave::Context &ctx) {
-      if (task)
+      if (task) {
         return weave_session(ctx, connections[i], control);
+      }
       return weave_explicit_session(ctx, connections[i], control);
     };
     auto job = scheduler == weave::Scheduler::work_stealing ? runtime.spawn(factory)
@@ -342,8 +367,9 @@ static bool weave_window(
     peer.stop();
     ok = false;
   }
-  for (auto &job : jobs)
+  for (auto &job : jobs) {
     ok = static_cast<bool>(std::move(job).get()) && ok;
+  }
   measurement.end(peer);
   return ok;
 }
@@ -357,20 +383,23 @@ static bool with_weave(
 {
   const auto count = config.connections, workers = config.workers;
   experiment::PeerProcess peer(cpu_partition.peer);
-  if (!peer.valid())
+  if (!peer.valid()) {
     return false;
+  }
   std::vector<WeaveConnection> connections(count);
   auto runtime = weave::Runtime::create({.workers = workers, .scheduler = scheduler, .io_layout = layout});
-  if (!runtime)
+  if (!runtime) {
     return false;
+  }
   bool ok = true;
   for (std::size_t i = 0; i < count; ++i) {
     const auto work = !config.uneven || i % 8 == 0 ? config.work : 0;
     connections[i].initialize(i, config.bytes, sample_capacity(count), work);
     auto setup = runtime->spawn_on(i % workers, [&, i](weave::Context &ctx) -> weave::Task<void> {
       auto socket = co_await weave::tcp::connect(ctx, "127.0.0.1", peer.port(i));
-      if (auto status = socket.no_delay(); !status)
+      if (auto status = socket.no_delay(); !status) {
         co_await weave::fail(status.error());
+      }
       connections[i].socket.emplace(std::move(socket));
     });
     weave::detail::require(static_cast<bool>(setup));
@@ -379,13 +408,15 @@ static bool with_weave(
       break;
     }
   }
-  if (ok)
+  if (ok) {
     ok = body(*runtime, connections, peer);
+  }
   // Have the peer actively close first, avoiding client ephemeral-port exhaustion.
   ok = peer.stop() && ok;
   for (std::size_t i = 0; i < count; ++i) {
-    if (!connections[i].socket)
+    if (!connections[i].socket) {
       continue;
+    }
     auto cleanup = runtime->spawn_on(i % workers, [&, i](weave::Context &) -> weave::Task<void> {
       connections[i].socket.reset();
       co_return;
@@ -422,8 +453,9 @@ static bool asio_window(
     peer.stop();
     ok = false;
   }
-  for (auto &job : jobs)
+  for (auto &job : jobs) {
     ok = static_cast<bool>(job.get()) && ok;
+  }
   measurement.end(peer);
   return ok;
 }
@@ -433,8 +465,9 @@ static bool with_asio(Workload config, bool sharded, F body)
 {
   const auto count = config.connections, workers = config.workers;
   experiment::PeerProcess peer(cpu_partition.peer);
-  if (!peer.valid())
+  if (!peer.valid()) {
     return false;
+  }
   bench::AsioPool pool(workers, sharded);
   std::vector<tcp::socket> sockets;
   std::vector<Payload> payloads(count);
@@ -481,8 +514,9 @@ static void weave_concurrent(
   bool backend = false)
 {
   auto config = arguments_from(state);
-  if (backend)
+  if (backend) {
     config.uneven = state.range(4) != 0;
+  }
   const bool ok = with_weave(
     config,
     scheduler,
@@ -492,8 +526,9 @@ static void weave_concurrent(
       for (auto _ : state) {
         const bool success = weave_window(Task, runtime, connections, peer, config, scheduler, measurement);
         state.SetIterationTime(measurement.wall);
-        if (!success || !measurement.collect(state.counters, connections, scratch))
+        if (!success || !measurement.collect(state.counters, connections, scratch)) {
           return false;
+        }
         const auto samples = static_cast<weave::i64>(state.counters["samples"]);
         state.SetItemsProcessed(samples);
         state.SetBytesProcessed(samples * static_cast<weave::i64>(config.bytes) * 2);
@@ -501,32 +536,36 @@ static void weave_concurrent(
       return true;
     },
     layout);
-  if (!ok)
+  if (!ok) {
     state.SkipWithError("Weave fixture, exchange, progress, or drain failed");
+  }
 }
 
 template <bool Sharded>
 static void asio_concurrent(benchmark::State &state, bool backend = false)
 {
   auto config = arguments_from(state);
-  if (backend)
+  if (backend) {
     config.uneven = state.range(4) != 0;
+  }
   const bool ok = with_asio(config, Sharded, [&](auto &pool, auto &sockets, auto &payloads, auto &peer) {
     Measurement measurement;
     std::vector<weave::f64> scratch;
     for (auto _ : state) {
       const bool success = asio_window(pool, sockets, payloads, peer, config, measurement);
       state.SetIterationTime(measurement.wall);
-      if (!success || !measurement.collect(state.counters, payloads, scratch))
+      if (!success || !measurement.collect(state.counters, payloads, scratch)) {
         return false;
+      }
       const auto samples = static_cast<weave::i64>(state.counters["samples"]);
       state.SetItemsProcessed(samples);
       state.SetBytesProcessed(samples * static_cast<weave::i64>(config.bytes) * 2);
     }
     return true;
   });
-  if (!ok)
+  if (!ok) {
     state.SkipWithError("Asio fixture, exchange, progress, or drain failed");
+  }
 }
 
 static void WeaveExplicitConcurrentAffine(benchmark::State &state)
@@ -638,8 +677,9 @@ BENCHMARK(AsioIocpShared)->Apply(backend_arguments);
 static int paired_run(const std::string &path, bool smoke, int injected_work)
 {
   std::ofstream output(path);
-  if (!output)
+  if (!output) {
     return 1;
+  }
   benchmark::JSONReporter reporter;
   reporter.SetOutputStream(&output);
   reporter.ReportContext(benchmark::BenchmarkReporter::Context{});
@@ -696,8 +736,9 @@ static int paired_run(const std::string &path, bool smoke, int injected_work)
         // Warm both implementations, the sockets, and the latency collector before pairing.
         for (const bool task : {false, true, true, false}) {
           if (!weave_window(task, runtime, connections, peer, config, scheduler, measurement) ||
-            !measurement.collect(ignored, connections, scratch))
+            !measurement.collect(ignored, connections, scratch)) {
             return false;
+          }
         }
         for (int block = 0; block != blocks; ++block) {
           for (int phase_order = 0; phase_order != 2; ++phase_order) {
@@ -716,8 +757,9 @@ static int paired_run(const std::string &path, bool smoke, int injected_work)
                     measurement,
                     0,
                     task ? injected_work : 0) ||
-                !emit(measurement, connections, phase, block, slot, label, task ? 1 : 0))
+                !emit(measurement, connections, phase, block, slot, label, task ? 1 : 0)) {
                 return false;
+              }
             }
           }
         }
@@ -729,13 +771,15 @@ static int paired_run(const std::string &path, bool smoke, int injected_work)
           benchmark::UserCounters ignored;
           for (int warmup = 0; warmup != 2; ++warmup) {
             if (!asio_window(pool, sockets, payloads, peer, config, measurement) ||
-              !measurement.collect(ignored, payloads, scratch))
+              !measurement.collect(ignored, payloads, scratch)) {
               return false;
+            }
           }
           for (int block = 0; block != blocks; ++block) {
             if (!asio_window(pool, sockets, payloads, peer, config, measurement, 0) ||
-              !emit(measurement, payloads, 2, block, 0, 2, 2))
+              !emit(measurement, payloads, 2, block, 0, 2, 2)) {
               return false;
+            }
           }
           return true;
         });
@@ -756,8 +800,9 @@ public:
   void ReportRuns(const std::vector<Run> &runs) override
   {
     for (const auto &run : runs) {
-      if (run.skipped == benchmark::internal::SkippedWithError)
+      if (run.skipped == benchmark::internal::SkippedWithError) {
         failed = true;
+      }
     }
     ConsoleReporter::ReportRuns(runs);
   }
@@ -772,8 +817,9 @@ int main(int argc, char **argv)
   using bench::concurrent::duration;
   using bench::concurrent::paired_run;
 
-  if (argc == 2 && std::string_view(argv[1]) == "--weave-peer")
+  if (argc == 2 && std::string_view(argv[1]) == "--weave-peer") {
     return experiment::serve_peer();
+  }
   bool isolate_cpus = false;
   bool paired_smoke = false;
   std::string paired_output;
@@ -792,22 +838,28 @@ int main(int argc, char **argv)
       int value = 0;
       const auto text = arg.substr(prefix.size());
       const auto result = std::from_chars(text.data(), text.data() + text.size(), value);
-      if (result.ec != std::errc{} || result.ptr != text.data() + text.size() || value < 50 || value > 10000)
+      if (result.ec != std::errc{} || result.ptr != text.data() + text.size() || value < 50 || value > 10000) {
         return 1;
+      }
       duration = std::chrono::milliseconds(value);
-    } else
+    } else {
       continue;
-    for (int j = i; j < argc; ++j)
+    }
+    for (int j = i; j < argc; ++j) {
       argv[j] = argv[j + 1];
+    }
     --argc;
     --i;
   }
-  if ((paired_smoke || injected_work) && paired_output.empty())
+  if ((paired_smoke || injected_work) && paired_output.empty()) {
     return 1;
-  if (injected_work && !paired_smoke)
+  }
+  if (injected_work && !paired_smoke) {
     return 1;
-  if (!paired_output.empty())
+  }
+  if (!paired_output.empty()) {
     duration = std::chrono::milliseconds(paired_smoke ? 50 : 250);
+  }
   if (isolate_cpus) {
     cpu_partition = experiment::isolated_cpus();
     if (!cpu_partition.client || !cpu_partition.peer ||
@@ -817,8 +869,9 @@ int main(int argc, char **argv)
     }
   }
   benchmark::Initialize(&argc, argv);
-  if (benchmark::ReportUnrecognizedArguments(argc, argv))
+  if (benchmark::ReportUnrecognizedArguments(argc, argv)) {
     return 1;
+  }
   benchmark::AddCustomContext(
     "measurement",
     "closed-loop RTT including client validation/CPU work; one long-lived root per connection");

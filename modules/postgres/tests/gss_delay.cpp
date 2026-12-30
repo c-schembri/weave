@@ -100,7 +100,8 @@ extern "C" OM_uint32 gss_delete_sec_context(OM_uint32 *minor, gss_ctx_id_t *cont
 {
   using Function = decltype(&gss_delete_sec_context);
   static auto original = reinterpret_cast<Function>(dlsym(RTLD_NEXT, "gss_delete_sec_context"));
-  if (std::getenv("WEAVE_PROBE_DELAY"))
+  if (std::getenv("WEAVE_PROBE_DELAY")) {
     std::this_thread::sleep_for(std::chrono::milliseconds{100});
+  }
   return original(minor, context, token);
 }

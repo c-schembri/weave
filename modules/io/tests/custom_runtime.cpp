@@ -22,10 +22,11 @@ public:
           auto ctx = weave::Context::create();
           {
             std::lock_guard lock(mutex_);
-            if (ctx)
+            if (ctx) {
               context_ = &*ctx;
-            else
+            } else {
               error_ = ctx.error();
+            }
           }
           ready_.store(true, std::memory_order_release);
           ready_.notify_one();
@@ -47,8 +48,9 @@ public:
 
   weave::Result<void> status() const noexcept
   {
-    if (error_)
+    if (error_) {
       return std::unexpected(error_);
+    }
     return {};
   }
 
@@ -56,8 +58,9 @@ public:
   auto spawn(F &&factory) -> decltype(std::declval<weave::Context &>().spawn(std::forward<F>(factory)))
   {
     std::lock_guard lock(mutex_);
-    if (!context_)
+    if (!context_) {
       return std::unexpected(std::make_error_code(std::errc::operation_canceled));
+    }
     return context_->spawn(std::forward<F>(factory));
   }
 
@@ -65,22 +68,25 @@ public:
   void detach(F &&factory)
   {
     std::lock_guard lock(mutex_);
-    if (context_)
+    if (context_) {
       context_->detach(std::forward<F>(factory));
+    }
   }
 
   void request_stop()
   {
     std::lock_guard lock(mutex_);
-    if (context_)
+    if (context_) {
       context_->request_stop();
+    }
   }
 
   void stop()
   {
     request_stop();
-    if (thread_.joinable())
+    if (thread_.joinable()) {
       thread_.join();
+    }
   }
 };
 
@@ -98,8 +104,9 @@ TEST_CASE("A custom runtime can submit and join across contexts using only publi
     });
     REQUIRE(child);
     if (ready_first) {
-      while (!child->ready())
+      while (!child->ready()) {
         std::this_thread::yield();
+      }
     }
     auto parent = second.spawn([child = std::move(*child), caller](weave::Context &) mutable -> weave::Task<int> {
       CHECK(std::this_thread::get_id() != caller);
@@ -129,13 +136,15 @@ TEST_CASE("Concurrent external context submitters publish every accepted result 
           co_await ctx.yield();
           co_return j;
         });
-        if (!job || std::move(*job).get() != j)
+        if (!job || std::move(*job).get() != j) {
           ++errors;
+        }
       }
     });
   }
-  for (auto &producer : producers)
+  for (auto &producer : producers) {
     producer.join();
+  }
   worker.stop();
   CHECK(calls == 512);
   CHECK(errors == 0);
@@ -156,8 +165,9 @@ TEST_CASE("Context stop racing external submissions drains accepted tasks and re
           ++finished;
         });
         if (!job) {
-          if (job.error() != std::errc::operation_canceled)
+          if (job.error() != std::errc::operation_canceled) {
             ++errors;
+          }
           break;
         }
         ++accepted;
@@ -165,18 +175,20 @@ TEST_CASE("Context stop racing external submissions drains accepted tasks and re
         started.notify_one();
         auto result = std::move(*job).get();
         if (!result) {
-          if (result.error() == std::errc::operation_canceled)
+          if (result.error() == std::errc::operation_canceled) {
             ++cancelled;
-          else
+          } else {
             ++errors;
+          }
         }
       }
     });
   }
   started.wait(false, std::memory_order_acquire);
   worker.request_stop();
-  for (auto &producer : producers)
+  for (auto &producer : producers) {
     producer.join();
+  }
   worker.stop();
   CHECK(accepted > 0);
   CHECK(accepted == finished + cancelled);
@@ -204,8 +216,9 @@ static weave::Task<void> external_context_task(
   std::unique_ptr<ContextDetachedValue> capture,
   std::atomic<bool> &release)
 {
-  while (!release.load(std::memory_order_acquire))
+  while (!release.load(std::memory_order_acquire)) {
     co_await ctx.yield();
+  }
   CHECK(capture != nullptr);
 }
 
@@ -247,8 +260,9 @@ TEST_CASE("Custom runtimes can detach and reclaim fast move-only results on the 
   REQUIRE(worker.status());
   for (int i = 0; i < 512; ++i) {
     worker.detach([&, i](weave::Context &ctx) -> weave::Task<std::unique_ptr<ContextDetachedValue>> {
-      if (i % 2)
+      if (i % 2) {
         co_await ctx.yield();
+      }
       co_return std::make_unique<ContextDetachedValue>(destroyed);
     });
   }
@@ -286,8 +300,9 @@ TEST_CASE("External detach observers run and are reclaimed on the context thread
   for (int i = 0; i < 256; ++i) {
     (*ctx)->detach(
       [&, i](weave::Context &ctx) -> weave::Task<void> {
-        if (i % 2)
+        if (i % 2) {
           co_await ctx.yield();
+        }
         co_await weave::fail(std::errc::io_error);
       },
       [&, capture = std::make_unique<ContextDetachedValue>(destroyed, owner_thread)](weave::Error error) noexcept {

@@ -18,8 +18,9 @@ Result<ServerStatus> ping_blocking(Options options)
 {
   detail::OptionsCleanup cleanup{options};
   auto ctx = Context::create();
-  if (!ctx)
+  if (!ctx) {
     return std::unexpected(ctx.error());
+  }
   return ctx->run(pg::ping(std::move(options)));
 }
 
@@ -47,30 +48,34 @@ BlockingExchange::Impl &BlockingExchange::state() const noexcept
 
 Result<std::optional<ExchangeEvent>> BlockingExchange::next()
 {
-  if (!state().ctx)
+  if (!state().ctx) {
     return std::optional<ExchangeEvent>{};
+  }
   return state().ctx->run(state().exchange.next());
 }
 
 Result<void> BlockingExchange::write(std::span<const std::byte> data)
 {
-  if (!state().ctx)
+  if (!state().ctx) {
     return std::unexpected(make_error_code(Error::closed));
+  }
   return state().ctx->run(state().exchange.write(data));
 }
 
 Result<void> BlockingExchange::finish_send(std::optional<std::string> error)
 {
-  if (!state().ctx)
+  if (!state().ctx) {
     return std::unexpected(make_error_code(Error::closed));
+  }
   return state().ctx->run(state().exchange.finish_send(std::move(error)));
 }
 
 Result<void> BlockingExchange::finish()
 {
   auto status = state().exchange.finish();
-  if (status)
+  if (status) {
     state().ctx = nullptr;
+  }
   return status;
 }
 
@@ -95,8 +100,9 @@ struct BlockingPipeline::Impl {
 
   Result<void> queueable() const
   {
-    if (driver || sent)
+    if (driver || sent) {
       return std::unexpected(make_error_code(Error::busy));
+    }
     return {};
   }
 };
@@ -117,12 +123,14 @@ BlockingPipeline::Impl &BlockingPipeline::state() const noexcept
 Result<u64> BlockingPipeline::execute(Command command, RowOptions rows)
 {
   auto &impl = state();
-  if (auto status = impl.queueable(); !status)
+  if (auto status = impl.queueable(); !status) {
     return std::unexpected(status.error());
+  }
 
   auto result = impl.pipeline.execute(std::move(command), rows);
-  if (result && rows.chunk_rows)
+  if (result && rows.chunk_rows) {
     impl.streaming = true;
+  }
   return result;
 }
 
@@ -133,73 +141,85 @@ Result<u64> BlockingPipeline::execute_prepared(
   RowOptions rows)
 {
   auto &impl = state();
-  if (auto status = impl.queueable(); !status)
+  if (auto status = impl.queueable(); !status) {
     return std::unexpected(status.error());
+  }
 
   auto result = impl.pipeline.execute_prepared(std::move(name), std::move(parameters), format, rows);
-  if (result && rows.chunk_rows)
+  if (result && rows.chunk_rows) {
     impl.streaming = true;
+  }
   return result;
 }
 
 Result<u64> BlockingPipeline::prepare(std::string name, std::string sql, std::vector<u32> types)
 {
-  if (auto status = state().queueable(); !status)
+  if (auto status = state().queueable(); !status) {
     return std::unexpected(status.error());
+  }
   return state().pipeline.prepare(std::move(name), std::move(sql), std::move(types));
 }
 
 Result<u64> BlockingPipeline::describe(std::string name)
 {
-  if (auto status = state().queueable(); !status)
+  if (auto status = state().queueable(); !status) {
     return std::unexpected(status.error());
+  }
   return state().pipeline.describe(std::move(name));
 }
 
 Result<u64> BlockingPipeline::describe_portal(std::string name)
 {
-  if (auto status = state().queueable(); !status)
+  if (auto status = state().queueable(); !status) {
     return std::unexpected(status.error());
+  }
   return state().pipeline.describe_portal(std::move(name));
 }
 
 Result<u64> BlockingPipeline::close_prepared(std::string name)
 {
-  if (auto status = state().queueable(); !status)
+  if (auto status = state().queueable(); !status) {
     return std::unexpected(status.error());
+  }
   return state().pipeline.close_prepared(std::move(name));
 }
 
 Result<u64> BlockingPipeline::close_portal(std::string name)
 {
-  if (auto status = state().queueable(); !status)
+  if (auto status = state().queueable(); !status) {
     return std::unexpected(status.error());
+  }
   return state().pipeline.close_portal(std::move(name));
 }
 
 Result<u64> BlockingPipeline::sync()
 {
-  if (auto status = state().queueable(); !status)
+  if (auto status = state().queueable(); !status) {
     return std::unexpected(status.error());
+  }
   return state().pipeline.sync();
 }
 
 Result<void> BlockingPipeline::request_flush()
 {
-  if (auto status = state().queueable(); !status)
+  if (auto status = state().queueable(); !status) {
     return status;
+  }
   return state().pipeline.request_flush();
 }
 
 Result<void> BlockingPipeline::flush()
 {
   auto &impl = state();
-  if (!impl.ctx)
+  if (!impl.ctx) {
     return std::unexpected(make_error_code(Error::closed));
-  if (auto status = impl.queueable(); !status)
+  }
+  if (auto status = impl.queueable(); !status) {
     return status;
-  if (impl.streaming)
+  }
+  if (impl.streaming) {
     return std::unexpected(std::make_error_code(std::errc::operation_not_supported));
+  }
 
   return impl.ctx->run(impl.pipeline.flush());
 }
@@ -207,14 +227,17 @@ Result<void> BlockingPipeline::flush()
 Result<void> BlockingPipeline::start()
 {
   auto &impl = state();
-  if (!impl.ctx)
+  if (!impl.ctx) {
     return std::unexpected(make_error_code(Error::closed));
-  if (auto status = impl.queueable(); !status)
+  }
+  if (auto status = impl.queueable(); !status) {
     return status;
+  }
 
   auto job = impl.ctx->spawn(impl.pipeline.flush());
-  if (!job)
+  if (!job) {
     return std::unexpected(job.error());
+  }
   impl.driver.emplace(std::move(*job));
   impl.streaming = false;
   return {};
@@ -223,44 +246,54 @@ Result<void> BlockingPipeline::start()
 Result<void> BlockingPipeline::send()
 {
   auto &impl = state();
-  if (!impl.ctx)
+  if (!impl.ctx) {
     return std::unexpected(make_error_code(Error::closed));
-  if (auto status = impl.queueable(); !status)
+  }
+  if (auto status = impl.queueable(); !status) {
     return status;
+  }
 
   auto written = impl.ctx->run(impl.pipeline.send());
-  if (written)
+  if (written) {
     impl.sent = true;
+  }
   return written;
 }
 
 Result<void> BlockingPipeline::receive()
 {
   auto &impl = state();
-  if (!impl.ctx)
+  if (!impl.ctx) {
     return std::unexpected(make_error_code(Error::closed));
-  if (impl.driver || !impl.sent)
+  }
+  if (impl.driver || !impl.sent) {
     return std::unexpected(make_error_code(Error::busy));
-  if (impl.streaming)
+  }
+  if (impl.streaming) {
     return std::unexpected(std::make_error_code(std::errc::operation_not_supported));
+  }
 
   auto read = impl.ctx->run(impl.pipeline.receive());
-  if (read)
+  if (read) {
     impl.sent = false;
+  }
   return read;
 }
 
 Result<void> BlockingPipeline::start_receive()
 {
   auto &impl = state();
-  if (!impl.ctx)
+  if (!impl.ctx) {
     return std::unexpected(make_error_code(Error::closed));
-  if (impl.driver || !impl.sent)
+  }
+  if (impl.driver || !impl.sent) {
     return std::unexpected(make_error_code(Error::busy));
+  }
 
   auto job = impl.ctx->spawn(impl.pipeline.receive());
-  if (!job)
+  if (!job) {
     return std::unexpected(job.error());
+  }
   impl.driver.emplace(std::move(*job));
   impl.streaming = false;
   return {};
@@ -269,30 +302,36 @@ Result<void> BlockingPipeline::start_receive()
 Result<std::optional<PipelineResult>> BlockingPipeline::next()
 {
   auto &impl = state();
-  if (!impl.driver)
+  if (!impl.driver) {
     return impl.pipeline.try_next();
+  }
 
   auto result = impl.ctx->run(impl.pipeline.next());
-  if (result && *result)
+  if (result && *result) {
     return result;
+  }
 
-  if (!result)
+  if (!result) {
     impl.driver->cancel();
+  }
   auto completed = impl.ctx->run(join_pipeline(std::move(*impl.driver)));
   impl.driver.reset();
   impl.sent = false;
-  if (result && !completed)
+  if (result && !completed) {
     return std::unexpected(completed.error());
+  }
   return result;
 }
 
 Result<void> BlockingPipeline::finish()
 {
-  if (auto status = state().queueable(); !status)
+  if (auto status = state().queueable(); !status) {
     return status;
+  }
   auto result = state().pipeline.finish();
-  if (result)
+  if (result) {
     state().ctx = nullptr;
+  }
 
   return result;
 }
@@ -358,12 +397,14 @@ Result<BlockingConnection> BlockingConnection::connect(
   detail::OptionsCleanup cleanup{options};
   diagnostic = {};
   auto impl = std::make_unique<Impl>();
-  if (!impl->ctx)
+  if (!impl->ctx) {
     return std::unexpected(impl->ctx.error());
+  }
 
   auto connection = impl->ctx->run(pg::connect(std::move(options), diagnostic, std::move(notices), std::move(trace)));
-  if (!connection)
+  if (!connection) {
     return std::unexpected(connection.error());
+  }
 
   impl->connection.emplace(std::move(*connection));
   return BlockingConnection{std::move(impl)};
@@ -391,8 +432,9 @@ Result<BlockingConnection> BlockingConnection::connect(
   }
 
   auto connection = impl->ctx->run(pg::connect(std::move(options), report, std::move(notices), std::move(trace)));
-  if (!connection)
+  if (!connection) {
     return std::unexpected(connection.error());
+  }
 
   impl->connection.emplace(std::move(*connection));
   return BlockingConnection{std::move(impl)};
@@ -411,8 +453,9 @@ Result<std::vector<Outcome>> BlockingConnection::query_outcomes(std::string sql)
 Result<BlockingExchange> BlockingConnection::exchange(std::string sql, RowOptions rows)
 {
   auto session = state().ctx->run(state().connection->exchange(std::move(sql), rows));
-  if (!session)
+  if (!session) {
     return std::unexpected(session.error());
+  }
   return BlockingExchange{std::make_unique<BlockingExchange::Impl>(*state().ctx, std::move(*session))};
 }
 
@@ -513,8 +556,9 @@ Result<std::vector<Outcome>> BlockingConnection::batch(std::vector<Command> comm
 Result<BlockingPipeline> BlockingConnection::pipeline()
 {
   auto pipeline = state().connection->pipeline();
-  if (!pipeline)
+  if (!pipeline) {
     return std::unexpected(pipeline.error());
+  }
 
   return BlockingPipeline{std::make_unique<BlockingPipeline::Impl>(*state().ctx, std::move(*pipeline))};
 }
@@ -631,8 +675,9 @@ Diagnostic BlockingConnection::last_error() const
 
 Result<Failure> BlockingConnection::last_failure() const
 {
-  if (!impl_)
+  if (!impl_) {
     return std::unexpected(make_error_code(Error::closed));
+  }
 
   return impl_->connection->last_failure();
 }
@@ -719,16 +764,18 @@ bool BlockingConnection::gss_encrypted() const noexcept
 
 Result<ConnectionInfo> BlockingConnection::info() const
 {
-  if (!impl_)
+  if (!impl_) {
     return std::unexpected(make_error_code(Error::closed));
+  }
 
   return impl_->connection->info();
 }
 
 Result<OptionsInfo> BlockingConnection::configuration() const
 {
-  if (!impl_)
+  if (!impl_) {
     return std::unexpected(make_error_code(Error::closed));
+  }
 
   return impl_->connection->configuration();
 }
@@ -761,8 +808,9 @@ Result<ResultSet> BlockingConnection::change_password(
 
 Result<std::optional<std::string>> BlockingConnection::parameter(std::string_view name) const
 {
-  if (!impl_)
+  if (!impl_) {
     return std::unexpected(make_error_code(Error::closed));
+  }
   return impl_->connection->parameter(name);
 }
 

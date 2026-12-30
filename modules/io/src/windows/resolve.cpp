@@ -20,8 +20,9 @@ struct WinsockLease {
 
   ~WinsockLease()
   {
-    if (started)
+    if (started) {
       WSACleanup();
+    }
   }
 };
 
@@ -34,15 +35,18 @@ Result<std::wstring> wide_host(const std::string &host)
   const auto numeric_candidate = std::all_of(host.begin(), host.end(), [](unsigned char character) {
     return (character >= '0' && character <= '9') || character == '.';
   });
-  if (host.empty() || host.size() > 65535 || invalid_character || numeric_candidate)
+  if (host.empty() || host.size() > 65535 || invalid_character || numeric_candidate) {
     return std::unexpected(std::make_error_code(std::errc::invalid_argument));
+  }
   const auto size = static_cast<int>(host.size());
   const auto length = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, host.data(), size, nullptr, 0);
-  if (!length)
+  if (!length) {
     return std::unexpected(native_error(static_cast<int>(GetLastError())));
+  }
   std::wstring result(static_cast<std::size_t>(length), L'\0');
-  if (!MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, host.data(), size, result.data(), length))
+  if (!MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, host.data(), size, result.data(), length)) {
     return std::unexpected(native_error(static_cast<int>(GetLastError())));
+  }
   return result;
 }
 
@@ -98,8 +102,9 @@ struct ResolverAwaiter {
 
   ~ResolverAwaiter()
   {
-    if (query.results)
+    if (query.results) {
       api.release(query.results);
+    }
   }
 
   bool await_ready() const noexcept
@@ -148,10 +153,12 @@ struct ResolverAwaiter {
     cancellation.reset();
     shutdown.reset();
     detail::require(query.completed.load(std::memory_order_acquire));
-    if (query.error == WSA_E_CANCELLED || query.error == WSAECANCELLED || query.error == WSA_OPERATION_ABORTED)
+    if (query.error == WSA_E_CANCELLED || query.error == WSAECANCELLED || query.error == WSA_OPERATION_ABORTED) {
       return std::unexpected(std::make_error_code(std::errc::operation_canceled));
-    if (query.error)
+    }
+    if (query.error) {
       return std::unexpected(native_error(static_cast<int>(query.error)));
+    }
     return {};
   }
 };
@@ -167,50 +174,59 @@ Task<std::vector<Endpoint>> detail::resolve_with(
 {
   detail::IoAccess::check_execution(context);
   co_await cancellation_point();
-  if (context.stop_requested())
+  if (context.stop_requested()) {
     co_await fail(std::errc::operation_canceled);
+  }
   if (options.family != AddressFamily::any && options.family != AddressFamily::v4 &&
-    options.family != AddressFamily::v6)
+    options.family != AddressFamily::v6) {
     co_await fail(std::errc::invalid_argument);
+  }
 
   auto numeric = IpAddress::parse(host);
   if (numeric) {
-    if (options.family != AddressFamily::any && options.family != numeric->family())
+    if (options.family != AddressFamily::any && options.family != numeric->family()) {
       co_await fail(std::errc::address_family_not_supported);
+    }
     co_return std::vector<Endpoint>{{*numeric, port}};
   }
   auto name = wide_host(host);
-  if (!name)
+  if (!name) {
     co_await fail(name.error());
+  }
 
   WinsockLease lease;
   WSADATA data{};
   auto started = WSAStartup(MAKEWORD(2, 2), &data);
-  if (started != 0)
+  if (started != 0) {
     co_await fail(native_error(started));
+  }
   lease.started = true;
 
   auto service = std::to_wstring(port);
   ResolverAwaiter operation{context, *name, service, api};
   operation.hints.ai_family = AF_UNSPEC;
-  if (options.family == AddressFamily::v4)
+  if (options.family == AddressFamily::v4) {
     operation.hints.ai_family = AF_INET;
-  else if (options.family == AddressFamily::v6)
+  } else if (options.family == AddressFamily::v6) {
     operation.hints.ai_family = AF_INET6;
+  }
   operation.hints.ai_socktype = SOCK_STREAM;
   operation.hints.ai_protocol = IPPROTO_TCP;
   auto completed = co_await operation;
-  if (!completed)
+  if (!completed) {
     co_await fail(completed.error());
+  }
 
   std::vector<Endpoint> endpoints;
   for (auto *result = operation.query.results; result; result = result->ai_next) {
     auto endpoint = detail::socket_endpoint(result->ai_addr, result->ai_addrlen);
-    if (endpoint && std::find(endpoints.begin(), endpoints.end(), *endpoint) == endpoints.end())
+    if (endpoint && std::find(endpoints.begin(), endpoints.end(), *endpoint) == endpoints.end()) {
       endpoints.push_back(*endpoint);
+    }
   }
-  if (endpoints.empty())
+  if (endpoints.empty()) {
     co_await fail(native_error(WSANO_DATA));
+  }
   co_return endpoints;
 }
 

@@ -42,8 +42,9 @@ static void native_cpu(benchmark::State &state)
       pool.loop(i).post(jobs[i].command);
     }
     weave::u64 result = 0;
-    for (auto &job : results)
+    for (auto &job : results) {
       result ^= job.get();
+    }
     results.clear();
     benchmark::DoNotOptimize(result);
     if (result != expected) {

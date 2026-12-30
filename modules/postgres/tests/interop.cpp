@@ -15,30 +15,35 @@ static weave::Task<void> check(weave::pg::Options options, bool expected_failure
     if (connection ||
       (connection.error() != weave::pg::Error::authentication &&
         connection.error() != weave::pg::Error::unsupported_authentication &&
-        connection.error() != weave::pg::Error::protocol && weave::pg::sqlstate(connection.error()) != "28P01"))
+        connection.error() != weave::pg::Error::protocol && weave::pg::sqlstate(connection.error()) != "28P01")) {
       co_await weave::fail(std::errc::bad_message);
+    }
 
     co_return;
   }
 
-  if (!connection)
+  if (!connection) {
     co_await weave::fail(connection.error());
+  }
 
   if (connection->authentication_method() != weave::pg::Authentication::scram_sha256 ||
-    connection->protocol_version() != weave::pg::ProtocolVersion::v32)
+    connection->protocol_version() != weave::pg::ProtocolVersion::v32) {
     co_await weave::fail(std::errc::bad_message);
+  }
 
   auto result = co_await connection->query("SELECT 42");
-  if (result.size() != 1 || result[0].rows.size() != 1 || result[0].rows[0][0].integer<int>() != 42)
+  if (result.size() != 1 || result[0].rows.size() != 1 || result[0].rows[0][0].integer<int>() != 42) {
     co_await weave::fail(std::errc::bad_message);
+  }
 
   co_await connection->disconnect();
 }
 
 int main(int argc, char **argv)
 {
-  if (argc != 2)
+  if (argc != 2) {
     return 2;
+  }
 
   std::string mode = argv[1];
   fixture::Certificates certificates;
@@ -47,12 +52,14 @@ int main(int argc, char **argv)
   std::string line;
   std::getline(std::cin, line);
   auto port = weave::parse_port(line);
-  if (!port)
+  if (!port) {
     return 2;
+  }
 
   auto ctx = weave::Context::create();
-  if (!ctx)
+  if (!ctx) {
     return weave::report_error(ctx.error());
+  }
 
   weave::pg::Options options;
   options.host = "127.0.0.1";
@@ -72,37 +79,44 @@ int main(int argc, char **argv)
   if (mode.starts_with("keys_")) {
     auto client_key = weave::pg::ScramKey::parse("Codc/xpog7iN42jX2M/Kzb0EYyzwnhS38XdLARZUmGc=");
     auto server_key = weave::pg::ScramKey::parse("2MBPkZDzn+Pg6MZjW44WbB3uM/DpW2q3cpTa0wpqb8g=");
-    if (!client_key || !server_key)
+    if (!client_key || !server_key) {
       return 2;
+    }
     options.scram_client_key = std::move(*client_key);
     options.scram_server_key = std::move(*server_key);
     options.password.clear();
-    if (mode == "keys_wrong_password")
+    if (mode == "keys_wrong_password") {
       options.password = "not-the-user-password";
+    }
     if (mode == "keys_client_password" || mode == "keys_no_server_no_password") {
       options.scram_server_key.reset();
-      if (mode == "keys_client_password")
+      if (mode == "keys_client_password") {
         options.password = "pencil";
+      }
     }
     if (mode == "keys_server_password") {
       options.scram_client_key.reset();
       options.password = "pencil";
     }
     const std::array<std::byte, 32> wrong{};
-    if (mode == "keys_wrong_client")
+    if (mode == "keys_wrong_client") {
       options.scram_client_key.emplace(wrong);
-    if (mode == "keys_wrong_server")
+    }
+    if (mode == "keys_wrong_server") {
       options.scram_server_key.emplace(wrong);
-    if (mode == "keys_deny")
+    }
+    if (mode == "keys_deny") {
       options.authentication.methods = {weave::pg::Authentication::password};
+    }
     if (mode == "keys_parse") {
       auto parsed = weave::pg::Options::parse(
         "host=127.0.0.1 user=weave sslmode=disable "
         "require_auth=scram-sha-256 "
         "scram_client_key=Codc/xpog7iN42jX2M/Kzb0EYyzwnhS38XdLARZUmGc= "
         "scram_server_key=2MBPkZDzn+Pg6MZjW44WbB3uM/DpW2q3cpTa0wpqb8g=");
-      if (!parsed)
+      if (!parsed) {
         return weave::report_error(parsed.error());
+      }
       options = std::move(*parsed);
       options.port = *port;
       options.hosts.front().port = *port;
@@ -110,8 +124,9 @@ int main(int argc, char **argv)
   }
   if (!options.plaintext) {
     auto tls = weave::TlsContext::client({.ca_file = certificates.ca});
-    if (!tls)
+    if (!tls) {
       return weave::report_error(tls.error());
+    }
 
     options.tls = *tls;
     options.channel_binding = weave::pg::ChannelBinding::require;

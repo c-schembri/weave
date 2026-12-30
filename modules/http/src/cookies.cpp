@@ -24,11 +24,13 @@ std::optional<Timestamp> parse_date(std::string_view value)
   input.imbue(std::locale::classic());
   std::tm tm{};
   input >> std::get_time(&tm, "%a, %d %b %Y %H:%M:%S GMT");
-  if (input.fail() || input.peek() != std::char_traits<char>::eof() || tm.tm_sec > 59)
+  if (input.fail() || input.peek() != std::char_traits<char>::eof() || tm.tm_sec > 59) {
     return {};
+  }
   year_month_day date{year{tm.tm_year + 1900}, month{unsigned(tm.tm_mon + 1)}, day{unsigned(tm.tm_mday)}};
-  if (!date.ok())
+  if (!date.ok()) {
     return {};
+  }
   return sys_days(date) + hours(tm.tm_hour) + minutes(tm.tm_min) + seconds(tm.tm_sec);
 }
 
@@ -46,17 +48,20 @@ std::optional<CookieJar::Entry> parse(
   std::string_view path,
   Timestamp now)
 {
-  if (field.size() > 4096)
+  if (field.size() > 4096) {
     return {};
+  }
   auto end = field.find(';');
   auto pair = field.substr(0, end);
   auto eq = pair.find('=');
-  if (eq == pair.npos)
+  if (eq == pair.npos) {
     return {};
+  }
   auto name = trim(pair.substr(0, eq));
   auto value = trim(pair.substr(eq + 1));
-  if (!cookie_pair(name, value))
+  if (!cookie_pair(name, value)) {
     return {};
+  }
   std::string_view scope;
   bool secure = false, domain = false, expires = false;
   std::optional<Timestamp> date;
@@ -74,17 +79,20 @@ std::optional<CookieJar::Entry> parse(
       return {};
     } else if (equal(key, "domain")) {
       domain = true;
-      if (val.starts_with('.'))
+      if (val.starts_with('.')) {
         val.remove_prefix(1);
-      if (!equal(val, origin.host))
+      }
+      if (!equal(val, origin.host)) {
         return {};
+      }
     } else if (equal(key, "path")) {
       scope = val;
     } else if (equal(key, "max-age") && !val.empty()) {
       i64 count = 0;
       auto result = std::from_chars(val.data(), val.data() + val.size(), count);
-      if (result.ec != std::errc{} || result.ptr != val.data() + val.size())
+      if (result.ec != std::errc{} || result.ptr != val.data() + val.size()) {
         return {};
+      }
       age = count;
     } else if (equal(key, "expires")) {
       expires = true;
@@ -92,8 +100,9 @@ std::optional<CookieJar::Entry> parse(
     }
   }
   if ((secure && !origin.secure) || (!secure && name.starts_with("__Secure-")) ||
-    (name.starts_with("__Host-") && (!secure || domain || scope != "/")))
+    (name.starts_with("__Host-") && (!secure || domain || scope != "/"))) {
     return {};
+  }
   if (age) {
     date = *age <= 0
       ? now
@@ -112,29 +121,34 @@ std::optional<CookieJar::Entry> parse(
 
 void CookieJar::store(const Origin &origin, std::string_view path, const Headers &fields, std::size_t capacity)
 {
-  if (!capacity)
+  if (!capacity) {
     return;
+  }
   auto now = floor<milliseconds>(system_clock::now());
   std::erase_if(entries, [&](const Entry &entry) {
     return entry.expires <= now;
   });
   for (const auto &[name, value] : fields) {
-    if (!equal(name, "set-cookie"))
+    if (!equal(name, "set-cookie")) {
       continue;
+    }
     auto cookie = parse(value, origin, path, now);
-    if (!cookie)
+    if (!cookie) {
       continue;
+    }
     auto it = std::ranges::find_if(entries, [&](const Entry &entry) {
       return entry.name == cookie->name && entry.path == cookie->path;
     });
     if (cookie->expires <= now) {
-      if (it != entries.end())
+      if (it != entries.end()) {
         entries.erase(it);
+      }
     } else if (it != entries.end()) {
       *it = std::move(*cookie);
     } else {
-      if (entries.size() == capacity)
+      if (entries.size() == capacity) {
         entries.erase(entries.begin());
+      }
       entries.push_back(std::move(*cookie));
     }
   }
@@ -142,29 +156,34 @@ void CookieJar::store(const Origin &origin, std::string_view path, const Headers
 
 bool CookieJar::attach(Request &request, std::size_t limit)
 {
-  if (header(request.headers, "cookie"))
+  if (header(request.headers, "cookie")) {
     return true;
+  }
   auto now = floor<milliseconds>(system_clock::now());
   auto path = request.path();
   std::vector<const Entry *> matches;
   for (const auto &cookie : entries) {
     if (cookie.expires > now && path.starts_with(cookie.path) &&
-      (cookie.path.ends_with('/') || path.size() == cookie.path.size() || path[cookie.path.size()] == '/'))
+      (cookie.path.ends_with('/') || path.size() == cookie.path.size() || path[cookie.path.size()] == '/')) {
       matches.push_back(&cookie);
+    }
   }
   std::stable_sort(matches.begin(), matches.end(), [](const Entry *a, const Entry *b) {
     return a->path.size() > b->path.size();
   });
   std::string field;
   for (auto entry : matches) {
-    if (!field.empty())
+    if (!field.empty()) {
       field += "; ";
+    }
     field += entry->name + "=" + entry->value;
-    if (field.size() > limit)
+    if (field.size() > limit) {
       return false;
+    }
   }
-  if (!field.empty())
+  if (!field.empty()) {
     request.headers.push_back({"cookie", std::move(field)});
+  }
   return true;
 }
 

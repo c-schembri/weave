@@ -19,8 +19,9 @@ static std::string frame(Protocol protocol, std::vector<std::string> fields)
 {
   std::string wire = protocol == Protocol::resp3 ? ">" : "*";
   wire += std::to_string(fields.size()) + "\r\n";
-  for (const auto &field : fields)
+  for (const auto &field : fields) {
     wire += field;
+  }
   return wire;
 }
 
@@ -45,16 +46,18 @@ static std::string ack(
   weave::i64 count)
 {
   auto type = command(mode, remove);
-  for (auto &letter : type)
+  for (auto &letter : type) {
     letter = static_cast<char>(letter - 'A' + 'a');
+  }
   const auto nil = protocol == Protocol::resp3 ? "_\r\n" : "$-1\r\n";
   return frame(protocol, {bulk(type), name ? bulk(*name) : nil, ":" + std::to_string(count) + "\r\n"});
 }
 
 static std::string message(Protocol protocol, SubscriptionMode mode, std::string name, std::string payload)
 {
-  if (mode == SubscriptionMode::patterns)
+  if (mode == SubscriptionMode::patterns) {
     return frame(protocol, {bulk("pmessage"), bulk(name), bulk(name), bulk(payload)});
+  }
   const auto type = mode == SubscriptionMode::sharded ? "smessage" : "message";
   return frame(protocol, {bulk(type), bulk(name), bulk(payload)});
 }
@@ -110,13 +113,15 @@ static void check_message(
   std::string_view payload)
 {
   REQUIRE(value);
-  if (!value)
+  if (!value) {
     return;
+  }
   CHECK(value->channel == channel);
   CHECK(value->payload == payload);
   CHECK(value->pattern.has_value() == (mode == SubscriptionMode::patterns));
-  if (value->pattern)
+  if (value->pattern) {
     CHECK(*value->pattern == channel);
+  }
 }
 
 static weave::Task<void> precancel(weave::Task<std::optional<weave::redis::Message>> task)
@@ -125,15 +130,17 @@ static weave::Task<void> precancel(weave::Task<std::optional<weave::redis::Messa
     children.cancel();
     auto job = children.spawn(std::move(task));
     REQUIRE(job);
-    if (!job)
+    if (!job) {
       co_return;
+    }
     static_cast<void>(co_await weave::as_result(children.join()));
   };
 
   auto result = co_await weave::as_result(weave::scope(body));
   CHECK_FALSE(result);
-  if (!result)
+  if (!result) {
     CHECK(result.error() == std::errc::operation_canceled);
+  }
 }
 
 static weave::Task<void> session(
@@ -156,16 +163,18 @@ static weave::Task<void> session(
 
   auto client = [&]() -> weave::Task<void> {
     weave::redis::Options options{.port = listener.local_port(), .plaintext = !client_tls, .protocol = protocol};
-    if (client_tls)
+    if (client_tls) {
       options.tls = *client_tls;
+    }
     std::vector<std::string> initial{"a", "a", ""};
     auto subscription = co_await weave::redis::subscribe(std::move(options), std::move(initial), mode);
     co_await precancel(subscription.next());
     CHECK(subscription.open());
     auto queued = subscription.take_message();
     REQUIRE(queued);
-    if (queued)
+    if (queued) {
       check_message(*queued, mode, "a", std::string_view{"a\0b", 3});
+    }
     auto empty_queue = subscription.take_message();
     CHECK((empty_queue && !*empty_queue));
     check_message(co_await subscription.next(), mode, "", "");
@@ -197,8 +206,9 @@ TEST_CASE("Redis dedicated subscriptions preserve binary messages and every ackn
     {.certificate_file = certificates.leaf, .private_key_file = certificates.private_key});
   auto client = weave::TlsContext::client({.ca_file = certificates.ca});
   REQUIRE((server && client));
-  if (!server || !client)
+  if (!server || !client) {
     return;
+  }
   const std::array modes{SubscriptionMode::channels, SubscriptionMode::patterns, SubscriptionMode::sharded};
   const std::array protocols{Protocol::resp2, Protocol::resp3};
   for (auto mode : modes) {
@@ -224,17 +234,19 @@ static weave::Task<void> invalid_inputs(bool bytes)
   auto client = [&]() -> weave::Task<void> {
     weave::redis::Options options{.port = listener.local_port(), .plaintext = true};
     options.max_arguments = 2;
-    if (bytes)
+    if (bytes) {
       options.max_subscription_bytes = 1;
-    else
+    } else {
       options.max_subscriptions = 1;
+    }
     auto subscription = co_await weave::redis::subscribe(options, {"a"});
     const std::vector<std::vector<std::string>> cases{{}, {"b"}, {"long"}, {"a", "a"}};
     for (const auto &names : cases) {
       auto result = co_await weave::as_result(subscription.subscribe(names));
       CHECK_FALSE(result);
-      if (!result)
+      if (!result) {
         CHECK(result.error() == (names.empty() ? ClientError::invalid_command : ClientError::resource_limit));
+      }
       CHECK(subscription.open());
     }
     {
@@ -246,8 +258,9 @@ static weave::Task<void> invalid_inputs(bool bytes)
 
     auto result = co_await weave::as_result(std::move(deferred));
     CHECK_FALSE(result);
-    if (!result)
+    if (!result) {
       CHECK(result.error() == ClientError::closed);
+    }
   };
 
   co_await weave::when_all(server(), client());
@@ -259,16 +272,19 @@ TEST_CASE("Redis subscription preflight preserves idle sessions and deferred tas
   run(invalid_inputs(true));
   auto ctx = weave::Context::create();
   REQUIRE(ctx);
-  if (!ctx)
+  if (!ctx) {
     return;
+  }
   auto empty = ctx->run(weave::redis::subscribe({}, {}));
   CHECK_FALSE(empty);
-  if (!empty)
+  if (!empty) {
     CHECK(empty.error() == ClientError::invalid_command);
+  }
   auto invalid = ctx->run(weave::redis::subscribe({}, {"a"}, static_cast<SubscriptionMode>(99)));
   CHECK_FALSE(invalid);
-  if (!invalid)
+  if (!invalid) {
     CHECK(invalid.error() == ClientError::invalid_command);
+  }
 }
 
 static weave::Task<void> malformed(std::string wire, bool update, bool server_error = false)
@@ -281,8 +297,9 @@ static weave::Task<void> malformed(std::string wire, bool update, bool server_er
     co_await hello(peer, Protocol::resp3);
     co_await peer.expect({"SUBSCRIBE", "a"});
     co_await peer.send(ack(Protocol::resp3, SubscriptionMode::channels, false, "a", 1));
-    if (update)
+    if (update) {
       co_await peer.expect({"SUBSCRIBE", "b"});
+    }
     co_await peer.send(wire, true);
     co_await peer.eof();
   };
@@ -295,21 +312,24 @@ static weave::Task<void> malformed(std::string wire, bool update, bool server_er
     if (update) {
       auto result = co_await weave::as_result(subscription.subscribe({"b"}));
       CHECK_FALSE(result);
-      if (!result)
+      if (!result) {
         error = result.error();
+      }
     } else {
       auto result = co_await weave::as_result(subscription.next());
       CHECK_FALSE(result);
-      if (!result)
+      if (!result) {
         error = result.error();
+      }
     }
     CHECK(error == (server_error ? ClientError::server_error : ClientError::protocol));
     CHECK_FALSE(subscription.open());
     if (server_error) {
       auto diagnostic = subscription.last_failure();
       REQUIRE((diagnostic && *diagnostic));
-      if (diagnostic && *diagnostic)
+      if (diagnostic && *diagnostic) {
         CHECK((*diagnostic)->code == "NOPERM");
+      }
     }
   };
 
@@ -342,22 +362,25 @@ static weave::Task<void> bounded_queue(bool bytes)
 
     co_await peer.expect({"SUBSCRIBE", "b"});
     co_await peer.send(message(Protocol::resp2, SubscriptionMode::channels, "a", "first"));
-    if (!bytes)
+    if (!bytes) {
       co_await peer.send(message(Protocol::resp2, SubscriptionMode::channels, "a", "overflow"));
+    }
     co_await peer.eof();
   };
 
   auto client = [&]() -> weave::Task<void> {
     weave::redis::Options options{.port = listener.local_port(), .plaintext = true};
-    if (bytes)
+    if (bytes) {
       options.max_pending_push_bytes = 1;
-    else
+    } else {
       options.max_pending_pushes = 1;
+    }
     auto subscription = co_await weave::redis::subscribe(options, {"a"});
     auto result = co_await weave::as_result(subscription.subscribe({"b"}));
     CHECK_FALSE(result);
-    if (!result)
+    if (!result) {
       CHECK(result.error() == ClientError::resource_limit);
+    }
     CHECK_FALSE(subscription.open());
   };
 
@@ -380,8 +403,9 @@ static weave::Task<void> pending_cancellation(bool update)
     Peer peer{socket};
     co_await peer.expect({"SUBSCRIBE", "a"});
     co_await peer.send(ack(Protocol::resp2, SubscriptionMode::channels, false, "a", 1));
-    if (update)
+    if (update) {
       co_await peer.expect({"SUBSCRIBE", "b"});
+    }
     co_await ready.send(1);
     co_await peer.eof();
   };
@@ -391,10 +415,11 @@ static weave::Task<void> pending_cancellation(bool update)
 
     auto body = [&](weave::TaskScope &children) -> weave::Task<void> {
       auto operation = [&]() -> weave::Task<void> {
-        if (update)
+        if (update) {
           co_await subscription.subscribe({"b"});
-        else
+        } else {
           static_cast<void>(co_await subscription.next());
+        }
       };
 
       auto cancel = [&]() -> weave::Task<void> {
@@ -413,8 +438,9 @@ static weave::Task<void> pending_cancellation(bool update)
 
         auto busy = co_await weave::as_result(subscription.unsubscribe());
         CHECK_FALSE(busy);
-        if (!busy)
+        if (!busy) {
           CHECK(busy.error() == ClientError::busy);
+        }
         children.cancel();
       };
 
@@ -423,8 +449,9 @@ static weave::Task<void> pending_cancellation(bool update)
 
     auto result = co_await weave::as_result(weave::scope(body));
     CHECK_FALSE(result);
-    if (!result)
+    if (!result) {
       CHECK(result.error() == std::errc::operation_canceled);
+    }
     CHECK_FALSE(subscription.open());
   };
 
@@ -472,20 +499,23 @@ TEST_CASE("Redis blocking subscriptions drive the same pubsub engine without a h
     };
 
     auto completed = ctx->run(weave::timeout(5s, body()));
-    if (!completed)
+    if (!completed) {
       error = completed.error();
+    }
   });
   const auto selected = port.get();
   REQUIRE(selected != 0);
-  if (!selected)
+  if (!selected) {
     return;
+  }
   auto subscription = weave::redis::BlockingSubscription::subscribe(
     {.port = selected, .plaintext = true, .protocol = Protocol::resp3},
     {"a*"},
     SubscriptionMode::patterns);
   REQUIRE(subscription);
-  if (!subscription)
+  if (!subscription) {
     return;
+  }
   auto delivery = subscription->next();
   REQUIRE((delivery && *delivery));
   if (delivery && *delivery) {

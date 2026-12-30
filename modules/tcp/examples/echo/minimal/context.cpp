@@ -27,10 +27,12 @@ int main(int argc, char **argv)
   }
 
   auto ctx = weave::Context::create();
-  if (!ctx)
+  if (!ctx) {
     return weave::report_error(ctx.error());
+  }
 
   auto result = ctx->run(serve(*port));
-  if (!result)
+  if (!result) {
     return weave::report_error(result.error());
+  }
 }

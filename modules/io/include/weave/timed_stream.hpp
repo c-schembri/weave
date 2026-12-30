@@ -30,10 +30,11 @@ struct TimedStream {
   {
     if constexpr (requires {
                     { stream.read_exactly(buffer) } -> std::same_as<Task<void>>;
-                  })
+                  }) {
       return bounded(timeouts.read, stream.read_exactly(buffer));
-    else
+    } else {
       return bounded(timeouts.read, weave::stream::read_exactly(stream, buffer));
+    }
   }
 
   /// Write the complete buffer with one write budget.
@@ -60,8 +61,9 @@ private:
   template <class T>
   static Task<T> bounded(std::chrono::milliseconds budget, Task<T> operation)
   {
-    if (budget.count() == 0)
+    if (budget.count() == 0) {
       return operation;
+    }
     return timeout(budget, std::move(operation));
   }
 };

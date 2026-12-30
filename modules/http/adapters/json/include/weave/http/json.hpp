@@ -29,8 +29,9 @@ Result<Response> json(const T &value, int status = 200, weave::json::Failure *fa
   response.status = status;
   response.headers.push_back({"content-type", "application/json"});
   auto encoded = weave::json::write(value, response.body, failure);
-  if (!encoded)
+  if (!encoded) {
     return std::unexpected(encoded.error());
+  }
   return response;
 }
 
@@ -38,13 +39,16 @@ namespace detail {
 
 inline Task<Response> send_json(Client *client, std::string target, Result<std::string> body, Headers headers)
 {
-  if (!body)
+  if (!body) {
     co_await fail(body.error());
-  if (header(headers, "content-type"))
+  }
+  if (header(headers, "content-type")) {
     co_await fail(std::errc::invalid_argument);
+  }
   headers.push_back({"content-type", "application/json"});
-  if (client)
+  if (client) {
     co_return co_await client->post(std::move(target), std::move(*body), std::move(headers));
+  }
   co_return co_await post(std::move(target), std::move(*body), std::move(headers));
 }
 

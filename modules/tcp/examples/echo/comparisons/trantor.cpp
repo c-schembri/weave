@@ -24,8 +24,9 @@ int main(int argc, char **argv)
     trantor::EventLoop loop;
     trantor::TcpServer server(&loop, trantor::InetAddress("127.0.0.1", *port), "echo", false, false);
     server.setConnectionCallback([](const trantor::TcpConnectionPtr &client) {
-      if (client->connected())
+      if (client->connected()) {
         client->setTcpNoDelay(true);
+      }
     });
     server.setRecvMessageCallback(echo);
     server.start();

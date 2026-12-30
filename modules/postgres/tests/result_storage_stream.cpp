@@ -41,13 +41,15 @@ struct Observations {
     check(result.kind == pg::ResultKind::row_chunk && !result.rows.empty() && result.rows.size() <= 7);
     auto arena = result.rows.get_allocator().arena();
     check(arena.identity() != nullptr);
-    if (previous)
+    if (previous) {
       check(previous->identity() != arena.identity());
+    }
     previous = arena;
 
     const auto bytes = result.memory_size();
-    if (!first_bytes)
+    if (!first_bytes) {
       first_bytes = bytes;
+    }
     check(bytes < first_bytes * 4);
     for (const auto &row : result.rows) {
       check(row[0].bytes() == std::to_string(++rows));
@@ -58,12 +60,14 @@ struct Observations {
     auto copy = result.copy();
     check(copy.rows.size() == result.rows.size() && copy.memory_size() > 0);
     for (std::size_t index = 0; index != result.rows.size(); ++index) {
-      for (std::size_t field = 0; field != 3; ++field)
+      for (std::size_t field = 0; field != 3; ++field) {
         check(copy.rows[index].values()[field].data == result.rows[index].values()[field].data);
+      }
     }
     check(copy.rows.get_allocator().arena().identity() != arena.identity());
-    if (!escaped)
+    if (!escaped) {
       escaped.emplace(std::move(*result.rows[0].values()[1].data));
+    }
     ++chunks;
   }
 
@@ -120,8 +124,9 @@ static void blocking(pg::Options options)
     for (;;) {
       auto event = exchange->next();
       check(event);
-      if (!*event)
+      if (!*event) {
         break;
+      }
       check(std::holds_alternative<pg::ResultSet>(**event));
       observations.accept(std::get<pg::ResultSet>(**event));
     }
@@ -145,8 +150,9 @@ int main(int argc, char **argv)
     auto ctx = weave::Context::create();
     check(ctx);
     auto result = ctx->run(session(options));
-    if (!result)
+    if (!result) {
       std::fprintf(stderr, "%s\n", result.error().message().c_str());
+    }
     check(result);
   } else if (mode == "blocking") {
     blocking(options);
@@ -163,8 +169,9 @@ int main(int argc, char **argv)
       check(job);
       jobs.push_back(std::move(*job));
     }
-    for (auto &job : jobs)
+    for (auto &job : jobs) {
       check(std::move(job).get());
+    }
   }
 #else
   else {

@@ -24,8 +24,9 @@ Result<std::string> digest(std::string_view input)
 {
   std::array<unsigned char, 32> bytes;
   unsigned size = 0;
-  if (EVP_Digest(input.data(), input.size(), bytes.data(), &size, EVP_sha256(), nullptr) != 1 || size != bytes.size())
+  if (EVP_Digest(input.data(), input.size(), bytes.data(), &size, EVP_sha256(), nullptr) != 1 || size != bytes.size()) {
     return std::unexpected(std::make_error_code(std::errc::io_error));
+  }
 
   constexpr std::string_view hex = "0123456789abcdef";
   std::string result;
@@ -61,8 +62,9 @@ class Compiler {
   std::string qualified(const schema::Name &name)
   {
     const auto &space = name.schema.empty() ? options_.schema : name.schema;
-    if (space == "pg_temp" || space.starts_with("pg_temp_"))
+    if (space == "pg_temp" || space.starts_with("pg_temp_")) {
       error_ = invalid();
+    }
     return identifier(space) + "." + identifier(name.name);
   }
 
@@ -70,18 +72,18 @@ class Compiler {
   {
     return std::visit(
       [&]<class T>(const T &input) -> std::string {
-        if constexpr (std::same_as<T, std::monostate>)
+        if constexpr (std::same_as<T, std::monostate>) {
           return {};
-        else if constexpr (std::same_as<T, std::string>) {
+        } else if constexpr (std::same_as<T, std::string>) {
           auto escaped = connection_.escape_literal(input);
           if (!escaped) {
             error_ = escaped.error();
             return {};
           }
           return std::move(*escaped);
-        } else if constexpr (std::same_as<T, bool>)
+        } else if constexpr (std::same_as<T, bool>) {
           return input ? "TRUE" : "FALSE";
-        else {
+        } else {
           if constexpr (std::same_as<T, f64>) {
             if (!std::isfinite(input)) {
               error_ = invalid();
@@ -102,27 +104,34 @@ class Compiler {
 
   bool default_matches(const schema::Column &column)
   {
-    if (std::holds_alternative<std::monostate>(column.default_literal))
+    if (std::holds_alternative<std::monostate>(column.default_literal)) {
       return true;
+    }
     const auto type = column.type;
-    if (type == schema::Type::boolean)
+    if (type == schema::Type::boolean) {
       return std::holds_alternative<bool>(column.default_literal);
+    }
     if (type == schema::Type::text || type == schema::Type::varchar || type == schema::Type::date ||
-      type == schema::Type::timestamp || type == schema::Type::decimal)
+      type == schema::Type::timestamp || type == schema::Type::decimal) {
       return std::holds_alternative<std::string>(column.default_literal);
-    if (type == schema::Type::binary)
+    }
+    if (type == schema::Type::binary) {
       return false;
-    if (type == schema::Type::float32 || type == schema::Type::float64)
+    }
+    if (type == schema::Type::float32 || type == schema::Type::float64) {
       return std::holds_alternative<f64>(column.default_literal) ||
         std::holds_alternative<i64>(column.default_literal) || std::holds_alternative<u64>(column.default_literal);
+    }
 
     const i64 limit = type == schema::Type::int16 ? std::numeric_limits<i16>::max()
       : type == schema::Type::int32               ? std::numeric_limits<i32>::max()
                                                   : std::numeric_limits<i64>::max();
-    if (auto value = std::get_if<i64>(&column.default_literal))
+    if (auto value = std::get_if<i64>(&column.default_literal)) {
       return *value >= -limit - 1 && *value <= limit;
-    if (auto value = std::get_if<u64>(&column.default_literal))
+    }
+    if (auto value = std::get_if<u64>(&column.default_literal)) {
       return *value <= static_cast<u64>(limit);
+    }
     return false;
   }
 
@@ -161,51 +170,64 @@ class Compiler {
       type = "timestamp without time zone";
       break;
     case schema::Type::varchar:
-      if (value.length == 0 || value.length > 10485760 || value.scale != 0)
+      if (value.length == 0 || value.length > 10485760 || value.scale != 0) {
         error_ = invalid();
+      }
       type = "varchar(" + std::to_string(value.length) + ")";
       break;
     case schema::Type::decimal:
-      if (value.length == 0 || value.length > 1000 || value.scale > value.length)
+      if (value.length == 0 || value.length > 1000 || value.scale > value.length) {
         error_ = invalid();
+      }
       type = "numeric(" + std::to_string(value.length) + "," + std::to_string(value.scale) + ")";
       break;
     default:
       error_ = db::make_error_code(MigrationError::unsupported);
       break;
     }
-    if (value.type != schema::Type::decimal && value.type != schema::Type::varchar && (value.length || value.scale))
+    if (value.type != schema::Type::decimal && value.type != schema::Type::varchar && (value.length || value.scale)) {
       error_ = invalid();
+    }
     if (value.identity &&
-      (value.type != schema::Type::int64 || value.allows_null || value.default_literal.index() != 0))
+      (value.type != schema::Type::int64 || value.allows_null || value.default_literal.index() != 0)) {
       error_ = invalid();
-    if (!default_matches(value) || (value.primary && value.allows_null))
+    }
+    if (!default_matches(value) || (value.primary && value.allows_null)) {
       error_ = invalid();
+    }
 
     std::string result = identifier(value.name) + " " + type;
-    if (value.identity)
+    if (value.identity) {
       result += " GENERATED BY DEFAULT AS IDENTITY";
-    if (!value.allows_null)
+    }
+    if (!value.allows_null) {
       result += " NOT NULL";
-    if (value.default_literal.index() != 0)
+    }
+    if (value.default_literal.index() != 0) {
       result += " DEFAULT " + literal(value.default_literal);
-    if (value.primary)
+    }
+    if (value.primary) {
       result += " PRIMARY KEY";
-    if (value.unique_value)
+    }
+    if (value.unique_value) {
       result += " UNIQUE";
+    }
     return result;
   }
 
   std::string identifiers(const std::vector<std::string> &names)
   {
-    if (names.empty())
+    if (names.empty()) {
       error_ = invalid();
+    }
     std::string result;
     for (std::size_t index = 0; index < names.size(); ++index) {
-      if (std::find(names.begin(), names.begin() + index, names[index]) != names.begin() + index)
+      if (std::find(names.begin(), names.begin() + index, names[index]) != names.begin() + index) {
         error_ = invalid();
-      if (index)
+      }
+      if (index) {
         result += ", ";
+      }
       result += identifier(names[index]);
     }
     return result;
@@ -232,8 +254,9 @@ class Compiler {
     for (const auto &name : value.columns) {
       if (std::none_of(columns.begin(), columns.end(), [&](const auto &column) {
             return column.name == name;
-          }))
+          })) {
         error_ = invalid();
+      }
     }
     std::string result;
     switch (value.kind) {
@@ -252,14 +275,16 @@ class Compiler {
     }
     result += " (" + identifiers(value.columns) + ")";
     if (value.kind == schema::Constraint::Kind::foreign_key) {
-      if (value.columns.size() != value.referenced_columns.size())
+      if (value.columns.size() != value.referenced_columns.size()) {
         error_ = invalid();
+      }
       result += " REFERENCES " + qualified(value.referenced_table) + " (" + identifiers(value.referenced_columns) + ")";
       result += " ON DELETE " + action(value.delete_action) + " ON UPDATE " + action(value.update_action);
     } else if (!value.referenced_table.name.empty() || !value.referenced_table.schema.empty() ||
       !value.referenced_columns.empty() || value.delete_action != schema::Action::no_action ||
-      value.update_action != schema::Action::no_action)
+      value.update_action != schema::Action::no_action) {
       error_ = invalid();
+    }
     return result;
   }
 
@@ -272,8 +297,9 @@ public:
   Result<std::string> name(const schema::Name &value)
   {
     auto result = qualified(value);
-    if (error_)
+    if (error_) {
       return std::unexpected(*error_);
+    }
     return result;
   }
 
@@ -282,59 +308,71 @@ public:
     error_.reset();
     const auto kind = operation.kind;
     if (kind == schema::Operation::Kind::sql) {
-      if (operation.vendor != db::Vendor::postgres)
+      if (operation.vendor != db::Vendor::postgres) {
         return std::unexpected(db::make_error_code(MigrationError::unsupported));
+      }
       if (!db::detail::valid_migration_text(operation.statement) || !operation.object.name.empty() ||
         !operation.object.schema.empty() || !operation.new_name.empty() || !operation.columns.empty() ||
-        !operation.constraints.empty() || !operation.index_columns.empty() || operation.unique_index)
+        !operation.constraints.empty() || !operation.index_columns.empty() || operation.unique_index) {
         return std::unexpected(invalid());
+      }
       return operation.statement;
     }
 
     const auto &space = operation.object.schema.empty() ? options_.schema : operation.object.schema;
-    if (space == options_.history_schema && operation.object.name == options_.history_table)
+    if (space == options_.history_schema && operation.object.name == options_.history_table) {
       return std::unexpected(invalid());
-    if (!operation.statement.empty() || (kind != schema::Operation::Kind::create_index && operation.unique_index))
+    }
+    if (!operation.statement.empty() || (kind != schema::Operation::Kind::create_index && operation.unique_index)) {
       return std::unexpected(invalid());
-    if (kind != schema::Operation::Kind::create_table && !operation.constraints.empty())
+    }
+    if (kind != schema::Operation::Kind::create_table && !operation.constraints.empty()) {
       return std::unexpected(invalid());
+    }
     if (kind != schema::Operation::Kind::create_table && kind != schema::Operation::Kind::add_column &&
-      !operation.columns.empty())
+      !operation.columns.empty()) {
       return std::unexpected(invalid());
+    }
     if (kind != schema::Operation::Kind::create_index && kind != schema::Operation::Kind::rename_column &&
-      !operation.index_columns.empty())
+      !operation.index_columns.empty()) {
       return std::unexpected(invalid());
+    }
     const bool replacement = kind == schema::Operation::Kind::rename_table ||
       kind == schema::Operation::Kind::drop_column || kind == schema::Operation::Kind::rename_column ||
       kind == schema::Operation::Kind::create_index || kind == schema::Operation::Kind::drop_index;
-    if (!replacement && !operation.new_name.empty())
+    if (!replacement && !operation.new_name.empty()) {
       return std::unexpected(invalid());
+    }
 
     const auto object = qualified(operation.object);
     std::string result;
     switch (kind) {
     case schema::Operation::Kind::create_table: {
-      if (operation.columns.empty())
+      if (operation.columns.empty()) {
         error_ = invalid();
+      }
       result = "CREATE TABLE " + object + " (";
       std::size_t primary_keys = 0;
       for (std::size_t index = 0; index < operation.columns.size(); ++index) {
         const auto &value = operation.columns[index];
         for (std::size_t earlier = 0; earlier < index; ++earlier) {
-          if (operation.columns[earlier].name == value.name)
+          if (operation.columns[earlier].name == value.name) {
             error_ = invalid();
+          }
         }
         primary_keys += value.primary;
-        if (index)
+        if (index) {
           result += ", ";
+        }
         result += column(value);
       }
       for (const auto &value : operation.constraints) {
         primary_keys += value.kind == schema::Constraint::Kind::primary_key;
         result += ", " + constraint(value, operation.columns);
       }
-      if (primary_keys > 1)
+      if (primary_keys > 1) {
         error_ = invalid();
+      }
       result += ")";
       break;
     }
@@ -342,25 +380,28 @@ public:
       result = "DROP TABLE " + object;
       break;
     case schema::Operation::Kind::rename_table:
-      if (space == options_.history_schema && operation.new_name == options_.history_table)
+      if (space == options_.history_schema && operation.new_name == options_.history_table) {
         error_ = invalid();
+      }
       result = "ALTER TABLE " + object + " RENAME TO " + identifier(operation.new_name);
       break;
     case schema::Operation::Kind::add_column:
-      if (operation.columns.size() != 1)
+      if (operation.columns.size() != 1) {
         error_ = invalid();
-      else
+      } else {
         result = "ALTER TABLE " + object + " ADD COLUMN " + column(operation.columns.front());
+      }
       break;
     case schema::Operation::Kind::drop_column:
       result = "ALTER TABLE " + object + " DROP COLUMN " + identifier(operation.new_name);
       break;
     case schema::Operation::Kind::rename_column:
-      if (operation.index_columns.size() != 1)
+      if (operation.index_columns.size() != 1) {
         error_ = invalid();
-      else
+      } else {
         result = "ALTER TABLE " + object + " RENAME COLUMN " + identifier(operation.index_columns.front()) + " TO " +
           identifier(operation.new_name);
+      }
       break;
     case schema::Operation::Kind::create_index:
       result = operation.unique_index ? "CREATE UNIQUE INDEX " : "CREATE INDEX ";
@@ -374,8 +415,9 @@ public:
       error_ = db::make_error_code(MigrationError::unsupported);
       break;
     }
-    if (error_)
+    if (error_) {
       return std::unexpected(*error_);
+    }
     return result;
   }
 };
@@ -424,17 +466,21 @@ Task<void> command(RunState &state, std::string sql, std::vector<Parameter> para
 Result<void> validate_session(RunState &state)
 {
   if (!state.connection.open() || state.connection.transaction() != Transaction::idle ||
-    state.connection.pipeline_status() != PipelineStatus::off)
+    state.connection.pipeline_status() != PipelineStatus::off) {
     return std::unexpected(db::make_error_code(MigrationError::invalid_session));
+  }
   auto encoding = state.connection.client_encoding();
-  if (!encoding || *encoding != Encoding::utf8)
+  if (!encoding || *encoding != Encoding::utf8) {
     return std::unexpected(db::make_error_code(MigrationError::unsupported));
+  }
   auto version = detail::MigrationAccess::server_version(state.connection);
-  if (!version)
+  if (!version) {
     return std::unexpected(version.error());
+  }
   if (*version < 100000 || state.options.lock_timeout.count() < 0 ||
-    state.options.lock_timeout > std::chrono::hours{24})
+    state.options.lock_timeout > std::chrono::hours{24}) {
     return std::unexpected(invalid());
+  }
 
   return {};
 }
@@ -443,41 +489,49 @@ Task<void> resolve_namespaces(RunState &state)
 {
   auto settings = co_await state.connection.execute(
     "SELECT pg_catalog.current_schema(),pg_catalog.current_setting('max_identifier_length')");
-  if (settings.rows.size() != 1 || settings.rows.front().size() != 2)
+  if (settings.rows.size() != 1 || settings.rows.front().size() != 2) {
     co_await fail(Error::protocol);
+  }
   const auto &row = settings.rows.front();
   if (state.options.schema.empty()) {
-    if (row[0].is_null())
+    if (row[0].is_null()) {
       co_await fail(invalid());
+    }
     state.options.schema = row[0].bytes();
   }
-  if (state.options.history_schema.empty())
+  if (state.options.history_schema.empty()) {
     state.options.history_schema = state.options.schema;
+  }
   auto limit = row[1].as<u32>();
-  if (!limit || *limit == 0)
+  if (!limit || *limit == 0) {
     co_await fail(Error::protocol);
+  }
   state.identifier_limit = *limit;
 }
 
 Result<void> preflight(RunState &state, std::span<const db::Migration> manifest)
 {
   auto valid = db::detail::validate_manifest(manifest);
-  if (!valid)
+  if (!valid) {
     return valid;
+  }
   Compiler compiler{state.connection, state.options, state.identifier_limit};
   auto table = compiler.name(schema::qualified(state.options.history_schema, state.options.history_table));
   auto target_schema = compiler.name(schema::qualified(state.options.schema, "_"));
-  if (!table || !target_schema)
+  if (!table || !target_schema) {
     return std::unexpected(!table ? table.error() : target_schema.error());
+  }
   state.table = std::move(*table);
   auto lock = digest("weave:migrations:1:" + state.table);
-  if (!lock)
+  if (!lock) {
     return std::unexpected(lock.error());
+  }
   u32 first = 0, second = 0;
   auto a = std::from_chars(lock->data(), lock->data() + 8, first, 16);
   auto b = std::from_chars(lock->data() + 8, lock->data() + 16, second, 16);
-  if (a.ec != std::errc{} || b.ec != std::errc{})
+  if (a.ec != std::errc{} || b.ec != std::errc{}) {
     return std::unexpected(invalid());
+  }
   state.lock_arguments = std::to_string(std::bit_cast<i32>(first)) + "," + std::to_string(std::bit_cast<i32>(second));
 
   state.plans.reserve(manifest.size());
@@ -487,19 +541,22 @@ Result<void> preflight(RunState &state, std::span<const db::Migration> manifest)
     Plan plan;
     for (const auto &operation : entry.up) {
       auto statement = compiler.compile(operation);
-      if (!statement)
+      if (!statement) {
         return std::unexpected(statement.error());
+      }
       plan.up.push_back(std::move(*statement));
     }
     for (const auto &operation : entry.down) {
       auto statement = compiler.compile(operation);
-      if (!statement)
+      if (!statement) {
         return std::unexpected(statement.error());
+      }
       plan.down.push_back(std::move(*statement));
     }
     auto checksum = digest(db::detail::canonical_migration(entry, state.options.schema));
-    if (!checksum)
+    if (!checksum) {
       return std::unexpected(checksum.error());
+    }
     state.checksums.push_back(std::move(*checksum));
     state.plans.push_back(std::move(plan));
   }
@@ -513,18 +570,21 @@ Task<void> acquire_lock(RunState &state)
   for (;;) {
     auto result = co_await state.connection.execute(
       "SELECT pg_catalog.pg_try_advisory_lock(" + state.lock_arguments + ")");
-    if (result.rows.size() != 1 || result.rows.front().size() != 1)
+    if (result.rows.size() != 1 || result.rows.front().size() != 1) {
       co_await fail(Error::protocol);
+    }
     auto acquired = result.rows.front().front().as<bool>();
-    if (!acquired)
+    if (!acquired) {
       co_await fail(acquired.error());
+    }
     if (*acquired) {
       state.locked = true;
       co_return;
     }
     auto now = std::chrono::steady_clock::now();
-    if (now >= deadline)
+    if (now >= deadline) {
       co_await fail(db::make_error_code(MigrationError::lock_timeout));
+    }
     co_await sleep_until(std::min(deadline, now + std::chrono::milliseconds{25}));
   }
 }
@@ -534,13 +594,16 @@ Task<bool> history_exists(RunState &state)
   auto result = co_await state.connection.execute(
     "SELECT relpersistence,relkind FROM pg_catalog.pg_class WHERE oid=pg_catalog.to_regclass($1)",
     {{state.table}});
-  if (result.rows.empty())
+  if (result.rows.empty()) {
     co_return false;
-  if (result.rows.size() != 1 || result.rows.front().size() != 2)
+  }
+  if (result.rows.size() != 1 || result.rows.front().size() != 2) {
     co_await fail(Error::protocol);
+  }
   const auto &row = result.rows.front();
-  if (row[0].bytes() != "p" || row[1].bytes() != "r")
+  if (row[0].bytes() != "p" || row[1].bytes() != "r") {
     co_await fail(db::make_error_code(MigrationError::history_mismatch));
+  }
   co_return true;
 }
 
@@ -549,12 +612,14 @@ Task<void> read_history(RunState &state)
   auto result = co_await state.connection.execute(
     "SELECT version,name,checksum,state,applied_at::text,description_format FROM " + state.table + " ORDER BY version");
   for (const auto &row : result.rows) {
-    if (row.size() != 6)
+    if (row.size() != 6) {
       co_await fail(Error::protocol);
+    }
     auto version = row[0].as<u64>();
     auto format = row[5].as<i32>();
-    if (!version || !format || *format != 1 || row[1].is_null() || row[2].is_null() || row[3].is_null())
+    if (!version || !format || *format != 1 || row[1].is_null() || row[2].is_null() || row[3].is_null()) {
       co_await fail(db::make_error_code(MigrationError::history_mismatch));
+    }
     state.history.push_back(
       {*version,
         std::string{row[1].bytes()},
@@ -575,8 +640,9 @@ Task<void> commit(RunState &state, u64 version)
   phase(state, db::MigrationPhase::commit, version);
   co_await command(state, "COMMIT");
   state.transaction_owned = false;
-  if (state.connection.transaction() != Transaction::idle)
+  if (state.connection.transaction() != Transaction::idle) {
     co_await fail(db::make_error_code(MigrationError::transaction_changed));
+  }
 }
 
 Task<void> apply_one(RunState &state, const db::Migration &entry, std::size_t index, bool reverting)
@@ -584,16 +650,17 @@ Task<void> apply_one(RunState &state, const db::Migration &entry, std::size_t in
   const bool atomic = entry.transaction == db::MigrationTransaction::required;
   phase(state, reverting ? db::MigrationPhase::rollback : db::MigrationPhase::apply, entry.version);
   const auto version = std::to_string(entry.version);
-  if (atomic)
+  if (atomic) {
     co_await begin(state);
-  else if (reverting)
+  } else if (reverting) {
     co_await command(state, "UPDATE " + state.table + " SET state='reverting' WHERE version=$1::bigint", {{version}});
-  else
+  } else {
     co_await command(
       state,
       "INSERT INTO " + state.table +
         " (version,name,checksum,state,description_format) VALUES ($1::bigint,$2,$3,'applying',1)",
       {{version}, {entry.name}, {state.checksums[index]}});
+  }
 
   const auto &statements = reverting ? state.plans[index].down : state.plans[index].up;
   for (const auto &statement : statements) {
@@ -605,41 +672,47 @@ Task<void> apply_one(RunState &state, const db::Migration &entry, std::size_t in
     }
   }
 
-  if (reverting)
+  if (reverting) {
     co_await command(state, "DELETE FROM " + state.table + " WHERE version=$1::bigint", {{version}});
-  else if (atomic)
+  } else if (atomic) {
     co_await command(
       state,
       "INSERT INTO " + state.table +
         " (version,name,checksum,state,applied_at,description_format)"
         " VALUES ($1::bigint,$2,$3,'applied',pg_catalog.clock_timestamp(),1)",
       {{version}, {entry.name}, {state.checksums[index]}});
-  else
+  } else {
     co_await command(
       state,
       "UPDATE " + state.table + " SET state='applied',applied_at=pg_catalog.clock_timestamp() WHERE version=$1::bigint",
       {{version}});
-  if (atomic)
+  }
+  if (atomic) {
     co_await commit(state, entry.version);
+  }
 }
 
 Task<RunResult> execute(RunState &state, std::span<const db::Migration> manifest, Mode mode, std::size_t steps)
 {
   auto session = validate_session(state);
-  if (!session)
+  if (!session) {
     co_await fail(session.error());
+  }
   co_await resolve_namespaces(state);
   auto valid = preflight(state, manifest);
-  if (!valid)
+  if (!valid) {
     co_await fail(valid.error());
+  }
   auto target = db::detail::migration_target(manifest, state.options.target);
-  if (!target)
+  if (!target) {
     co_await fail(target.error());
+  }
   co_await acquire_lock(state);
   phase(state, db::MigrationPhase::history);
   const bool exists = co_await history_exists(state);
-  if (exists)
+  if (exists) {
     co_await read_history(state);
+  }
   auto history = db::detail::validate_history(manifest, state.history, state.checksums);
   if (!history) {
     for (std::size_t index = 0; index < state.history.size(); ++index) {
@@ -689,10 +762,12 @@ Task<RunResult> execute(RunState &state, std::span<const db::Migration> manifest
   }
 
   auto range = db::detail::forward_migrations(manifest, state.history.size(), state.options.target);
-  if (!range)
+  if (!range) {
     co_await fail(range.error());
-  if (range->first == range->last)
+  }
+  if (range->first == range->last) {
     co_return result;
+  }
   if (!exists) {
     co_await begin(state);
     co_await command(
@@ -713,24 +788,28 @@ Task<RunResult> execute(RunState &state, std::span<const db::Migration> manifest
 
 Task<void> cleanup(RunState &state)
 {
-  if (!state.connection.open())
+  if (!state.connection.open()) {
     co_return;
+  }
   if (state.transaction_owned) {
     const auto transaction = state.connection.transaction();
-    if (transaction == Transaction::active || transaction == Transaction::failed)
+    if (transaction == Transaction::active || transaction == Transaction::failed) {
       co_await command(state, "ROLLBACK");
-    else if (transaction != Transaction::idle)
+    } else if (transaction != Transaction::idle) {
       co_await fail(db::make_error_code(MigrationError::invalid_session));
+    }
     state.transaction_owned = false;
   }
   if (state.locked) {
     auto result = co_await state.connection.execute(
       "SELECT pg_catalog.pg_advisory_unlock(" + state.lock_arguments + ")");
-    if (result.rows.size() != 1 || result.rows.front().size() != 1)
+    if (result.rows.size() != 1 || result.rows.front().size() != 1) {
       co_await fail(Error::protocol);
+    }
     auto released = result.rows.front().front().as<bool>();
-    if (!released || !*released)
+    if (!released || !*released) {
       co_await fail(db::make_error_code(MigrationError::invalid_session));
+    }
     state.locked = false;
   }
 }
@@ -744,17 +823,20 @@ Task<RunResult> run(
   [[maybe_unused]] detail::MigrationAccess::Borrow borrow)
 {
   RunState state{connection, std::move(options)};
-  if (state.options.failure)
+  if (state.options.failure) {
     *state.options.failure = {};
+  }
 
   auto result = co_await as_result(execute(state, manifest, mode, steps));
   if (!result) {
     state.failure.error = result.error();
     auto diagnostic = detail::MigrationAccess::failure(connection);
-    if (diagnostic && diagnostic->error == result.error())
+    if (diagnostic && diagnostic->error == result.error()) {
       state.failure.message = diagnostic->diagnostic.message();
-    if (state.failure.message.empty())
+    }
+    if (state.failure.message.empty()) {
       state.failure.message = result.error().message();
+    }
   }
 
   // The failed child is drained before cleanup. Parent cancellation cannot skip rollback/unlock.
@@ -771,10 +853,12 @@ Task<RunResult> run(
       result = std::unexpected(cleaned.error());
     }
   }
-  if (state.options.failure && !result)
+  if (state.options.failure && !result) {
     *state.options.failure = std::move(state.failure);
-  if (!result)
+  }
+  if (!result) {
     co_await fail(result.error());
+  }
   co_return std::move(*result);
 }
 

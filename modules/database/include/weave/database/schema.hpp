@@ -135,10 +135,11 @@ struct Column {
     requires(!std::same_as<T, bool>)
   Column default_value(T value) &&
   {
-    if constexpr (std::is_signed_v<T>)
+    if constexpr (std::is_signed_v<T>) {
       default_literal = static_cast<i64>(value);
-    else
+    } else {
       default_literal = static_cast<u64>(value);
+    }
     return std::move(*this);
   }
 
@@ -339,9 +340,9 @@ Operation create_table(Name name, Elements... elements)
 {
   Operation operation{.object = std::move(name)};
   auto add = [&]<class T>(T &element) {
-    if constexpr (std::same_as<T, Column>)
+    if constexpr (std::same_as<T, Column>) {
       operation.columns.push_back(std::move(element));
-    else {
+    } else {
       static_assert(std::same_as<T, Constraint>);
       operation.constraints.push_back(std::move(element));
     }

@@ -4,11 +4,13 @@
 int main()
 {
   auto version = PQlibVersion();
-  if (version != WEAVE_POSTGRES_TEST_LIBPQ_VERSION)
+  if (version != WEAVE_POSTGRES_TEST_LIBPQ_VERSION) {
     return 1;
+  }
   auto options = PQconndefaults();
-  if (!options)
+  if (!options) {
     return 1;
+  }
 
   std::printf("version\t%d\n", version);
   for (auto option = options; option->keyword; ++option) {

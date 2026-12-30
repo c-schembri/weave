@@ -19,12 +19,14 @@ BlockingConnection::~BlockingConnection() = default;
 Result<BlockingConnection> BlockingConnection::connect(Options options)
 {
   auto driver = std::make_shared<Driver>();
-  if (!driver->ctx)
+  if (!driver->ctx) {
     return std::unexpected(driver->ctx.error());
+  }
 
   auto connection = driver->ctx->run(redis::connect(std::move(options)));
-  if (!connection)
+  if (!connection) {
     return std::unexpected(connection.error());
+  }
   driver->connection.emplace(std::move(*connection));
 
   return BlockingConnection{std::move(driver)};

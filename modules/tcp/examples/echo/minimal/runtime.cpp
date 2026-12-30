@@ -28,10 +28,12 @@ int main(int argc, char **argv)
   }
 
   auto runtime = weave::Runtime::create({.workers = 4, .scheduler = weave::Scheduler::work_stealing});
-  if (!runtime)
+  if (!runtime) {
     return weave::report_error(runtime.error());
+  }
 
   auto result = runtime->run(serve(*port));
-  if (!result)
+  if (!result) {
     return weave::report_error(result.error());
+  }
 }

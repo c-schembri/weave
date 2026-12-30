@@ -44,8 +44,9 @@ static void schema(const pg::ResultSet &result)
   check(result.columns[0].name == "n" && result.columns[0].type == 23);
   check(result.columns[1].name == "payload" && result.columns[1].type == 25);
   check(result.columns[2].name == "nullable" && result.columns[2].type == 25);
-  for (const auto &column : result.columns)
+  for (const auto &column : result.columns) {
     check(column.format == pg::Format::text && column.table == 0 && column.attribute == 0 && column.modifier == -1);
+  }
   check(result.columns[0].type_size == 4 && result.columns[1].type_size == -1 && result.columns[2].type_size == -1);
 }
 
@@ -54,13 +55,15 @@ static void rows(const pg::ResultSet &result, unsigned &next, unsigned payload =
   schema(result);
   for (const auto &row : result.rows) {
     check(row.size() == 3 && row.values()[0].data && row.values()[1].data);
-    for (const auto &value : row)
+    for (const auto &value : row) {
       check(value.format == pg::Format::text);
+    }
     check(*row.values()[0].data == std::to_string(next));
     check(*row.values()[1].data == std::string(payload, 'x'));
     check(row.values()[2].data.has_value() == (next % 2 != 0));
-    if (row.values()[2].data)
+    if (row.values()[2].data) {
       check(row.values()[2].data->empty());
+    }
     ++next;
   }
 }
@@ -122,8 +125,9 @@ static void binary(const pg::ResultSet &value, unsigned &next, bool &complete)
     check(row[0].format == pg::Format::binary && row[0].binary_integer<weave::i32>() == next);
     check(row[1].format == pg::Format::binary && row.values()[1].data && row[1].bytes() == std::string_view{"a\0b\xff", 4});
     check(row[2].format == pg::Format::text && row.values()[2].data.has_value() == (next % 2 != 0));
-    if (row.values()[2].data)
+    if (row.values()[2].data) {
       check(row[2].bytes() == "caf\xc3\xa9");
+    }
     ++next;
   }
 }
@@ -158,8 +162,9 @@ static weave::Task<void> session(pg::Options options, bool live = false)
       check(std::holds_alternative<pg::ResultSet>(*event));
       auto value = std::get<pg::ResultSet>(std::move(*event));
       result(value, size, next, complete);
-      if (value.kind == pg::ResultKind::row_chunk)
+      if (value.kind == pg::ResultKind::row_chunk) {
         ++chunks;
+      }
       retained.push_back(std::move(value));
     }
     check(complete && next == 6 && chunks == (size ? (5 + size - 1) / size : 0));
@@ -226,8 +231,9 @@ static weave::Task<void> session(pg::Options options, bool live = false)
     for (;;) {
       auto event = co_await exchange.next();
       check(event);
-      if (std::holds_alternative<pg::CopyDone>(*event))
+      if (std::holds_alternative<pg::CopyDone>(*event)) {
         break;
+      }
       check(std::holds_alternative<std::vector<std::byte>>(*event));
       auto &data = std::get<std::vector<std::byte>>(*event);
       bytes.append(reinterpret_cast<const char *>(data.data()), data.size());
@@ -237,8 +243,9 @@ static weave::Task<void> session(pg::Options options, bool live = false)
     check(command && std::get<pg::ResultSet>(*command).command == "COPY 1");
     unsigned next = 1;
     bool complete = false;
-    while (auto event = co_await exchange.next())
+    while (auto event = co_await exchange.next()) {
       result(std::get<pg::ResultSet>(*event), 2, next, complete);
+    }
     check(complete && next == 6 && exchange.finish());
   }
   {
@@ -298,8 +305,9 @@ static weave::Task<void> session(pg::Options options, bool live = false)
   retained.clear();
   check((*observed)[0] == (*observed)[1]);
 
-  if (live)
+  if (live) {
     co_return;
+  }
   options.limits.message_bytes = 2048;
   options.limits.result_bytes = 2048;
   auto limited = co_await pg::connect(options);
@@ -311,8 +319,9 @@ static weave::Task<void> session(pg::Options options, bool live = false)
     while (auto event = co_await exchange.next()) {
       auto &value = std::get<pg::ResultSet>(*event);
       result(value, 100, next, complete, 100, 200);
-      if (value.kind == pg::ResultKind::row_chunk)
+      if (value.kind == pg::ResultKind::row_chunk) {
         ++chunks;
+      }
     }
     check(complete && next == 101 && chunks > 1 && exchange.finish());
   }
@@ -338,8 +347,9 @@ static void blocking(pg::Options options, bool live = false)
     for (;;) {
       auto event = exchange->next();
       check(event);
-      if (!*event)
+      if (!*event) {
         break;
+      }
       result(std::get<pg::ResultSet>(**event), size, next, complete);
     }
     check(next == 6 && complete && exchange->finish());
@@ -412,8 +422,9 @@ static void blocking(pg::Options options, bool live = false)
     for (;;) {
       auto event = exchange->next();
       check(event && *event);
-      if (std::holds_alternative<pg::CopyDone>(**event))
+      if (std::holds_alternative<pg::CopyDone>(**event)) {
         break;
+      }
       auto &data = std::get<std::vector<std::byte>>(**event);
       bytes.append(reinterpret_cast<const char *>(data.data()), data.size());
     }
@@ -425,8 +436,9 @@ static void blocking(pg::Options options, bool live = false)
     for (;;) {
       auto event = exchange->next();
       check(event);
-      if (!*event)
+      if (!*event) {
         break;
+      }
       result(std::get<pg::ResultSet>(**event), 2, next, complete);
     }
     check(complete && next == 6 && exchange->finish());
@@ -440,8 +452,9 @@ static void blocking(pg::Options options, bool live = false)
     for (;;) {
       auto event = exchange->next();
       check(event);
-      if (!*event)
+      if (!*event) {
         break;
+      }
       zero_columns(std::get<pg::ResultSet>(**event), count, complete);
     }
     check(count == 5 && complete && exchange->finish());
@@ -454,16 +467,18 @@ static void blocking(pg::Options options, bool live = false)
     for (;;) {
       auto event = exchange->next();
       check(event);
-      if (!*event)
+      if (!*event) {
         break;
+      }
       binary(std::get<pg::ResultSet>(**event), next, complete);
     }
     check(next == 6 && complete && exchange->finish());
   }
   check(connection->disconnect());
 
-  if (live)
+  if (live) {
     return;
+  }
   options.limits.message_bytes = 2048;
   options.limits.result_bytes = 2048;
   auto limited = pg::BlockingConnection::connect(options);
@@ -477,12 +492,14 @@ static void blocking(pg::Options options, bool live = false)
     for (;;) {
       auto event = exchange->next();
       check(event);
-      if (!*event)
+      if (!*event) {
         break;
+      }
       auto &value = std::get<pg::ResultSet>(**event);
       result(value, 100, next, complete, 100, 200);
-      if (value.kind == pg::ResultKind::row_chunk)
+      if (value.kind == pg::ResultKind::row_chunk) {
         ++chunks;
+      }
     }
     check(next == 101 && complete && chunks > 1 && exchange->finish());
   }
@@ -510,8 +527,9 @@ static weave::Task<void> early(pg::Options options)
   check(next == 3 && !complete);
   std::puts("Chunk prefix observed");
   std::fflush(stdout);
-  while (auto event = co_await exchange.next())
+  while (auto event = co_await exchange.next()) {
     result(std::get<pg::ResultSet>(*event), 2, next, complete);
+  }
   check(next == 6 && complete && exchange.finish());
   co_await connection.disconnect();
 }
@@ -533,8 +551,9 @@ static void blocking_early(pg::Options options)
   for (;;) {
     auto event = exchange->next();
     check(event);
-    if (!*event)
+    if (!*event) {
       break;
+    }
     result(std::get<pg::ResultSet>(**event), 2, next, complete);
   }
   check(next == 6 && complete && exchange->finish());
@@ -553,12 +572,13 @@ static weave::Task<void> terminal(pg::Options options, std::string_view scenario
     }));
   }
   const char *sql = "BAD";
-  if (cancellation)
+  if (cancellation) {
     sql = "WAIT";
-  else if (scenario == "eof")
+  } else if (scenario == "eof") {
     sql = "EOF";
-  else if (scenario == "bad_command")
+  } else if (scenario == "bad_command") {
     sql = "BAD_COMMAND";
+  }
   auto exchange = co_await connection.exchange(sql, {.chunk_rows = scenario == "bad_command" ? 3u : 2u});
   auto first = co_await exchange.next();
   check(first && std::holds_alternative<pg::ResultSet>(*first));
@@ -589,10 +609,11 @@ static void blocking_terminal(pg::Options options, std::string_view scenario)
   auto connection = pg::BlockingConnection::connect(options);
   check(connection);
   const char *sql = "BAD";
-  if (scenario == "eof")
+  if (scenario == "eof") {
     sql = "EOF";
-  else if (scenario == "bad_command")
+  } else if (scenario == "bad_command") {
     sql = "BAD_COMMAND";
+  }
   auto exchange = connection->exchange(sql, {.chunk_rows = scenario == "bad_command" ? 3u : 2u});
   check(exchange);
   auto first = exchange->next();
@@ -612,10 +633,12 @@ static void blocking_terminal(pg::Options options, std::string_view scenario)
 
 static weave::Task<void> scenario_task(pg::Options options, std::string_view scenario)
 {
-  if (scenario == "normal")
+  if (scenario == "normal") {
     return session(std::move(options));
-  if (scenario == "early")
+  }
+  if (scenario == "early") {
     return early(std::move(options));
+  }
   return terminal(std::move(options), scenario);
 }
 
@@ -627,8 +650,9 @@ int main()
   std::printf("%s\n%s\n%s\n", certificates.ca.c_str(), certificates.leaf.c_str(), certificates.private_key.c_str());
   std::fflush(stdout);
   std::array<std::string, 5> input;
-  for (auto &line : input)
+  for (auto &line : input) {
     std::getline(std::cin, line);
+  }
   std::printf("Owned certificate fixture: %s\n", certificates.directory.string().c_str());
   auto port = weave::parse_port(input[0]);
   auto address = weave::IpAddress::parse(input[3]);
@@ -661,8 +685,9 @@ int main()
       check(job);
       jobs.push_back(std::move(*job));
     }
-    for (auto &job : jobs)
+    for (auto &job : jobs) {
       check(std::move(job).get());
+    }
   }
   constexpr unsigned workers = 4;
   constexpr unsigned roots = 16;
@@ -695,21 +720,23 @@ int main(int argc, char **argv)
     check(ctx);
     auto task = scenario_task(options, scenario);
     auto status = ctx->run(std::move(task));
-    if (!status)
+    if (!status) {
       std::fprintf(
         stderr,
         "Root error: code=%d category=%s message=%s\n",
         status.error().value(),
         status.error().category().name(),
         status.error().message().c_str());
+    }
     check(status);
   } else if (mode == "blocking") {
-    if (scenario == "normal")
+    if (scenario == "normal") {
       blocking(options);
-    else if (scenario == "early")
+    } else if (scenario == "early") {
       blocking_early(options);
-    else
+    } else {
       blocking_terminal(options, scenario);
+    }
   } else {
 #if defined(WEAVE_POSTGRES_TEST_RUNTIME)
     auto scheduler = mode.ends_with("stealing") ? weave::Scheduler::work_stealing : weave::Scheduler::worker_affine;
@@ -723,8 +750,9 @@ int main(int argc, char **argv)
       check(job);
       jobs.push_back(std::move(*job));
     }
-    for (auto &job : jobs)
+    for (auto &job : jobs) {
       check(std::move(job).get());
+    }
 #else
     check(false);
 #endif

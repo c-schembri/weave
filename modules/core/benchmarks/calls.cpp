@@ -20,8 +20,9 @@ static weave::Task<void> weave_calls(benchmark::State &state)
     value = co_await weave_value(value);
     benchmark::DoNotOptimize(value);
   }
-  if (value != static_cast<weave::u64>(state.iterations()))
+  if (value != static_cast<weave::u64>(state.iterations())) {
     state.SkipWithError("Incorrect coroutine result");
+  }
 }
 
 static asio::awaitable<void> asio_calls(benchmark::State &state)
@@ -31,8 +32,9 @@ static asio::awaitable<void> asio_calls(benchmark::State &state)
     value = co_await asio_value(value);
     benchmark::DoNotOptimize(value);
   }
-  if (value != static_cast<weave::u64>(state.iterations()))
+  if (value != static_cast<weave::u64>(state.iterations())) {
     state.SkipWithError("Incorrect coroutine result");
+  }
 }
 
 static void WeaveCoroutine(benchmark::State &state)
@@ -44,8 +46,9 @@ static void WeaveCoroutine(benchmark::State &state)
   }
 
   bench::Profile profile(*ctx);
-  if (!ctx->run(weave_calls(state)))
+  if (!ctx->run(weave_calls(state))) {
     state.SkipWithError("Call task failed");
+  }
   profile.report(state);
   state.SetItemsProcessed(state.iterations());
 }

@@ -8,18 +8,21 @@ namespace weave::pg::detail {
 struct ResultAccess {
   static const std::shared_ptr<const RowSchema> &row_schema(ResultSet &result)
   {
-    if (!result.row_schema_)
+    if (!result.row_schema_) {
       result.row_schema_ = make_row_schema(result.columns, schema(result));
+    }
     return result.row_schema_;
   }
 
   static void bind_rows(ResultSet &result)
   {
-    if (result.columns.empty())
+    if (result.columns.empty()) {
       return;
+    }
     const auto &metadata = row_schema(result);
-    for (auto &row : result.rows)
+    for (auto &row : result.rows) {
       RowAccess::bind(row, metadata);
+    }
   }
 
   static void share_schema(ResultSet &destination, ResultSet &source)

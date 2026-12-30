@@ -19,15 +19,18 @@ int main(int argc, char **argv)
     return EXIT_FAILURE;
   }
   auto port = weave::parse_port(argc == 3 ? argv[2] : "3306");
-  if (!port)
+  if (!port) {
     return weave::report_error(port.error());
+  }
 
   auto tls = weave::TlsContext::client({.ca_file = argv[1]});
-  if (!tls)
+  if (!tls) {
     return weave::report_error(tls.error());
+  }
   auto ctx = weave::Context::create();
-  if (!ctx)
+  if (!ctx) {
     return weave::report_error(ctx.error());
+  }
 
   auto result = ctx->run(query(
     {.host = "127.0.0.1",
@@ -35,6 +38,7 @@ int main(int argc, char **argv)
       .user = "weave",
       .password = std::getenv("MYSQL_PASSWORD"),
       .tls = std::move(*tls)}));
-  if (!result)
+  if (!result) {
     return weave::report_error(result.error());
+  }
 }

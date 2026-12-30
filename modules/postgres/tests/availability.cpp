@@ -52,9 +52,9 @@ static void outcome(const weave::Result<pg::ServerStatus> &result, std::string_v
     mode == "secure_failure_ready") {
     check(!result && result.error() == weave::make_error_code(weave::TlsError::certificate_verification));
   } else if (mode == "mtls_missing") {
-    if (result)
+    if (result) {
       check(*result == pg::ServerStatus::no_response);
-    else {
+    } else {
       check(std::string_view{result.error().category().name()} == "openssl");
       check(ERR_GET_REASON(static_cast<unsigned>(result.error().value())) == SSL_R_TLSV13_ALERT_CERTIFICATE_REQUIRED);
     }
@@ -67,16 +67,19 @@ static void outcome(const weave::Result<pg::ServerStatus> &result, std::string_v
     mode == "wrong_sqlstate" || mode == "bad_version" || mode == "recover_protocol" || mode == "protocol_ready") {
     check(!result && result.error() == pg::make_error_code(pg::Error::protocol));
   } else {
-    if (!result)
+    if (!result) {
       std::fprintf(stderr, "%s: %s\n", std::string{mode}.c_str(), result.error().message().c_str());
+    }
     check(result.has_value());
     auto expected = pg::ServerStatus::accepting;
-    if (mode == "reject" || mode == "recover_reject")
+    if (mode == "reject" || mode == "recover_reject") {
       expected = pg::ServerStatus::rejecting;
+    }
     if (mode == "eof" || mode == "silent" || mode == "short_header" || mode == "short_body" ||
       mode == "timeout_header" || mode == "timeout_body" || mode == "refused" || mode == "recover_refused" ||
-      mode == "recover_eof")
+      mode == "recover_eof") {
       expected = pg::ServerStatus::no_response;
+    }
     check(*result == expected);
   }
 }
@@ -107,8 +110,9 @@ int main(int argc, char **argv)
       certificates.client_key,
       certificates.untrusted,
       certificates.expired};
-    for (const auto &path : paths)
+    for (const auto &path : paths) {
       std::printf("%s\n", path.c_str());
+    }
     std::fflush(stdout);
     check(std::getchar() == '\n');
     return EXIT_SUCCESS;
@@ -126,8 +130,9 @@ int main(int argc, char **argv)
   const bool expires = mode == "silent" || mode.starts_with("timeout_");
   options.connect_timeout = std::chrono::milliseconds{expires ? 200 : 3000};
   // The second host must still answer within its own limit.
-  if (mode == "timeout_ready")
+  if (mode == "timeout_ready") {
     options.connect_timeout = std::chrono::milliseconds{1500};
+  }
   options.limits.message_bytes = 1024;
   options.target_session = pg::TargetSession::read_only;
   bool secured = mode == "tls12" || mode == "tls13" || mode == "tls_oauth" || mode.starts_with("mtls") ||
@@ -146,19 +151,23 @@ int main(int argc, char **argv)
     tls.max_version = version;
     options.tls_options = std::move(tls);
   }
-  if (mode == "refused")
+  if (mode == "refused") {
     options.port = *closed_port;
-  if (mode == "retry")
+  }
+  if (mode == "retry") {
     options.hosts = {{"127.0.0.1", *closed_port}, {"127.0.0.1", *port}};
+  }
 
   bool multiple = mode.starts_with("recover_") || mode == "eof_ready" || mode == "random_ready" ||
     mode == "timeout_ready" || mode == "cancel_recovery" || mode == "protocol_ready" || mode == "resource_ready" ||
     mode == "secure_failure_ready" || mode == "ssl_refusal_ready";
   auto second_port = mode == "recover_refused" ? *closed_port : *next_port;
-  if (multiple)
+  if (multiple) {
     options.hosts = {{"127.0.0.1", *port}, {"127.0.0.1", second_port}};
-  if (mode == "random_ready")
+  }
+  if (mode == "random_ready") {
     options.host_balance = pg::HostBalance::random;
+  }
 
   if (mode == "tls_oauth") {
     auto provider = pg::OAuthProvider::create([](pg::OAuthRequest request) noexcept {
@@ -178,8 +187,9 @@ int main(int argc, char **argv)
     check(PQlibVersion() == std::atoi(argv[4]));
     auto ports = mode == "retry" ? std::to_string(*closed_port) + "," + std::to_string(*port)
                                  : std::to_string(mode == "refused" ? *closed_port : *port);
-    if (multiple)
+    if (multiple) {
       ports = std::to_string(*port) + "," + std::to_string(second_port);
+    }
     const std::array<const char *, 14> keys{
       "host",
       "port",
@@ -212,14 +222,15 @@ int main(int argc, char **argv)
       mutual ? "require" : "disable",
       nullptr};
     auto result = PQpingParams(keys.data(), values.data(), 0);
-    if (mode == "reject" || mode == "recover_reject")
+    if (mode == "reject" || mode == "recover_reject") {
       check(result == PQPING_REJECT);
-    else if (mode == "refused" || mode == "eof" || mode == "ssl_refusal" || mode == "untrusted" || mode == "expired" ||
-      mode == "mtls_missing" || mode == "recover_refused" || mode == "recover_eof" || mode == "recover_tls_expired" ||
-      mode == "eof_ready")
+    } else if (mode == "refused" || mode == "eof" || mode == "ssl_refusal" || mode == "untrusted" ||
+      mode == "expired" || mode == "mtls_missing" || mode == "recover_refused" || mode == "recover_eof" ||
+      mode == "recover_tls_expired" || mode == "eof_ready") {
       check(result == PQPING_NO_RESPONSE);
-    else
+    } else {
       check(result == PQPING_OK);
+    }
 #else
     check(false);
 #endif
@@ -246,8 +257,9 @@ int main(int argc, char **argv)
       check(job.has_value());
       jobs.push_back(std::move(*job));
     }
-    for (auto &job : jobs)
+    for (auto &job : jobs) {
       check(std::move(job).get().has_value());
+    }
 #else
     check(false);
 #endif

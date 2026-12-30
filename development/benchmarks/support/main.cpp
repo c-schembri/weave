@@ -12,8 +12,9 @@ public:
   void ReportRuns(const std::vector<Run> &runs) override
   {
     for (const auto &run : runs) {
-      if (run.skipped == benchmark::internal::SkippedWithError)
+      if (run.skipped == benchmark::internal::SkippedWithError) {
         failed = true;
+      }
     }
     ConsoleReporter::ReportRuns(runs);
   }
@@ -22,8 +23,9 @@ public:
 int main(int argc, char **argv)
 {
   benchmark::Initialize(&argc, argv);
-  if (benchmark::ReportUnrecognizedArguments(argc, argv))
+  if (benchmark::ReportUnrecognizedArguments(argc, argv)) {
     return 1;
+  }
   benchmark::AddCustomContext("weave_recycle_frames", WEAVE_RECYCLE_FRAMES ? "on" : "off");
 #if defined(WEAVE_BENCH_NATIVE)
   benchmark::AddCustomContext("libuv_version", uv_version_string());

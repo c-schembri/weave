@@ -33,9 +33,9 @@ static bool same(const pg::AuthenticationInfo &a, const pg::AuthenticationInfo &
 static void emit(const pg::ConnectionReport &report, bool success)
 {
   check(report.completed && success == !report.error);
-  if (success)
+  if (success) {
     check(report.attempts.empty());
-  else {
+  } else {
     check(report.attempts.size() == 1);
     check(same(report.authentication, report.attempts.front().authentication));
   }
@@ -68,8 +68,9 @@ static weave::Task<void> session(weave::Context &ctx, pg::Options options, std::
   check(report.authentication.method == pg::Authentication::oauth && report.authentication.complete);
   weave::CancelSource cancellation;
   auto operation = pg::connect(options, report, [&](const pg::Diagnostic &notice) noexcept {
-    if (notice.message() == "CANCEL")
+    if (notice.message() == "CANCEL") {
       cancellation.cancel();
+    }
   });
   std::optional<weave::JoinHandle<pg::Connection>> job;
   if (scenario == "scram_cancel") {
@@ -79,13 +80,15 @@ static weave::Task<void> session(weave::Context &ctx, pg::Options options, std::
   }
   // GCC 15 runs both arms of a conditional expression when each contains co_await.
   std::optional<weave::Result<pg::Connection>> outcome;
-  if (job)
+  if (job) {
     outcome.emplace(co_await weave::as_result(std::move(*job)));
-  else
+  } else {
     outcome.emplace(co_await weave::as_result(std::move(operation)));
+  }
   auto &result = *outcome;
-  if (scenario == "scram_cancel")
+  if (scenario == "scram_cancel") {
     check(!result && result.error() == std::errc::operation_canceled);
+  }
   if (scenario.starts_with("reset")) {
     check(result.has_value());
     auto old = result->info();
@@ -170,8 +173,9 @@ int main(int argc, char **argv)
 {
   check(OpenSSL_version_num() == OPENSSL_VERSION_NUMBER);
   std::printf("OpenSSL: %s\n", OpenSSL_version(OPENSSL_VERSION));
-  if (argc != 4)
+  if (argc != 4) {
     return 1;
+  }
 
   auto port = weave::parse_port(argv[1]);
   check(port.has_value());
@@ -199,8 +203,9 @@ int main(int argc, char **argv)
     auto ctx = weave::Context::create();
     check(ctx.has_value());
     auto result = ctx->run(session(*ctx, options, scenario));
-    if (!result)
+    if (!result) {
       return weave::report_error(result.error());
+    }
   }
 #if defined(WEAVE_POSTGRES_TEST_RUNTIME)
   else {
@@ -224,8 +229,9 @@ int main(int argc, char **argv)
     }
     for (auto &job : jobs) {
       auto result = std::move(job).get();
-      if (!result)
+      if (!result) {
         return weave::report_error(result.error());
+      }
     }
   }
 #else

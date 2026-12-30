@@ -29,12 +29,14 @@ static weave::Result<bool> listed(const std::filesystem::path &path)
   std::error_code error;
   std::filesystem::directory_iterator iterator(path.parent_path(), error), end;
   while (!error && iterator != end) {
-    if (iterator->path().filename() == path.filename())
+    if (iterator->path().filename() == path.filename()) {
       return true;
+    }
     iterator.increment(error);
   }
-  if (error)
+  if (error) {
     return std::unexpected(error);
+  }
   return false;
 }
 
@@ -70,8 +72,9 @@ public:
     auto name = "socket-" + std::to_string(paths_.size());
     auto path = directory_ / name;
     paths_.push_back(path);
-    if (abstract)
+    if (abstract) {
       return "@" + directory_.filename().string() + "-" + name;
+    }
     auto utf8 = path.generic_u8string();
     return {reinterpret_cast<const char *>(utf8.data()), utf8.size()};
   }
@@ -85,23 +88,28 @@ static weave::Result<void> metadata(weave::LocalStream &stream, const std::strin
 {
   auto local = stream.local_address();
   auto peer = stream.peer_address();
-  if (!local || !peer)
+  if (!local || !peer) {
     return std::unexpected(local ? peer.error() : local.error());
+  }
   auto named = server ? *local : *peer;
   auto unnamed = server ? *peer : *local;
-  if (named != address || !unnamed.empty())
+  if (named != address || !unnamed.empty()) {
     return std::unexpected(std::make_error_code(std::errc::bad_message));
+  }
 
   auto credentials = stream.peer_credentials();
 #if defined(_WIN32)
-  if (credentials || credentials.error() != std::errc::operation_not_supported)
+  if (credentials || credentials.error() != std::errc::operation_not_supported) {
     return std::unexpected(std::make_error_code(std::errc::bad_message));
+  }
 #else
-  if (!credentials)
+  if (!credentials) {
     return std::unexpected(credentials.error());
+  }
   auto this_process = static_cast<weave::u64>(getpid());
-  if (credentials->process != this_process || credentials->user != getuid() || credentials->group != getgid())
+  if (credentials->process != this_process || credentials->user != getuid() || credentials->group != getgid()) {
     return std::unexpected(std::make_error_code(std::errc::bad_message));
+  }
 #endif
   return {};
 }
@@ -109,17 +117,20 @@ static weave::Result<void> metadata(weave::LocalStream &stream, const std::strin
 static weave::Task<void> echo(weave::LocalListener &listener, std::size_t size)
 {
   auto stream = co_await listener.accept();
-  if (auto status = metadata(stream, listener.local_address(), true); !status)
+  if (auto status = metadata(stream, listener.local_address(), true); !status) {
     co_await weave::fail(status.error());
+  }
 
   std::vector<std::byte> buffer(size);
   co_await stream.read_exactly(buffer);
   co_await stream.write_all(buffer);
   std::array<std::byte, 1> tail;
-  if (co_await stream.read(tail))
+  if (co_await stream.read(tail)) {
     co_await weave::fail(std::errc::bad_message);
-  if (auto status = stream.shutdown_send(); !status)
+  }
+  if (auto status = stream.shutdown_send(); !status) {
     co_await weave::fail(status.error());
+  }
 }
 
 static weave::Task<void> exchange(std::string address, std::size_t size)
@@ -128,21 +139,26 @@ static weave::Task<void> exchange(std::string address, std::size_t size)
   auto expected = address;
   address.clear();
   auto stream = co_await std::move(connecting);
-  if (auto status = metadata(stream, expected, false); !status)
+  if (auto status = metadata(stream, expected, false); !status) {
     co_await weave::fail(status.error());
+  }
 
   std::vector<std::byte> sent(size), received(size);
-  for (std::size_t index = 0; index < size; ++index)
+  for (std::size_t index = 0; index < size; ++index) {
     sent[index] = std::byte(index % 251);
+  }
   co_await stream.write_all(sent);
-  if (auto status = stream.shutdown_send(); !status)
+  if (auto status = stream.shutdown_send(); !status) {
     co_await weave::fail(status.error());
+  }
   co_await stream.read_exactly(received);
-  if (sent != received)
+  if (sent != received) {
     co_await weave::fail(std::errc::bad_message);
+  }
   std::array<std::byte, 1> tail;
-  if (co_await stream.read(tail))
+  if (co_await stream.read(tail)) {
     co_await weave::fail(std::errc::bad_message);
+  }
 }
 
 static weave::Task<void> roundtrip(std::string address, std::size_t size)
@@ -151,8 +167,9 @@ static weave::Task<void> roundtrip(std::string address, std::size_t size)
   auto expected = address;
   address.clear();
   auto listener = co_await std::move(listening);
-  if (listener.local_address() != expected)
+  if (listener.local_address() != expected) {
     co_await weave::fail(std::errc::bad_message);
+  }
   co_await weave::when_all(echo(listener, size), exchange(expected, size));
 }
 
@@ -170,15 +187,17 @@ static weave::Task<void> cancellation(weave::Context &ctx, std::string address)
 {
   auto listener = co_await weave::local::listen(address);
   auto timed = co_await weave::as_result(weave::timeout(5ms, listener.accept()));
-  if (timed || timed.error() != std::errc::timed_out)
+  if (timed || timed.error() != std::errc::timed_out) {
     co_await weave::fail(std::errc::bad_message);
+  }
 
   std::optional<weave::LocalStream> accepted, connected;
   co_await weave::when_all(accept_into(listener, accepted), connect_into(address, connected));
   std::array<std::byte, 1> buffer{}, other{};
   auto pending = ctx.spawn(accepted->read(buffer));
-  if (!pending)
+  if (!pending) {
     co_await weave::fail(pending.error());
+  }
   co_await ctx.yield();
   auto overlap = co_await weave::as_result(accepted->read(other));
   auto closing = accepted->close();
@@ -188,28 +207,35 @@ static weave::Task<void> cancellation(weave::Context &ctx, std::string address)
   // Drain the borrowed operation before checking failures or closing the stream.
   if (overlap || overlap.error() != std::errc::operation_in_progress || closing ||
     closing.error() != std::errc::operation_in_progress || cancelled ||
-    cancelled.error() != std::errc::operation_canceled)
+    cancelled.error() != std::errc::operation_canceled) {
     co_await weave::fail(std::errc::bad_message);
+  }
 
   co_await connected->write_all(other);
-  if (auto status = connected->shutdown_send(); !status)
+  if (auto status = connected->shutdown_send(); !status) {
     co_await weave::fail(status.error());
+  }
   std::array<std::byte, 2> incomplete{};
   auto short_read = co_await weave::as_result(accepted->read_exactly(incomplete));
-  if (short_read || short_read.error() != std::errc::connection_reset)
+  if (short_read || short_read.error() != std::errc::connection_reset) {
     co_await weave::fail(std::errc::bad_message);
+  }
 
-  if (auto status = accepted->close(); !status)
+  if (auto status = accepted->close(); !status) {
     co_await weave::fail(status.error());
+  }
   auto closed_read = co_await weave::as_result(accepted->read(buffer));
   if (!accepted->close() || closed_read || accepted->cancel() || accepted->shutdown_send() ||
-    accepted->local_address() || accepted->peer_address() || accepted->peer_credentials())
+    accepted->local_address() || accepted->peer_address() || accepted->peer_credentials()) {
     co_await weave::fail(std::errc::bad_message);
-  if (auto status = listener.close(); !status)
+  }
+  if (auto status = listener.close(); !status) {
     co_await weave::fail(status.error());
+  }
   auto closed_accept = co_await weave::as_result(listener.accept());
-  if (!listener.close() || listener.cancel() || closed_accept || listener.local_address() != address)
+  if (!listener.close() || listener.cancel() || closed_accept || listener.local_address() != address) {
     co_await weave::fail(std::errc::bad_message);
+  }
 }
 
 TEST_CASE("Local socket setup and metadata are synchronous where no I/O is pending")

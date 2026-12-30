@@ -5,8 +5,9 @@
 int main(int argc, char **argv)
 {
   auto ctx = weave::Context::create();
-  if (!ctx)
+  if (!ctx) {
     return 1;
+  }
 
   const char *url = argc > 1 ? argv[1] : "http://127.0.0.1:8080/hello";
   auto response = ctx->run(weave::timeout(std::chrono::seconds(10), weave::http::get(url)));

@@ -29,14 +29,16 @@ void *allocate(std::size_t size, std::size_t alignment = 0) noexcept
 #ifdef _WIN32
     pointer = _aligned_malloc(actual, alignment);
 #else
-    if (actual > std::numeric_limits<std::size_t>::max() - (alignment - 1))
+    if (actual > std::numeric_limits<std::size_t>::max() - (alignment - 1)) {
       return nullptr;
+    }
     auto rounded = (actual + alignment - 1) / alignment * alignment;
     pointer = std::aligned_alloc(alignment, rounded);
 #endif
   }
-  if (pointer)
+  if (pointer) {
     record(size);
+  }
   return pointer;
 }
 
@@ -71,8 +73,9 @@ bench::Allocations bench::AllocationSample::finish() noexcept
 void *operator new(std::size_t size)
 {
   auto *pointer = allocate(size);
-  if (!pointer)
+  if (!pointer) {
     std::abort();
+  }
   return pointer;
 }
 
@@ -94,8 +97,9 @@ void *operator new[](std::size_t size, const std::nothrow_t &tag) noexcept
 void *operator new(std::size_t size, std::align_val_t alignment)
 {
   auto *pointer = allocate(size, static_cast<std::size_t>(alignment));
-  if (!pointer)
+  if (!pointer) {
     std::abort();
+  }
   return pointer;
 }
 

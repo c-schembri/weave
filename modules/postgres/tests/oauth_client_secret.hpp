@@ -38,12 +38,14 @@ static void configuration_checks(const std::string &path)
     check(baseline != nullptr, "libpq parser control accepts the same secret configuration");
     bool matched = false;
     for (auto *field = baseline; field->keyword; ++field) {
-      if (std::string_view{field->keyword} == "oauth_client_secret")
+      if (std::string_view{field->keyword} == "oauth_client_secret") {
         matched = field->val && std::string_view{field->val} == client_secret;
+      }
     }
     PQconninfoFree(baseline);
-    if (error)
+    if (error) {
       PQfreemem(error);
+    }
     check(matched, "libpq decoded value matches");
 #endif
   }
@@ -57,8 +59,9 @@ static void configuration_checks(const std::string &path)
     "oauth_client_secret='\xff'",
     "postgresql://localhost/?oauth_client_secret=%00",
     "postgresql://localhost/?oauth_client_secret=%ff"};
-  for (const auto *text : invalid)
+  for (const auto *text : invalid) {
     check(!pg::Options::parse(text), "Invalid credential text rejected");
+  }
 
   {
     std::ofstream service(path, std::ios::binary);
@@ -66,8 +69,9 @@ static void configuration_checks(const std::string &path)
                "oauth_client_id=client\noauth_client_secret="
             << client_secret << "\n";
     // Force multiple service-file growth steps while the credential lives in its early allocation.
-    for (unsigned index = 0; index < 12000; ++index)
+    for (unsigned index = 0; index < 12000; ++index) {
       service << "# ignored comment\n";
+    }
     check(bool(service), "Owned service fixture written");
   }
   {
@@ -94,8 +98,9 @@ static void configuration_checks(const std::string &path)
   const std::array malformed_suffix{"'", "%", "%00", "%GG"};
   for (auto suffix : malformed_suffix) {
     auto input = std::string("postgresql://localhost/?oauth_client_secret=") + std::string(client_secret) + suffix;
-    if (std::string_view{suffix} == "'")
+    if (std::string_view{suffix} == "'") {
       input = std::string("oauth_client_secret='") + std::string(client_secret);
+    }
     fixture::CredentialPattern pattern{client_secret};
     check(!pg::Options::parse(input), "Malformed credential input fails");
     check(pattern.dirty_releases() == 0, "Partial malformed credential buffers cleansed");
@@ -152,8 +157,9 @@ static void shared_owner_checks()
           request.client_secret && request.client_secret->value() == client_secret,
           "Fallible child has immutable credential");
         ++counts->prompts;
-        if (!cancelled)
+        if (!cancelled) {
           co_await weave::fail(std::errc::permission_denied);
+        }
         co_await weave::sleep_for(1h);
         auto token = pg::OAuthToken::parse("abc");
         co_return std::move(*token);
@@ -190,8 +196,9 @@ static void shared_owner_checks()
         check(
           request.client_secret && request.client_secret->value().data() == address,
           "Concurrent copies use one immutable credential allocation");
-        while (!release->load())
+        while (!release->load()) {
           co_await weave::sleep_for(1ms);
+        }
         auto token = pg::OAuthToken::parse("abc");
         co_return std::move(*token);
       });
@@ -204,8 +211,9 @@ static void shared_owner_checks()
     parsed = std::unexpected(std::make_error_code(std::errc::operation_canceled));
     check(!retained.released, "Admitted children own shared secret before release");
     release->store(true);
-    for (auto &job : jobs)
+    for (auto &job : jobs) {
       check(bool(std::move(job).get()), "Concurrent secret request drains");
+    }
     runtime->join();
     check(retained.cleansed(), "Final concurrent snapshot owner cleanses once");
   }

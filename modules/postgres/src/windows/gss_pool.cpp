@@ -18,8 +18,9 @@ struct Token {
 
   ~Token()
   {
-    if (value)
+    if (value) {
       CloseHandle(value);
+    }
   }
 };
 
@@ -35,8 +36,9 @@ struct GssPool::Platform {
     const bool impersonated = ImpersonateLoggedOnUser(pool.platform_->identity.value) != FALSE;
     auto error = impersonated ? std::error_code{} : win_error();
     pool.worker(error);
-    if (impersonated)
+    if (impersonated) {
       weave::detail::require(RevertToSelf() != FALSE);
+    }
     return 0;
   }
 };
@@ -57,22 +59,27 @@ GssPool::~GssPool()
 
 Result<void> GssPool::start()
 {
-  if (!options_.credential_cache.empty())
+  if (!options_.credential_cache.empty()) {
     return std::unexpected(std::make_error_code(std::errc::operation_not_supported));
+  }
   Token effective;
   SECURITY_IMPERSONATION_LEVEL level = SecurityImpersonation;
   if (!OpenThreadToken(GetCurrentThread(), TOKEN_QUERY | TOKEN_DUPLICATE, TRUE, &effective.value)) {
     auto error = GetLastError();
-    if (error != ERROR_NO_TOKEN)
+    if (error != ERROR_NO_TOKEN) {
       return std::unexpected(std::error_code(static_cast<int>(error), std::system_category()));
-    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY | TOKEN_DUPLICATE, &effective.value))
+    }
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY | TOKEN_DUPLICATE, &effective.value)) {
       return std::unexpected(win_error());
+    }
   } else {
     DWORD size = 0;
-    if (!GetTokenInformation(effective.value, TokenImpersonationLevel, &level, sizeof(level), &size))
+    if (!GetTokenInformation(effective.value, TokenImpersonationLevel, &level, sizeof(level), &size)) {
       return std::unexpected(win_error());
-    if (level < SecurityImpersonation)
+    }
+    if (level < SecurityImpersonation) {
       return std::unexpected(std::make_error_code(std::errc::permission_denied));
+    }
   }
   if (!DuplicateTokenEx(
         effective.value,
@@ -80,14 +87,16 @@ Result<void> GssPool::start()
         nullptr,
         level,
         TokenImpersonation,
-        &platform_->identity.value))
+        &platform_->identity.value)) {
     return std::unexpected(win_error());
+  }
 
   platform_->threads.reserve(options_.workers);
   for (std::size_t index = 0; index < options_.workers; ++index) {
     auto thread = _beginthreadex(nullptr, 0, Platform::enter, this, 0, nullptr);
-    if (!thread)
+    if (!thread) {
       return std::unexpected(std::error_code(errno ? errno : EAGAIN, std::generic_category()));
+    }
     platform_->threads.push_back(reinterpret_cast<HANDLE>(thread));
   }
   return wait_started();

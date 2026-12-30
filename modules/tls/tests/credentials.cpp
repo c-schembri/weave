@@ -19,8 +19,9 @@ static Options rejected_options(Rejection reason)
     options.certificate_file = "missing-credential-test-certificate.pem";
     options.private_key_file = "missing-credential-test-private-key.pem";
   }
-  if (reason == Rejection::policy)
+  if (reason == Rejection::policy) {
     options.min_version = static_cast<weave::TlsVersion>(255);
+  }
 
   return options;
 }

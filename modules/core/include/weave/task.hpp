@@ -51,8 +51,9 @@ inline void require(bool condition, std::source_location location = std::source_
     std::abort();
   }
 #else
-  if (!condition)
+  if (!condition) {
     contract_failed(location);
+  }
 #endif
 }
 
@@ -94,8 +95,9 @@ inline std::coroutine_handle<> propagate(PromiseBase &origin, Error error) noexc
     current->state = State::failed;
 
     if (!current->failure_parent) {
-      if (current->completion)
+      if (current->completion) {
         return current->completion(current->completion_state);
+      }
 
       return current->continuation;
     }
@@ -127,8 +129,9 @@ struct Owner {
   void reset() noexcept
   {
     auto *current = std::exchange(promise, nullptr);
-    if (current)
+    if (current) {
       current->failure_parent = nullptr;
+    }
 
     while (current) {
       require(current->state != State::running);
@@ -249,12 +252,14 @@ struct Promise : Return<T> {
     std::coroutine_handle<> await_suspend(std::coroutine_handle<Promise> handle) noexcept
     {
       auto &promise = handle.promise();
-      if (promise.state == State::failed)
+      if (promise.state == State::failed) {
         return propagate(promise, promise.error);
+      }
 
       promise.state = State::succeeded;
-      if (promise.completion)
+      if (promise.completion) {
         return promise.completion(promise.completion_state);
+      }
 
       return promise.continuation;
     }
@@ -379,8 +384,9 @@ class TaskAwaiter {
   void detach() noexcept
   {
     if (parent_) {
-      if (parent_->child == &owner_)
+      if (parent_->child == &owner_) {
         parent_->child = nullptr;
+      }
 
       parent_ = nullptr;
     }
@@ -418,8 +424,9 @@ public:
 
     if constexpr (std::derived_from<P, PromiseBase>) {
       parent_ = &parent.promise();
-      if (!promise.cancellation_bound)
+      if (!promise.cancellation_bound) {
         promise.cancellation = parent_->cancellation;
+      }
 
       // Operand evaluation may defer one await_resume until another operand
       // has been awaited. Only an unfinished child would make that unsafe.
@@ -428,14 +435,16 @@ public:
       require(!child_running);
 
       parent_->child = &owner_;
-      if constexpr (!Capture)
+      if constexpr (!Capture) {
         promise.failure_parent = parent_;
+      }
     } else {
       static_assert(Capture, "Use as_result() at a non-Task boundary");
     }
 
-    if (promise.cancellation.stop_requested())
+    if (promise.cancellation.stop_requested()) {
       return propagate(promise, std::make_error_code(std::errc::operation_canceled));
+    }
     return promise.self;
   }
 
@@ -446,14 +455,16 @@ public:
 
     if constexpr (Capture) {
       auto result = [&]() -> Result<T> {
-        if (promise.state == State::failed)
+        if (promise.state == State::failed) {
           return std::unexpected(promise.error);
+        }
 
         require(promise.state == State::succeeded);
-        if constexpr (std::is_void_v<T>)
+        if constexpr (std::is_void_v<T>) {
           return {};
-        else
+        } else {
           return std::move(*promise.value);
+        }
       }();
 
       owner_.reset();
@@ -499,8 +510,9 @@ struct TaskAccess {
   template <class T>
   static void inherit(Task<T> &task, CancelToken token) noexcept
   {
-    if (!task.owner_.promise->cancellation_bound)
+    if (!task.owner_.promise->cancellation_bound) {
       task.owner_.promise->cancellation = std::move(token);
+    }
   }
 
   template <class T>
@@ -515,10 +527,11 @@ struct TaskAccess {
     promise->state = State::running;
     promise->completion = completed;
     promise->completion_state = state;
-    if (promise->cancellation.stop_requested())
+    if (promise->cancellation.stop_requested()) {
       propagate(*promise, std::make_error_code(std::errc::operation_canceled)).resume();
-    else
+    } else {
       promise->self.resume();
+    }
   }
 
   template <class T>
@@ -543,13 +556,15 @@ struct TaskAccess {
     auto &promise = static_cast<Promise<T> &>(*task.owner_.promise);
 
     auto result = [&]() -> Result<T> {
-      if (promise.state == State::failed)
+      if (promise.state == State::failed) {
         return std::unexpected(promise.error);
+      }
 
-      if constexpr (std::is_void_v<T>)
+      if constexpr (std::is_void_v<T>) {
         return {};
-      else
+      } else {
         return std::move(*promise.value);
+      }
     }();
 
     task.owner_.reset();
@@ -586,14 +601,17 @@ template <class T, ErrorObserver F>
 Task<T> observe_error(Task<T> task, F observer)
 {
   auto result = co_await as_result(std::move(task));
-  if (!result)
+  if (!result) {
     std::invoke(observer, std::as_const(result).error());
+  }
 
-  if (!result)
+  if (!result) {
     co_await fail(result.error());
+  }
 
-  if constexpr (!std::is_void_v<T>)
+  if constexpr (!std::is_void_v<T>) {
     co_return std::move(*result);
+  }
 }
 
 template <std::size_t N>
@@ -633,8 +651,9 @@ struct AllAwaiter {
     Result<void> result;
     for (auto &operation : operations) {
       auto child = TaskAccess::take(operation);
-      if (result && !child)
+      if (result && !child) {
         result = std::unexpected(child.error());
+      }
     }
 
     return result;
@@ -660,8 +679,9 @@ template <class... Operations>
 Task<void> when_all(Operations... operations)
 {
   auto result = co_await detail::AllAwaiter<sizeof...(Operations)>{{std::move(operations)...}};
-  if (!result)
+  if (!result) {
     co_await fail(result.error());
+  }
 }
 
 /// Run owned Task<void> children in one serialized graph. The first observed failure cancels siblings;
@@ -688,10 +708,12 @@ Task<void> try_join(Operations... operations)
   };
 
   auto result = co_await detail::AllAwaiter<sizeof...(Operations)>{{watch(std::move(operations))...}};
-  if (first)
+  if (first) {
     co_await fail(*first);
-  if (!result)
+  }
+  if (!result) {
     co_await fail(result.error());
+  }
 }
 
 /// Once started, await body and then run cleanup without inheriting cancellation. Body failure takes
@@ -703,12 +725,15 @@ Task<T> with_cleanup(Task<T> body, Task<void> cleanup)
   auto result = co_await as_result(std::move(body));
   detail::TaskAccess::bind(cleanup, {});
   auto cleaned = co_await as_result(std::move(cleanup));
-  if (!result)
+  if (!result) {
     co_await fail(result.error());
-  if (!cleaned)
+  }
+  if (!cleaned) {
     co_await fail(cleaned.error());
-  if constexpr (!std::is_void_v<T>)
+  }
+  if constexpr (!std::is_void_v<T>) {
     co_return std::move(*result);
+  }
 }
 
 namespace detail {
@@ -721,8 +746,9 @@ Task<void> invoke_cleanup(F cleanup)
     co_await std::invoke(cleanup);
   } else if constexpr (std::same_as<Return, Result<void>>) {
     auto result = std::invoke(cleanup);
-    if (!result)
+    if (!result) {
       co_await fail(result.error());
+    }
   } else {
     static_assert(std::same_as<Return, void>, "Cleanup must return void, Result<void> or Task<void>");
     std::invoke(cleanup);

@@ -33,8 +33,9 @@ struct Configuration {
 
   ~Configuration()
   {
-    if (value)
+    if (value) {
       krb5_free_context(value);
+    }
   }
 };
 #endif
@@ -58,8 +59,9 @@ GssPool::GssPool(GssContextOptions options) : platform_(std::make_unique<Platfor
 GssPool::~GssPool()
 {
   stop();
-  for (auto thread : platform_->threads)
+  for (auto thread : platform_->threads) {
     weave::detail::require(pthread_join(thread, nullptr) == 0);
+  }
   drained();
 }
 
@@ -69,21 +71,25 @@ Result<void> GssPool::start()
   if (options_.credential_cache.empty()) {
     Configuration configuration;
     auto error = krb5_init_context(&configuration.value);
-    if (error)
+    if (error) {
       return std::unexpected(std::error_code(static_cast<int>(error), errors));
+    }
     auto *cache = krb5_cc_default_name(configuration.value);
-    if (!cache || !*cache)
+    if (!cache || !*cache) {
       return std::unexpected(std::make_error_code(std::errc::invalid_argument));
+    }
     options_.credential_cache = cache;
-    if (options_.credential_cache.size() > 65536)
+    if (options_.credential_cache.size() > 65536) {
       return std::unexpected(std::make_error_code(std::errc::invalid_argument));
+    }
   }
   platform_->threads.reserve(options_.workers);
   for (std::size_t index = 0; index < options_.workers; ++index) {
     pthread_t thread{};
     const auto error = pthread_create(&thread, nullptr, Platform::enter, this);
-    if (error)
+    if (error) {
       return std::unexpected(std::error_code(error, std::generic_category()));
+    }
     platform_->threads.push_back(thread);
   }
   return wait_started();

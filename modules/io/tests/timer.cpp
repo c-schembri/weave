@@ -19,8 +19,9 @@ TEST_CASE("try_join cancels siblings and waits for shielded cleanup before repor
 {
   auto ctx = weave::Context::create();
   REQUIRE(ctx);
-  if (!ctx)
+  if (!ctx) {
     return;
+  }
   int cleaned = 0;
   auto cleanup = [&]() -> weave::Task<void> {
     co_await weave::sleep_for(1ms);
@@ -31,8 +32,9 @@ TEST_CASE("try_join cancels siblings and waits for shielded cleanup before repor
   };
   auto result = ctx->run(weave::try_join(weave::with_cleanup(weave::sleep_for(2s), cleanup()), failure(), cleanup()));
   CHECK_FALSE(result);
-  if (!result)
+  if (!result) {
     CHECK(result.error() == std::errc::io_error);
+  }
   CHECK(cleaned == 1);
   CHECK(ctx->run(weave::try_join(cleanup(), cleanup())));
   CHECK(cleaned == 3);
@@ -49,22 +51,26 @@ TEST_CASE("try_join cancels siblings and waits for shielded cleanup before repor
     return std::unexpected(std::make_error_code(std::errc::permission_denied));
   }));
   CHECK_FALSE(refused);
-  if (!refused)
+  if (!refused) {
     CHECK(refused.error() == std::errc::permission_denied);
+  }
 
   auto failed_cleanup = ctx->run(weave::with_cleanup(timed_value(1ms), failure));
   CHECK_FALSE(failed_cleanup);
-  if (!failed_cleanup)
+  if (!failed_cleanup) {
     CHECK(failed_cleanup.error() == std::errc::io_error);
+  }
   auto both = ctx->run(weave::with_cleanup(failure(), weave::timeout(1ms, weave::sleep_for(2s))));
   CHECK_FALSE(both);
-  if (!both)
+  if (!both) {
     CHECK(both.error() == std::errc::io_error);
+  }
   auto cancelled = ctx->run(
     weave::timeout(5ms, weave::try_join(weave::with_cleanup(weave::sleep_for(2s), cleanup()), weave::sleep_for(2s))));
   CHECK_FALSE(cancelled);
-  if (!cancelled)
+  if (!cancelled) {
     CHECK(cancelled.error() == std::errc::timed_out);
+  }
   CHECK(cleaned == 5);
 }
 
@@ -77,8 +83,9 @@ TEST_CASE("TimedStream bounds partial reads and writes and propagates EOF")
     weave::Task<std::size_t> read(std::span<std::byte> buffer)
     {
       if (remaining == 0) {
-        if (!eof)
+        if (!eof) {
           co_await weave::sleep_for(2s);
+        }
         co_return 0;
       }
       --remaining;
@@ -94,26 +101,30 @@ TEST_CASE("TimedStream bounds partial reads and writes and propagates EOF")
 
   auto ctx = weave::Context::create();
   REQUIRE(ctx);
-  if (!ctx)
+  if (!ctx) {
     return;
+  }
   weave::TimedStream timed{stream, {.read = 5ms, .write = 5ms}};
   unsigned char buffer[2]{};
   auto read = ctx->run(timed.read_exactly(weave::bytes(buffer)));
   CHECK_FALSE(read);
-  if (!read)
+  if (!read) {
     CHECK(read.error() == std::errc::timed_out);
+  }
   CHECK(buffer[0] == 42);
   auto write = ctx->run(timed.write_all(weave::bytes(buffer)));
   CHECK_FALSE(write);
-  if (!write)
+  if (!write) {
     CHECK(write.error() == std::errc::timed_out);
+  }
   timed.timeouts.read = 0ms;
   stream.eof = true;
   CHECK(ctx->run(timed.read(weave::bytes(buffer))) == 0);
   auto eof = ctx->run(timed.read_exactly(weave::bytes(buffer)));
   CHECK_FALSE(eof);
-  if (!eof)
+  if (!eof) {
     CHECK(eof.error() == std::errc::connection_reset);
+  }
 }
 
 TEST_CASE("Timers use steady deadlines and do not complete early")

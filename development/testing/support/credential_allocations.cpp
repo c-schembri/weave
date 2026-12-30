@@ -39,8 +39,9 @@ void *allocate(std::size_t size) noexcept
 {
   // Initialize fixture storage so pattern scans never read indeterminate bytes.
   auto *pointer = std::calloc(size ? size : 1, 1);
-  if (!pointer)
+  if (!pointer) {
     return nullptr;
+  }
 
   std::lock_guard lock{mutex};
   for (auto &slot : allocations) {
@@ -59,13 +60,15 @@ void release(void *pointer) noexcept
   {
     std::lock_guard lock{mutex};
     for (auto &slot : allocations) {
-      if (slot.pointer != pointer || !pointer)
+      if (slot.pointer != pointer || !pointer) {
         continue;
+      }
 
       const auto *bytes = static_cast<const char *>(pointer);
       for (auto *observer : patterns) {
-        if (!observer)
+        if (!observer) {
           continue;
+        }
         auto size = observer->pattern.size();
         for (std::size_t index = 0; index + size <= slot.size; ++index) {
           if (std::memcmp(bytes + index, observer->pattern.data(), size) == 0) {
@@ -78,14 +81,16 @@ void release(void *pointer) noexcept
       break;
     }
     for (auto *allocation : watched) {
-      if (!allocation || allocation->address != pointer || !pointer)
+      if (!allocation || allocation->address != pointer || !pointer) {
         continue;
+      }
 
       allocation->released = true;
       allocation->zeroed = true;
       auto *bytes = static_cast<const unsigned char *>(pointer);
-      for (std::size_t index = 0; index < allocation->size; ++index)
+      for (std::size_t index = 0; index < allocation->size; ++index) {
         allocation->zeroed &= bytes[index] == 0;
+      }
 
       allocation->address = nullptr;
     }
@@ -99,16 +104,19 @@ std::string_view fixture::credential_copy(std::string_view pattern) noexcept
 {
   std::lock_guard lock{mutex};
   for (const auto &slot : allocations) {
-    if (!slot.pointer || slot.pointer == pattern.data() || slot.size < pattern.size())
+    if (!slot.pointer || slot.pointer == pattern.data() || slot.size < pattern.size()) {
       continue;
+    }
 #if defined(FIXTURE_ASAN)
     // Cached dead frames remain allocated but poisoned; they are not live credential copies.
-    if (__asan_region_is_poisoned(slot.pointer, slot.size))
+    if (__asan_region_is_poisoned(slot.pointer, slot.size)) {
       continue;
+    }
 #endif
     auto *bytes = static_cast<const char *>(slot.pointer);
-    if (std::memcmp(bytes, pattern.data(), pattern.size()) == 0)
+    if (std::memcmp(bytes, pattern.data(), pattern.size()) == 0) {
       return {bytes, slot.size};
+    }
   }
   return {};
 }
@@ -130,8 +138,9 @@ fixture::CredentialAllocation::~CredentialAllocation()
 {
   std::lock_guard lock{mutex};
   for (auto &slot : watched) {
-    if (slot == this)
+    if (slot == this) {
       slot = nullptr;
+    }
   }
 }
 
@@ -143,8 +152,9 @@ bool fixture::CredentialAllocation::cleansed() const noexcept
 
 fixture::CredentialPattern::CredentialPattern(std::string_view pattern) noexcept : pattern(pattern)
 {
-  if (pattern.empty())
+  if (pattern.empty()) {
     std::abort();
+  }
 
   std::lock_guard lock{mutex};
   for (auto &slot : patterns) {
@@ -160,8 +170,9 @@ fixture::CredentialPattern::~CredentialPattern()
 {
   std::lock_guard lock{mutex};
   for (auto &slot : patterns) {
-    if (slot == this)
+    if (slot == this) {
       slot = nullptr;
+    }
   }
 }
 
@@ -174,8 +185,9 @@ std::size_t fixture::CredentialPattern::dirty_releases() const noexcept
 void *operator new(std::size_t size)
 {
   auto *pointer = allocate(size);
-  if (!pointer)
+  if (!pointer) {
     std::abort();
+  }
   return pointer;
 }
 

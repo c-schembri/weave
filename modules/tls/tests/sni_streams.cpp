@@ -96,8 +96,9 @@ static NativeContext context(const fixture::Certificates &files, weave::TlsVersi
   check(SSL_CTX_set_session_id_context(ctx.get(), identity.data(), static_cast<unsigned>(identity.size())) == 1);
   SSL_CTX_set_session_cache_mode(ctx.get(), SSL_SESS_CACHE_SERVER);
   check(SSL_CTX_set_num_tickets(ctx.get(), 1) == 1);
-  if (mode == weave::TlsSessionMode::stateful)
+  if (mode == weave::TlsSessionMode::stateful) {
     SSL_CTX_set_options(ctx.get(), SSL_OP_NO_TICKET);
+  }
   SSL_CTX_set_client_hello_cb(ctx.get(), hello, nullptr);
   SSL_CTX_set_tlsext_servername_callback(ctx.get(), acknowledge);
   SSL_CTX_set_alpn_select_cb(ctx.get(), select_protocol, nullptr);
@@ -118,8 +119,9 @@ static weave::Task<bool> input(weave::TcpStream &socket, SSL *ssl)
 {
   std::array<std::byte, 32768> buffer;
   const auto size = co_await socket.read(buffer);
-  if (size == 0)
+  if (size == 0) {
     co_return false;
+  }
   check(BIO_write(SSL_get_rbio(ssl), buffer.data(), static_cast<int>(size)) == static_cast<int>(size));
   co_return true;
 }
@@ -177,8 +179,9 @@ static weave::Task<void> peer(weave::TcpStream socket, SSL_CTX *ctx, std::string
   check(SSL_get0_peer_certificate(ssl.get()) != nullptr);
   const bool resumed = SSL_session_reused(ssl.get()) == 1;
   check(resumed == (phase == 7));
-  if (resumed)
+  if (resumed) {
     ++resumptions;
+  }
 
   const std::byte marker{91};
   std::size_t written = 0;
@@ -192,10 +195,12 @@ static weave::Task<void> peer(weave::TcpStream socket, SSL_CTX *ctx, std::string
     const int error = result >= 0 ? SSL_ERROR_NONE : SSL_get_error(ssl.get(), result);
     check(result >= 0 || error == SSL_ERROR_WANT_READ || error == SSL_ERROR_WANT_WRITE);
     co_await flush(socket, ssl.get());
-    if (result == 1)
+    if (result == 1) {
       break;
-    if (result == 0 || error == SSL_ERROR_WANT_READ)
+    }
+    if (result == 0 || error == SSL_ERROR_WANT_READ) {
       check(co_await input(socket, ssl.get()));
+    }
   }
 }
 
@@ -246,12 +251,15 @@ static weave::Task<void> client(
   for (unsigned phase = 2; phase <= 6; ++phase) {
     auto socket = co_await connect(port);
     auto changed = options;
-    if (phase == 2)
+    if (phase == 2) {
       changed.server_name_indication = !sni;
-    if (phase == 4)
+    }
+    if (phase == 4) {
       changed.required_protocol = "different";
-    if (phase == 6)
+    }
+    if (phase == 6) {
       changed.client_certificate = weave::TlsCertificateMode::allow;
+    }
     const std::string changed_name = phase == 3 ? "wrong.invalid" : name;
     auto changed_credentials = phase == 5 ? different_credentials : credentials;
     auto result = co_await weave::as_result(
@@ -306,8 +314,9 @@ static weave::Task<void> chain(
     auto listener = co_await weave::tcp::listen("127.0.0.1", 0);
     auto job = children.spawn(
       client(listener.local_port(), credentials, different_credentials, untrusted_credentials, name, sni, version));
-    if (!job)
+    if (!job) {
       co_await weave::fail(job.error());
+    }
 
     const std::array invalid_names{std::string("wrong.invalid"), std::string("127.0.0.2"), name};
     for (unsigned phase = 0; phase < 12; ++phase) {
@@ -330,8 +339,9 @@ static weave::Task<void> concurrent(
     for (unsigned i = 0; i < 8; ++i) {
       auto job = children.spawn(
         chain(server, credentials, different_credentials, untrusted_credentials, "localhost", i % 2 == 0, version));
-      if (!job)
+      if (!job) {
         co_await weave::fail(job.error());
+      }
     }
     co_await children.join();
   });
@@ -382,8 +392,9 @@ int main()
         }
 #ifdef WEAVE_TLS_SNI_RUNTIME
         // Session policy lives in the engine, so one version and store cover scheduling.
-        if (version != weave::TlsVersion::tls13 || mode != weave::TlsSessionMode::tickets)
+        if (version != weave::TlsVersion::tls13 || mode != weave::TlsSessionMode::tickets) {
           continue;
+        }
         const std::array schedulers{weave::Scheduler::worker_affine, weave::Scheduler::work_stealing};
         for (auto layout : support::io_layouts) {
           for (auto scheduler : schedulers) {

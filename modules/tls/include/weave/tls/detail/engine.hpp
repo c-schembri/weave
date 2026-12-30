@@ -93,8 +93,9 @@ struct TlsOperationGuard {
 
   ~TlsOperationGuard()
   {
-    if (acquired)
+    if (acquired) {
       engine.end(operation);
+    }
   }
 };
 

@@ -94,8 +94,9 @@ struct PolicyCertificates : fixture::Certificates {
   {
     const std::array paths{clean_crl, revoked_crl, client_revoked_crl, good_ocsp, bad_ocsp, stale_ocsp};
     std::error_code error;
-    for (const auto &path : paths)
+    for (const auto &path : paths) {
       std::filesystem::remove(path, error);
+    }
   }
 };
 
@@ -166,16 +167,18 @@ struct CrlDirectories {
     std::snprintf(filename.data(), filename.size(), "%08lx.r0", X509_NAME_hash(X509_get_subject_name(ca.get())));
 
     std::error_code error;
-    for (const auto &path : paths)
+    for (const auto &path : paths) {
       fixture::require(std::filesystem::create_directory(path, error) && !error);
+    }
     const std::array copies{
       std::pair{certificates.clean_crl, paths[0] / filename.data()},
       std::pair{certificates.revoked_crl, paths[1] / filename.data()},
       std::pair{certificates.leaf, paths[3] / filename.data()},
       std::pair{certificates.clean_crl, paths[4] / "unhashed.crl"},
       std::pair{certificates.client_revoked_crl, paths[5] / filename.data()}};
-    for (const auto &[source, destination] : copies)
+    for (const auto &[source, destination] : copies) {
       fixture::require(std::filesystem::copy_file(source, destination, error) && !error);
+    }
   }
 
   ~CrlDirectories()
@@ -196,12 +199,15 @@ static bool transfer(weave::detail::TlsEngine &from, weave::detail::TlsEngine &t
   std::array<std::byte, 32768> buffer;
   for (;;) {
     auto count = from.output(buffer);
-    if (!count)
+    if (!count) {
       return false;
-    if (!*count)
+    }
+    if (!*count) {
       return true;
-    if (!to.input(std::span{buffer}.first(*count)))
+    }
+    if (!to.input(std::span{buffer}.first(*count))) {
       return false;
+    }
   }
 }
 
@@ -212,22 +218,27 @@ static bool handshake(weave::detail::TlsEngine &client, weave::detail::TlsEngine
   for (int i = 0; i < 100; ++i) {
     if (!connected) {
       auto step = client.handshake();
-      if (step.action == weave::detail::TlsAction::failed)
+      if (step.action == weave::detail::TlsAction::failed) {
         return false;
+      }
       connected = step.action == weave::detail::TlsAction::ready;
     }
-    if (!transfer(client, server))
+    if (!transfer(client, server)) {
       return false;
+    }
     if (!accepted) {
       auto step = server.handshake();
-      if (step.action == weave::detail::TlsAction::failed)
+      if (step.action == weave::detail::TlsAction::failed) {
         return false;
+      }
       accepted = step.action == weave::detail::TlsAction::ready;
     }
-    if (!transfer(server, client))
+    if (!transfer(server, client)) {
       return false;
-    if (connected && accepted)
+    }
+    if (connected && accepted) {
       return true;
+    }
   }
   return false;
 }
@@ -268,8 +279,9 @@ TEST_CASE("mTLS validates both roles and exposes only authenticated identities")
         const bool expected = mode == weave::TlsClientAuth::none || identity == 1 ||
           (mode == weave::TlsClientAuth::optional && identity == 0);
         CHECK(handshake(*client, *server) == expected);
-        if (!expected)
+        if (!expected) {
           continue;
+        }
         CHECK(bool(server->peer_identity()) == (mode != weave::TlsClientAuth::none && identity == 1));
         auto peer = client->peer_identity();
         REQUIRE(peer);
@@ -350,15 +362,17 @@ TEST_CASE("Hashed CRL directories reject revoked and missing evidence on both TL
             .revocation = policy});
         REQUIRE(server_context);
         REQUIRE(client_context);
-        if (!server_context || !client_context)
+        if (!server_context || !client_context) {
           return;
+        }
 
         auto server = weave::detail::TlsEngine::create(*server_context, true, "");
         auto client = weave::detail::TlsEngine::create(*client_context, false, "localhost");
         REQUIRE(server);
         REQUIRE(client);
-        if (!server || !client)
+        if (!server || !client) {
           return;
+        }
         CHECK(handshake(*client, *server) == (scenario == 0 || scenario == 6));
       }
     }
@@ -382,15 +396,17 @@ TEST_CASE("Hashed CRL directories reject revoked and missing evidence on both TL
           .private_key_file = certificates.client_key});
       REQUIRE(server_context);
       REQUIRE(client_context);
-      if (!server_context || !client_context)
+      if (!server_context || !client_context) {
         return;
+      }
 
       auto server = weave::detail::TlsEngine::create(*server_context, true, "");
       auto client = weave::detail::TlsEngine::create(*client_context, false, "localhost");
       REQUIRE(server);
       REQUIRE(client);
-      if (!server || !client)
+      if (!server || !client) {
         return;
+      }
       CHECK(handshake(*client, *server) == (index == 0));
     }
   }
@@ -451,14 +467,16 @@ TEST_CASE("Sessions are opt-in, one-shot and bound to credentials and name")
       REQUIRE(client->read(byte).action == weave::detail::TlsAction::ready);
       auto session = client->session();
       REQUIRE(session);
-      if (!session)
+      if (!session) {
         return;
+      }
       REQUIRE(session->available());
       REQUIRE(session->remaining().count() > 0);
       auto alias = client->session();
       REQUIRE(alias);
-      if (!alias)
+      if (!alias) {
         return;
+      }
       CHECK_FALSE(weave::detail::TlsEngine::create(*client_context, false, "127.0.0.1", &*session));
       auto changed_policy = weave::TlsContext::client({.ca_file = certificates.ca, .session_resumption = true});
       REQUIRE(changed_policy);
@@ -642,15 +660,17 @@ TEST_CASE("Captured sessions cannot be offered after their lifetime expires")
         .session_lifetime = lifetime});
     REQUIRE(server_context);
     REQUIRE(client_context);
-    if (!server_context || !client_context)
+    if (!server_context || !client_context) {
       return;
+    }
 
     auto server = weave::detail::TlsEngine::create(*server_context, true, "");
     auto client = weave::detail::TlsEngine::create(*client_context, false, "localhost");
     REQUIRE(server);
     REQUIRE(client);
-    if (!server || !client)
+    if (!server || !client) {
       return;
+    }
 
     REQUIRE(handshake(*client, *server));
 
@@ -660,8 +680,9 @@ TEST_CASE("Captured sessions cannot be offered after their lifetime expires")
     REQUIRE(client->read(byte).action == weave::detail::TlsAction::ready);
     auto session = client->session();
     REQUIRE(session);
-    if (!session)
+    if (!session) {
       return;
+    }
 
     captured.push_back({*client_context, std::move(*session)});
   }
@@ -673,8 +694,9 @@ TEST_CASE("Captured sessions cannot be offered after their lifetime expires")
     CHECK(session.remaining().count() == 0);
     auto expired = weave::detail::TlsEngine::create(context, false, "localhost", &session);
     CHECK_FALSE(expired);
-    if (!expired)
+    if (!expired) {
       CHECK(expired.error() == weave::TlsError::session_rejected);
+    }
   }
 }
 
@@ -818,8 +840,9 @@ TEST_CASE("PEM, DER and provider STORE keys authenticate both mTLS roles")
         client_key = files.client_key;
       } else if (format == weave::TlsPrivateKeyFormat::store) {
         server_key = files.server_der.generic_string();
-        if (!server_key.starts_with('/'))
+        if (!server_key.starts_with('/')) {
           server_key.insert(0, "/");
+        }
         server_key.insert(0, "file:");
       }
 
@@ -840,15 +863,17 @@ TEST_CASE("PEM, DER and provider STORE keys authenticate both mTLS roles")
           .private_key_format = format});
       REQUIRE(server);
       REQUIRE(client);
-      if (!server || !client)
+      if (!server || !client) {
         continue;
+      }
 
       auto server_engine = weave::detail::TlsEngine::create(*server, true, "");
       auto client_engine = weave::detail::TlsEngine::create(*client, false, "localhost");
       REQUIRE(server_engine);
       REQUIRE(client_engine);
-      if (!server_engine || !client_engine)
+      if (!server_engine || !client_engine) {
         continue;
+      }
       CHECK(handshake(*client_engine, *server_engine));
     }
   }
@@ -869,16 +894,18 @@ TEST_CASE("STORE loaders never retain password callbacks or accept ambiguous ide
         return "store-password";
       });
     REQUIRE(provider);
-    if (!provider)
+    if (!provider) {
       return;
+    }
     auto credentials = weave::TlsContext::server(
       {.certificate_file = files.leaf,
         .private_key_file = files.encrypted.string(),
         .private_key_password_provider = *provider,
         .private_key_format = weave::TlsPrivateKeyFormat::store});
     REQUIRE(credentials);
-    if (!credentials)
+    if (!credentials) {
       return;
+    }
     server = *credentials;
   }
   CHECK(lifetime.expired());
@@ -886,14 +913,16 @@ TEST_CASE("STORE loaders never retain password callbacks or accept ambiguous ide
 
   auto client = weave::TlsContext::client({.ca_file = files.ca});
   REQUIRE(client);
-  if (!client)
+  if (!client) {
     return;
+  }
   auto accepting = weave::detail::TlsEngine::create(*server, true, "");
   auto initiating = weave::detail::TlsEngine::create(*client, false, "localhost");
   REQUIRE(accepting);
   REQUIRE(initiating);
-  if (accepting && initiating)
+  if (accepting && initiating) {
     CHECK(handshake(*initiating, *accepting));
+  }
 
   CHECK_FALSE(
     weave::TlsContext::server(

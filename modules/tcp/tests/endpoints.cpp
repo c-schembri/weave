@@ -9,15 +9,17 @@ static weave::Task<void> endpoint_server(weave::TcpListener &listener)
   auto stream = co_await listener.accept({.no_delay = true});
   auto local = stream.local_endpoint();
   auto peer = stream.peer_endpoint();
-  if (!local || !peer)
+  if (!local || !peer) {
     co_await weave::fail(std::errc::io_error);
+  }
   CHECK(local->port == listener.local_port());
   CHECK(local->address.is_v6());
   CHECK(peer->address.is_v6());
   CHECK(peer->port != 0);
   std::array<std::byte, 73> buffer{};
-  while (auto count = co_await stream.read(buffer))
+  while (auto count = co_await stream.read(buffer)) {
     co_await stream.write_all(std::span(buffer).first(count));
+  }
   CHECK(stream.close());
   CHECK_FALSE(stream.local_endpoint());
   CHECK_FALSE(stream.peer_endpoint());
@@ -26,25 +28,29 @@ static weave::Task<void> endpoint_server(weave::TcpListener &listener)
 static weave::Task<void> endpoint_client(weave::Endpoint endpoint, bool dns)
 {
   std::vector<weave::Endpoint> endpoints{endpoint};
-  if (dns)
+  if (dns) {
     endpoints = co_await weave::resolve("localhost", endpoint.port, {.family = endpoint.address.family()});
+  }
   auto stream = co_await weave::tcp::connect(std::move(endpoints));
   auto local = stream.local_endpoint();
   auto peer = stream.peer_endpoint();
-  if (!local || !peer)
+  if (!local || !peer) {
     co_await weave::fail(std::errc::io_error);
+  }
   CHECK(peer->port == endpoint.port);
   CHECK(local->port != 0);
   std::array<std::byte, 8193> sent{};
   std::array<std::byte, 8193> received{};
-  for (std::size_t i = 0; i < sent.size(); ++i)
+  for (std::size_t i = 0; i < sent.size(); ++i) {
     sent[i] = std::byte(i % 251);
+  }
   co_await stream.write_all(sent);
   co_await stream.read_exactly(received);
   CHECK(sent == received);
   auto shutdown = stream.shutdown_send();
-  if (!shutdown)
+  if (!shutdown) {
     co_await weave::fail(shutdown.error());
+  }
   CHECK(co_await stream.read(received) == 0);
 }
 
@@ -100,8 +106,9 @@ TEST_CASE("IPv6 literal listeners default to v6-only and connections try owned e
       {weave::IpAddress::loopback_v6(), port}};
     auto stream = co_await weave::tcp::connect(*ctx, std::move(endpoints));
     auto peer = stream.peer_endpoint();
-    if (!peer)
+    if (!peer) {
       co_await weave::fail(peer.error());
+    }
     CHECK(peer->address == weave::IpAddress::loopback_v6());
     CHECK(peer->port == port);
   };

@@ -34,10 +34,12 @@ std::string_view view(const SecretText &text) noexcept
 
 std::string_view trim(std::string_view text) noexcept
 {
-  while (!text.empty() && (text.front() == ' ' || text.front() == '\t'))
+  while (!text.empty() && (text.front() == ' ' || text.front() == '\t')) {
     text.remove_prefix(1);
-  while (!text.empty() && (text.back() == ' ' || text.back() == '\t'))
+  }
+  while (!text.empty() && (text.back() == ' ' || text.back() == '\t')) {
     text.remove_suffix(1);
+  }
   return text;
 }
 
@@ -82,8 +84,9 @@ struct ResponseParser {
 
   int header_part(SecretText &destination, const char *data, std::size_t size)
   {
-    if (size > maximum_headers - header_bytes || size > 8192 - destination.size())
+    if (size > maximum_headers - header_bytes || size > 8192 - destination.size()) {
       return reject(Error::resource_limit);
+    }
     header_bytes += size;
     destination.insert(destination.end(), data, data + size);
     return HPE_OK;
@@ -92,8 +95,9 @@ struct ResponseParser {
   static int on_field(llhttp_t *parser, const char *data, std::size_t size)
   {
     auto &state = self(parser);
-    if (parser->flags & F_TRAILING)
+    if (parser->flags & F_TRAILING) {
       return state.reject(Error::protocol);
+    }
     return state.header_part(state.field, data, size);
   }
 
@@ -106,29 +110,35 @@ struct ResponseParser {
   static int on_value_complete(llhttp_t *parser)
   {
     auto &state = self(parser);
-    if (++state.header_count > 64)
+    if (++state.header_count > 64) {
       return state.reject(Error::resource_limit);
+    }
     auto name = view(state.field);
     auto value = trim(view(state.value));
     if (equal_ascii(name, "content-type")) {
-      if (state.content_type)
+      if (state.content_type) {
         return state.reject(Error::protocol);
+      }
       state.content_type = true;
       auto delimiter = value.find(';');
-      if (!equal_ascii(trim(value.substr(0, delimiter)), "application/json"))
+      if (!equal_ascii(trim(value.substr(0, delimiter)), "application/json")) {
         return state.reject(Error::protocol);
+      }
       if (delimiter != std::string_view::npos) {
         auto parameter = trim(value.substr(delimiter + 1));
-        if (!equal_ascii(parameter, "charset=utf-8") && !equal_ascii(parameter, "charset=\"utf-8\""))
+        if (!equal_ascii(parameter, "charset=utf-8") && !equal_ascii(parameter, "charset=\"utf-8\"")) {
           return state.reject(Error::protocol);
+        }
       }
     } else if (equal_ascii(name, "content-encoding")) {
-      if (state.content_encoding || !equal_ascii(value, "identity"))
+      if (state.content_encoding || !equal_ascii(value, "identity")) {
         return state.reject(Error::protocol);
+      }
       state.content_encoding = true;
     } else if (equal_ascii(name, "transfer-encoding")) {
-      if (state.transfer_encoding || !equal_ascii(value, "chunked"))
+      if (state.transfer_encoding || !equal_ascii(value, "chunked")) {
         return state.reject(Error::protocol);
+      }
       state.transfer_encoding = true;
     }
     state.field.clear();
@@ -140,17 +150,21 @@ struct ResponseParser {
   {
     auto &state = self(parser);
     if (parser->http_major != 1 || parser->http_minor > 1 || parser->upgrade || parser->status_code < 100 ||
-      parser->status_code > 599 || parser->status_code == 101)
+      parser->status_code > 599 || parser->status_code == 101) {
       return state.reject(Error::protocol);
+    }
     if (parser->status_code < 200) {
-      if (++state.interim > 4)
+      if (++state.interim > 4) {
         return state.reject(Error::resource_limit);
+      }
       return HPE_OK;
     }
-    if (!state.content_type)
+    if (!state.content_type) {
       return state.reject(Error::protocol);
-    if ((parser->flags & F_CONTENT_LENGTH) && parser->content_length > maximum_body)
+    }
+    if ((parser->flags & F_CONTENT_LENGTH) && parser->content_length > maximum_body) {
       return state.reject(Error::resource_limit);
+    }
     state.response.status = parser->status_code;
     return HPE_OK;
   }
@@ -158,8 +172,9 @@ struct ResponseParser {
   static int on_body(llhttp_t *parser, const char *data, std::size_t size)
   {
     auto &state = self(parser);
-    if (parser->status_code < 200 || size > maximum_body - state.response.body.size())
+    if (parser->status_code < 200 || size > maximum_body - state.response.body.size()) {
       return state.reject(Error::resource_limit);
+    }
     state.response.body.insert(state.response.body.end(), data, data + size);
     return HPE_OK;
   }
@@ -181,18 +196,21 @@ struct ResponseParser {
   {
     auto *first = reinterpret_cast<const char *>(bytes.data());
     auto result = llhttp_execute(&parser, first, bytes.size());
-    if (result == HPE_OK)
+    if (result == HPE_OK) {
       return {};
-    if (result == HPE_PAUSED && complete && llhttp_get_error_pos(&parser) == first + bytes.size())
+    }
+    if (result == HPE_PAUSED && complete && llhttp_get_error_pos(&parser) == first + bytes.size()) {
       return {};
+    }
     return std::unexpected(error ? error : make_error_code(Error::protocol));
   }
 
   Result<void> finish()
   {
     auto result = llhttp_finish(&parser);
-    if ((result == HPE_OK || result == HPE_PAUSED) && complete)
+    if ((result == HPE_OK || result == HPE_PAUSED) && complete) {
       return {};
+    }
     return std::unexpected(error ? error : make_error_code(Error::protocol));
   }
 };
@@ -206,11 +224,13 @@ Task<OAuthHttpResponse> exchange(OAuthHttpRequest request, TlsContext credential
 {
   co_await cancellation_point();
   auto url = oauth_https_url(request.url);
-  if (!url)
+  if (!url) {
     co_await fail(url.error());
+  }
   if (deadline <= std::chrono::milliseconds::zero() || deadline > std::chrono::hours{24} ||
-    request.body.size() > maximum_request || (!request.post && !request.body.empty()))
+    request.body.size() > maximum_request || (!request.post && !request.body.empty())) {
     co_await fail(std::errc::invalid_argument);
+  }
   if (!request.authorization.empty()) {
     auto authorization = view(request.authorization);
     bool valid = authorization.starts_with("Basic ") && authorization.size() > 6 && authorization.size() <= 131072 &&
@@ -218,8 +238,9 @@ Task<OAuthHttpResponse> exchange(OAuthHttpRequest request, TlsContext credential
         return (byte >= 'a' && byte <= 'z') || (byte >= 'A' && byte <= 'Z') || (byte >= '0' && byte <= '9') ||
           byte == '+' || byte == '/' || byte == '=';
       });
-    if (!valid)
+    if (!valid) {
       co_await fail(std::errc::invalid_argument);
+    }
   }
 
   SecretText outgoing;
@@ -242,14 +263,16 @@ Task<OAuthHttpResponse> exchange(OAuthHttpRequest request, TlsContext credential
   }
   append(outgoing, "\r\n");
   outgoing.insert(outgoing.end(), request.body.begin(), request.body.end());
-  if (outgoing.size() > maximum_request)
+  if (outgoing.size() > maximum_request) {
     co_await fail(Error::resource_limit);
+  }
 
   auto socket = co_await tcp::connect(url->host, url->port);
   auto stream = co_await tls::client(std::move(socket), credentials, url->host, TlsHandshakeOptions{deadline});
   auto protocol = stream.negotiated_protocol();
-  if (!protocol.empty() && protocol != "http/1.1")
+  if (!protocol.empty() && protocol != "http/1.1") {
     co_await fail(Error::protocol);
+  }
   co_await stream.write_all(std::as_bytes(std::span{outgoing}));
   clear_secret(outgoing.data(), outgoing.size());
   outgoing.clear();
@@ -264,15 +287,18 @@ Task<OAuthHttpResponse> exchange(OAuthHttpRequest request, TlsContext credential
   while (!response.complete) {
     auto size = co_await stream.read(std::as_writable_bytes(std::span{buffer.bytes}));
     if (!size) {
-      if (auto finished = response.finish(); !finished)
+      if (auto finished = response.finish(); !finished) {
         co_await fail(finished.error());
+      }
       break;
     }
-    if (size > maximum_wire - received)
+    if (size > maximum_wire - received) {
       co_await fail(Error::resource_limit);
+    }
     received += size;
-    if (auto parsed = response.feed(std::span{buffer.bytes}.first(size)); !parsed)
+    if (auto parsed = response.feed(std::span{buffer.bytes}.first(size)); !parsed) {
       co_await fail(parsed.error());
+    }
   }
   // A complete framed reply does not depend on the peer accepting our close_notify.
   static_cast<void>(co_await as_result(stream.shutdown_send()));

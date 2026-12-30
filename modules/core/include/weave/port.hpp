@@ -16,8 +16,9 @@ namespace weave {
     std::uint16_t port = 0;
     const auto *end = text.data() + text.size();
     auto parsed = std::from_chars(text.data(), end, port);
-    if (parsed.ec == std::errc{} && parsed.ptr == end)
+    if (parsed.ec == std::errc{} && parsed.ptr == end) {
       return port;
+    }
   }
   return std::unexpected(std::make_error_code(std::errc::invalid_argument));
 }

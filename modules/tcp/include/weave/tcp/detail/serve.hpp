@@ -18,8 +18,9 @@ struct TcpServeClient {
   Task<void> operator()()
   {
     auto result = co_await as_result(std::invoke(handler, std::move(client)));
-    if (!result)
+    if (!result) {
       std::invoke(on_error, std::as_const(result).error());
+    }
   }
 };
 
@@ -35,8 +36,9 @@ struct TcpServeBody {
     for (;;) {
       auto client = co_await listener.accept(options);
       auto job = children.spawn(TcpServeClient<F, H>{handler, on_error, std::move(client)});
-      if (!job)
+      if (!job) {
         co_await fail(job.error());
+      }
     }
   }
 };

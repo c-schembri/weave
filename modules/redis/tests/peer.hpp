@@ -20,12 +20,14 @@ struct Peer {
       co_await stream.read_exactly(std::span{&byte, 1});
       if (byte == std::byte{'\r'}) {
         co_await stream.read_exactly(std::span{&byte, 1});
-        if (byte != std::byte{'\n'})
+        if (byte != std::byte{'\n'}) {
           co_await weave::fail(std::errc::protocol_error);
+        }
         co_return text;
       }
-      if (text.size() > 1024)
+      if (text.size() > 1024) {
         co_await weave::fail(std::errc::message_size);
+      }
       text.push_back(static_cast<char>(byte));
     }
   }
@@ -49,8 +51,9 @@ struct Peer {
       co_await stream.write_all(bytes);
       co_return;
     }
-    for (const auto &byte : bytes)
+    for (const auto &byte : bytes) {
       co_await stream.write_all(std::span{&byte, 1});
+    }
   }
 
   weave::Task<void> eof()
@@ -65,8 +68,9 @@ inline void run(weave::Task<void> task)
 {
   auto ctx = weave::Context::create();
   REQUIRE(ctx);
-  if (!ctx)
+  if (!ctx) {
     return;
+  }
   auto completed = ctx->run(weave::timeout(10s, std::move(task)));
   CHECK_MESSAGE(completed, (completed ? "" : completed.error().message()));
   CHECK(ctx->metrics().submitted == ctx->metrics().completed);

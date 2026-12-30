@@ -20,8 +20,9 @@ TEST_CASE("Result display owns bounded aligned, delimited, HTML and expanded out
   const auto result = display_result();
   auto table = result.format({.null_text = "NULL"});
   REQUIRE(table);
-  if (!table)
+  if (!table) {
     return;
+  }
 
   CHECK(*table == "name | value \n-----+-------\nA<&\" | 42    \nNULL | \\x00ff\n(2 rows)\n");
   CHECK(result.format({.null_text = "NULL", .output_bytes = table->size()}) == *table);
@@ -29,32 +30,36 @@ TEST_CASE("Result display owns bounded aligned, delimited, HTML and expanded out
 
   auto html = result.format({.layout = pg::ResultLayout::html, .caption = "<caption>"});
   REQUIRE(html);
-  if (!html)
+  if (!html) {
     return;
+  }
   CHECK(html->find("A&lt;&amp;&quot;") != std::string::npos);
   CHECK(html->find("<caption>&lt;caption&gt;</caption>") != std::string::npos);
   CHECK(html->find("<p>(2 rows)</p>") != std::string::npos);
 
   auto csv = result.format({.layout = pg::ResultLayout::delimited, .row_count = false, .separator = ","});
   REQUIRE(csv);
-  if (!csv)
+  if (!csv) {
     return;
+  }
   CHECK(*csv == "name,value\n\"A<&\"\"\",42\n,\\x00ff\n");
 
   auto expanded = result.format({.expanded = true});
   REQUIRE(expanded);
-  if (!expanded)
+  if (!expanded) {
     return;
+  }
   CHECK(expanded->find("-[ RECORD 1 ]-\nname  | A<&\"\nvalue | 42\n") != std::string::npos);
 
   const std::array layouts{pg::ResultLayout::table, pg::ResultLayout::delimited, pg::ResultLayout::html};
   for (auto layout : layouts) {
     for (std::size_t limit = 0; limit < 150; ++limit) {
       auto output = result.format({.layout = layout, .output_bytes = limit});
-      if (output)
+      if (output) {
         CHECK(output->size() <= limit);
-      else
+      } else {
         CHECK(output.error() == pg::make_error_code(pg::Error::resource_limit));
+      }
     }
   }
   auto empty = pg::ResultSet{}.format({.headers = false, .row_count = false, .output_bytes = 0});
@@ -73,8 +78,9 @@ TEST_CASE("Result display rejects malformed shapes and escapes terminal control 
   result.rows[0].values()[0].data = std::string{"bad\n\x1btext"};
   auto escaped = result.format();
   REQUIRE(escaped);
-  if (!escaped)
+  if (!escaped) {
     return;
+  }
   CHECK(escaped->find("bad\\x0a\\x1btext") != std::string::npos);
 
   result.rows[0].values()[0].data = std::string{"\xff"};
@@ -88,8 +94,9 @@ TEST_CASE("Application failure outcomes own diagnostics without fabricating succ
   pg::Diagnostic diagnostic{{{'M', "Application rejected the row"}, {'C', "22000"}}};
   auto failure = pg::Outcome::failure(diagnostic);
   REQUIRE(failure);
-  if (!failure)
+  if (!failure) {
     return;
+  }
 
   CHECK_FALSE(failure->result);
   CHECK_FALSE(failure->aborted);

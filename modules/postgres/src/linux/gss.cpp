@@ -23,13 +23,15 @@ std::string status_text(OM_uint32 value, int kind)
     auto major = gss_display_status(&minor, value, kind, GSS_C_NO_OID, &context, &text);
     const std::size_t separator = result.empty() ? 0 : 2;
     if (major == GSS_S_COMPLETE && text.value && text.length <= 4096 - result.size() - separator) {
-      if (!result.empty())
+      if (!result.empty()) {
         result += "; ";
+      }
       result.append(static_cast<const char *>(text.value), text.length);
     }
     gss_release_buffer(&minor, &text);
-    if (major != GSS_S_COMPLETE || context == 0 || result.size() >= 4094)
+    if (major != GSS_S_COMPLETE || context == 0 || result.size() >= 4094) {
       break;
+    }
   }
   return result;
 }
@@ -86,13 +88,15 @@ struct Gss::State {
     // A mapped minor can describe native zero even when the major rejects a token.
     // Preserve the failure code, and capture thread-local provider details here.
     diagnostic = status_text(major, GSS_C_GSS_CODE);
-    if (diagnostic.empty())
+    if (diagnostic.empty()) {
       diagnostic = "GSSAPI authentication failed";
+    }
     if (minor != 0) {
       auto text = status_text(minor, GSS_C_MECH_CODE);
       diagnostic += "; mechanism status " + std::to_string(minor);
-      if (!text.empty())
+      if (!text.empty()) {
         diagnostic += ": " + text;
+      }
     }
     return {std::bit_cast<int>(major), errors};
   }
@@ -100,18 +104,22 @@ struct Gss::State {
   ~State()
   {
     OM_uint32 minor = 0;
-    if (context != GSS_C_NO_CONTEXT)
+    if (context != GSS_C_NO_CONTEXT) {
       gss_delete_sec_context(&minor, &context, GSS_C_NO_BUFFER);
-    if (target != GSS_C_NO_NAME)
+    }
+    if (target != GSS_C_NO_NAME) {
       gss_release_name(&minor, &target);
-    if (credentials != GSS_C_NO_CREDENTIAL)
+    }
+    if (credentials != GSS_C_NO_CREDENTIAL) {
       gss_release_cred(&minor, &credentials);
+    }
   }
 
   Result<GssToken> advance(std::span<const std::byte> input)
   {
-    if (failed || finished || steps >= 64 || input.size() > 65536)
+    if (failed || finished || steps >= 64 || input.size() > 65536) {
       return std::unexpected(make_error_code(Error::authentication));
+    }
     failed = true;
     ++steps;
 
@@ -133,10 +141,12 @@ struct Gss::State {
       &output.token,
       &flags,
       nullptr);
-    if (major != GSS_S_COMPLETE && major != GSS_S_CONTINUE_NEEDED)
+    if (major != GSS_S_COMPLETE && major != GSS_S_CONTINUE_NEEDED) {
       return std::unexpected(native_error(major, minor));
-    if (output.token.length > 65536 || (output.token.length != 0 && !output.token.value))
+    }
+    if (output.token.length > 65536 || (output.token.length != 0 && !output.token.value)) {
       return std::unexpected(make_error_code(Error::resource_limit));
+    }
 
     GssToken token;
     token.mechanism = GssToken::Mechanism::kerberos;
@@ -163,10 +173,12 @@ struct Gss::State {
         GSS_C_QOP_DEFAULT,
         static_cast<OM_uint32>(gss_record_limit),
         &maximum);
-      if (major != GSS_S_COMPLETE)
+      if (major != GSS_S_COMPLETE) {
         return std::unexpected(native_error(major, minor));
-      if (maximum == 0 || maximum > gss_record_limit)
+      }
+      if (maximum == 0 || maximum > gss_record_limit) {
         return std::unexpected(make_error_code(Error::resource_limit));
+      }
       plaintext_limit = maximum;
     }
     if (output.token.length != 0) {
@@ -196,8 +208,9 @@ Result<GssToken> Gss::start(std::string_view host, Authentication method, const 
 {
   if (state_ || !valid_gss_target(host, options.service) ||
     (method != Authentication::gss && method != Authentication::sspi) || options.credential_cache.size() > 65536 ||
-    options.credential_cache.find('\0') != std::string::npos)
+    options.credential_cache.find('\0') != std::string::npos) {
     return std::unexpected(std::make_error_code(std::errc::invalid_argument));
+  }
 #if defined(WEAVE_POSTGRES_GSSAPI)
   state_ = std::make_unique<State>();
   state_->require_mutual = options.require_mutual;
@@ -206,15 +219,17 @@ Result<GssToken> Gss::start(std::string_view host, Authentication method, const 
     state_->requested |= GSS_C_REPLAY_FLAG | GSS_C_SEQUENCE_FLAG | GSS_C_CONF_FLAG | GSS_C_INTEG_FLAG;
     state_->require_mutual = true;
   }
-  if (options.delegate)
+  if (options.delegate) {
     state_->requested |= GSS_C_DELEG_FLAG;
+  }
 
   auto principal = options.service + "@" + std::string(host);
   gss_buffer_desc name{principal.size(), principal.data()};
   OM_uint32 minor = 0;
   auto major = gss_import_name(&minor, &name, GSS_C_NT_HOSTBASED_SERVICE, &state_->target);
-  if (major != GSS_S_COMPLETE)
+  if (major != GSS_S_COMPLETE) {
     return std::unexpected(state_->native_error(major, minor));
+  }
 
   if (!options.credential_cache.empty()) {
     gss_key_value_element_desc entry{"ccache", options.credential_cache.c_str()};
@@ -229,8 +244,9 @@ Result<GssToken> Gss::start(std::string_view host, Authentication method, const 
       &state_->credentials,
       nullptr,
       nullptr);
-    if (major != GSS_S_COMPLETE)
+    if (major != GSS_S_COMPLETE) {
       return std::unexpected(state_->native_error(major, minor));
+    }
   }
   state_->failed = false;
   return state_->advance({});
@@ -241,8 +257,9 @@ Result<GssToken> Gss::start(std::string_view host, Authentication method, const 
 
 Result<GssToken> Gss::next(std::span<const std::byte> input)
 {
-  if (!state_)
+  if (!state_) {
     return std::unexpected(make_error_code(Error::authentication));
+  }
 #if defined(WEAVE_POSTGRES_GSSAPI)
   if (input.empty() || input.size() > 65536) {
     state_->failed = true;
@@ -275,10 +292,12 @@ std::size_t Gss::plaintext_limit() const noexcept
 Result<SecretStorage<std::byte>> Gss::wrap(std::span<const std::byte> input)
 {
 #if defined(WEAVE_POSTGRES_GSSAPI)
-  if (!complete() || !state_->protect)
+  if (!complete() || !state_->protect) {
     return std::unexpected(make_error_code(Error::authentication));
-  if (input.size() > state_->plaintext_limit)
+  }
+  if (input.size() > state_->plaintext_limit) {
     return std::unexpected(make_error_code(Error::resource_limit));
+  }
 
   state_->failed = true;
   gss_buffer_desc plaintext{input.size(), const_cast<std::byte *>(input.data())};
@@ -286,14 +305,16 @@ Result<SecretStorage<std::byte>> Gss::wrap(std::span<const std::byte> input)
   OM_uint32 minor = 0;
   int confidential = 0;
   auto major = gss_wrap(&minor, state_->context, 1, GSS_C_QOP_DEFAULT, &plaintext, &confidential, &output.token);
-  if (major != GSS_S_COMPLETE)
+  if (major != GSS_S_COMPLETE) {
     return std::unexpected(state_->native_error(major, minor));
+  }
   if (!confidential) {
     state_->diagnostic = "The GSS provider produced an unencrypted transport record";
     return std::unexpected(make_error_code(Error::authentication));
   }
-  if (output.token.length == 0 || output.token.length > gss_record_limit || !output.token.value)
+  if (output.token.length == 0 || output.token.length > gss_record_limit || !output.token.value) {
     return std::unexpected(make_error_code(Error::resource_limit));
+  }
 
   auto *bytes = static_cast<const std::byte *>(output.token.value);
   SecretStorage<std::byte> record(bytes, bytes + output.token.length);
@@ -307,11 +328,13 @@ Result<SecretStorage<std::byte>> Gss::wrap(std::span<const std::byte> input)
 Result<SecretStorage<std::byte>> Gss::unwrap(std::span<const std::byte> input)
 {
 #if defined(WEAVE_POSTGRES_GSSAPI)
-  if (!complete() || !state_->protect)
+  if (!complete() || !state_->protect) {
     return std::unexpected(make_error_code(Error::authentication));
+  }
   state_->failed = true;
-  if (input.empty() || input.size() > gss_record_limit)
+  if (input.empty() || input.size() > gss_record_limit) {
     return std::unexpected(make_error_code(Error::resource_limit));
+  }
 
   gss_buffer_desc record{input.size(), const_cast<std::byte *>(input.data())};
   Output output;
@@ -320,14 +343,16 @@ Result<SecretStorage<std::byte>> Gss::unwrap(std::span<const std::byte> input)
   gss_qop_t quality = GSS_C_QOP_DEFAULT;
   auto major = gss_unwrap(&minor, state_->context, &record, &output.token, &confidential, &quality);
   // Supplementary replay, old-token, sequence and gap statuses are failures too.
-  if (major != GSS_S_COMPLETE)
+  if (major != GSS_S_COMPLETE) {
     return std::unexpected(state_->native_error(major, minor));
+  }
   if (!confidential || quality != GSS_C_QOP_DEFAULT) {
     state_->diagnostic = "The GSS transport record lacks required confidentiality or quality of protection";
     return std::unexpected(make_error_code(Error::authentication));
   }
-  if (output.token.length > gss_record_limit || (output.token.length != 0 && !output.token.value))
+  if (output.token.length > gss_record_limit || (output.token.length != 0 && !output.token.value)) {
     return std::unexpected(make_error_code(Error::resource_limit));
+  }
 
   SecretStorage<std::byte> plaintext;
   if (output.token.length != 0) {

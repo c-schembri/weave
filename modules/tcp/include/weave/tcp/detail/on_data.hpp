@@ -23,8 +23,9 @@ struct TcpDataHandler {
   Task<void> operator()(TcpStream client) &
   {
     std::array<std::byte, BufferSize> buffer;
-    while (auto received = co_await client.read(buffer))
+    while (auto received = co_await client.read(buffer)) {
       co_await std::invoke(handler, client, std::span<const std::byte>{buffer}.first(received));
+    }
   }
 };
 

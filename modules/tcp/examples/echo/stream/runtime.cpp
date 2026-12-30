@@ -13,8 +13,9 @@ static weave::Task<void> echo(weave::TcpStream client)
 {
   std::array<std::byte, 4096> buffer;
 
-  while (auto received = co_await client.read(buffer))
+  while (auto received = co_await client.read(buffer)) {
     co_await client.write_all(std::span{buffer}.first(received));
+  }
 }
 
 static weave::Task<void> serve(weave::u16 port)
@@ -39,10 +40,12 @@ int main(int argc, char **argv)
   }
 
   auto runtime = weave::Runtime::create({.workers = 4, .scheduler = weave::Scheduler::work_stealing});
-  if (!runtime)
+  if (!runtime) {
     return weave::report_error(runtime.error());
+  }
 
   auto result = runtime->run(serve(*port));
-  if (!result)
+  if (!result) {
     return weave::report_error(result.error());
+  }
 }

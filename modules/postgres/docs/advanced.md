@@ -16,15 +16,18 @@ commands, `batch` is simpler.
 
 ```cpp
 auto pipeline = database.pipeline();
-if (!pipeline)
+if (!pipeline) {
   co_await weave::fail(pipeline.error());
+}
 
 auto command = pipeline->execute({"SELECT $1::int", {{"42", 23}}});
-if (!command)
+if (!command) {
   co_await weave::fail(command.error());
+}
 
-if (auto barrier = pipeline->sync(); !barrier)
+if (auto barrier = pipeline->sync(); !barrier) {
   co_await weave::fail(barrier.error());
+}
 
 co_await pipeline->flush();
 
@@ -32,8 +35,9 @@ while (auto result = co_await pipeline->next()) {
   // result->id matches the command. Results arrive in order.
 }
 
-if (auto finished = pipeline->finish(); !finished)
+if (auto finished = pipeline->finish(); !finished) {
   co_await weave::fail(finished.error());
+}
 ```
 
 Adding commands only queues them.
@@ -57,8 +61,9 @@ send**, or `flush` can wait forever:
 ```cpp
 co_await weave::scope([&](weave::TaskScope &tasks) -> weave::Task<void> {
   auto transport = tasks.spawn(weave::when_all(pipeline.send(), pipeline.receive()));
-  if (!transport)
+  if (!transport) {
     co_await weave::fail(transport.error());
+  }
 
   co_await consume(pipeline);
 });

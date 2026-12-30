@@ -47,8 +47,9 @@ static unsigned exercise(pg::Options options)
   auto ctx = weave::Context::create();
   check(bool(ctx), "Context");
   auto result = ctx->run(weave::timeout(75s, session(options)));
-  if (!result)
+  if (!result) {
     std::_Exit(weave::report_error(result.error()));
+  }
 
   auto blocking = pg::BlockingConnection::connect(options);
   check(bool(blocking) && blocking->authentication_method() == pg::Authentication::oauth, "Blocking authentication");
@@ -75,8 +76,9 @@ static unsigned exercise(pg::Options options)
     }
     for (auto &job : jobs) {
       auto result = std::move(job).get();
-      if (!result)
+      if (!result) {
         std::_Exit(weave::report_error(result.error()));
+      }
     }
   }
   authorizations += 32;
@@ -94,8 +96,9 @@ static pg::OAuthProvider cached(std::shared_ptr<const pg::OAuthToken> token, std
     [token, &lookups](const pg::OAuthRequest &) noexcept -> weave::Result<std::optional<pg::OAuthToken>> {
       ++lookups;
       auto copy = pg::OAuthToken::parse(token->value());
-      if (!copy)
+      if (!copy) {
         return std::unexpected(copy.error());
+      }
       return std::optional{std::move(*copy)};
     });
   check(bool(provider), "Owning real-token cache");

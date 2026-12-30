@@ -71,10 +71,12 @@ struct SocketIoAwaiter {
       operation.provider = nullptr;
       return;
     }
-    if (kind == receive || kind == receive_message)
+    if (kind == receive || kind == receive_message) {
       operation.kind = detail::Operation::Kind::receive;
-    if (kind == send || kind == send_message)
+    }
+    if (kind == send || kind == send_message) {
       operation.kind = detail::Operation::Kind::send;
+    }
     operation.prepare = [](io_uring_sqe *entry, detail::Operation &operation) noexcept {
       auto &awaiter = *static_cast<SocketIoAwaiter *>(operation.provider);
       switch (awaiter.kind) {
@@ -83,8 +85,9 @@ struct SocketIoAwaiter {
 #if defined(IORING_FEAT_RECVSEND_BUNDLE)
         // Bundle-capable kernels also support poll-first receives; older kernels keep the ordinary path.
         if (awaiter.size && awaiter.receive_nonempty && !*awaiter.receive_nonempty &&
-          (IoAccess::state(*operation.context).ring_.features & IORING_FEAT_RECVSEND_BUNDLE))
+          (IoAccess::state(*operation.context).ring_.features & IORING_FEAT_RECVSEND_BUNDLE)) {
           entry->ioprio |= IORING_RECVSEND_POLL_FIRST;
+        }
 #endif
         break;
       case send:
@@ -145,8 +148,9 @@ struct SocketIoAwaiter {
         // Keep the original name capacity and flags intact for a pending recvmsg.
         auto attempt = *message;
         transferred = ::recvmsg(operation.socket, &attempt, MSG_DONTWAIT);
-        if (transferred >= 0)
+        if (transferred >= 0) {
           *message = attempt;
+        }
       } else if (kind == send_message) {
         transferred = ::sendmsg(operation.socket, message, MSG_NOSIGNAL | MSG_DONTWAIT);
       } else {
@@ -161,8 +165,9 @@ struct SocketIoAwaiter {
           return false;
         }
 
-        if (complete_inline(context))
+        if (complete_inline(context)) {
           return false;
+        }
         detail::post(context, operation.event);
         return true;
       }
@@ -176,18 +181,23 @@ struct SocketIoAwaiter {
   Result<std::size_t> await_resume() noexcept
   {
     cancellation.reset();
-    if (receive_nonempty)
+    if (receive_nonempty) {
       *receive_nonempty = operation.result < 0 || operation.socket_nonempty;
-    if (operation.result == -EINTR && (operation.cancelled || context.stop_requested()))
+    }
+    if (operation.result == -EINTR && (operation.cancelled || context.stop_requested())) {
       return std::unexpected(std::make_error_code(std::errc::operation_canceled));
-    if (operation.result < 0)
+    }
+    if (operation.result < 0) {
       return std::unexpected(native_error(-operation.result));
+    }
 #if defined(WEAVE_PROFILE_RUNTIME)
     auto &state = detail::IoAccess::state(context);
-    if (operation.kind == Operation::Kind::receive)
+    if (operation.kind == Operation::Kind::receive) {
       detail::IoAccess::count(context, state.metrics_.read_bytes, operation.result);
-    if (operation.kind == Operation::Kind::send)
+    }
+    if (operation.kind == Operation::Kind::send) {
       detail::IoAccess::count(context, state.metrics_.write_bytes, operation.result);
+    }
 #endif
     return static_cast<std::size_t>(operation.result);
   }

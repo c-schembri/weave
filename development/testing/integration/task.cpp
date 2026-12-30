@@ -34,8 +34,9 @@ static Task<int> failing_chain(weave::Context &ctx, int depth, bool delayed, std
 {
   Guard guard{log, depth};
   if (!depth) {
-    if (delayed)
+    if (delayed) {
       co_await ctx.yield();
+    }
     co_await weave::fail(std::errc::io_error);
   }
   auto value = co_await failing_chain(ctx, depth - 1, delayed, log, unreachable);
@@ -85,8 +86,9 @@ TEST_CASE("Join-all waits for delayed siblings and selects errors by argument or
 
   int finished = 0, unreachable = 0;
   auto slow = [&]() -> Task<void> {
-    for (int i = 0; i < 20; ++i)
+    for (int i = 0; i < 20; ++i) {
       co_await ctx->yield();
+    }
     ++finished;
     co_await weave::fail(std::errc::address_in_use);
   };
@@ -127,11 +129,13 @@ TEST_CASE("Ready and pending joins propagate failures and support explicit recov
       };
       auto parent = [&](weave::Context &ctx) -> Task<int> {
         auto job = runtime->spawn_on(0, child);
-        if (!job)
+        if (!job) {
           co_await weave::fail(job.error());
+        }
         if (ready_first) {
-          while (!job->ready())
+          while (!job->ready()) {
             co_await ctx.yield();
+          }
         }
         CHECK(job->ready() == ready_first);
         (void)co_await std::move(*job);
@@ -146,8 +150,9 @@ TEST_CASE("Ready and pending joins propagate failures and support explicit recov
       CHECK(destroyed == 1);
       auto recovery = runtime->spawn_on(0, [&](weave::Context &) -> Task<int> {
         auto job = runtime->spawn_on(0, child);
-        if (!job)
+        if (!job) {
           co_await weave::fail(job.error());
+        }
         auto error = co_await weave::as_result(std::move(*job));
         CHECK_FALSE(error);
         CHECK(error.error() == std::errc::io_error);

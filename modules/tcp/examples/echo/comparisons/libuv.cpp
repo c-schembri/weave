@@ -17,19 +17,24 @@ struct Session {
 
   void close(int error = 0)
   {
-    if (error < 0 && error != UV_EOF)
+    if (error < 0 && error != UV_EOF) {
       std::fprintf(stderr, "Client: %s\n", uv_strerror(error));
+    }
 
     auto *handle = reinterpret_cast<uv_handle_t *>(&socket);
-    if (!uv_is_closing(handle))
-      uv_close(handle, [](uv_handle_t *handle) { delete static_cast<Session *>(handle->data); });
+    if (!uv_is_closing(handle)) {
+      uv_close(handle, [](uv_handle_t *handle) {
+        delete static_cast<Session *>(handle->data);
+      });
+    }
   }
 
   void read()
   {
     const int error = uv_read_start(stream(), allocate, on_read);
-    if (error < 0)
+    if (error < 0) {
       close(error);
+    }
   }
 
   static void allocate(uv_handle_t *handle, std::size_t, uv_buf_t *buffer)
@@ -45,24 +50,27 @@ struct Session {
       client.close(static_cast<int>(received));
       return;
     }
-    if (received == 0)
+    if (received == 0) {
       return; // libuv's zero-byte callback is not EOF.
+    }
 
     // Keep the buffer unchanged until the write completes, then resume reading.
     uv_read_stop(stream);
     auto buffer = uv_buf_init(client.buffer.data(), static_cast<unsigned>(received));
     const int error = uv_write(&client.write, stream, &buffer, 1, on_write);
-    if (error < 0)
+    if (error < 0) {
       client.close(error);
+    }
   }
 
   static void on_write(uv_write_t *request, int error)
   {
     auto &client = *static_cast<Session *>(request->data);
-    if (error < 0)
+    if (error < 0) {
       client.close(error);
-    else
+    } else {
       client.read();
+    }
   }
 };
 
@@ -73,8 +81,9 @@ static void on_connection(uv_stream_t *listener, int status)
     std::exit(1);
   }
   auto *session = new (std::nothrow) Session;
-  if (!session)
+  if (!session) {
     std::abort();
+  }
 
   int error = uv_tcp_init(listener->loop, &session->socket);
   if (error < 0) {
@@ -84,12 +93,14 @@ static void on_connection(uv_stream_t *listener, int status)
   }
   session->socket.data = session->write.data = session;
   error = uv_accept(listener, session->stream());
-  if (!error)
+  if (!error) {
     error = uv_tcp_nodelay(&session->socket, 1);
-  if (error < 0)
+  }
+  if (error < 0) {
     session->close(error);
-  else
+  } else {
     session->read();
+  }
 }
 
 int main(int argc, char **argv)
@@ -117,13 +128,16 @@ int main(int argc, char **argv)
 
   sockaddr_in address{};
   error = uv_ip4_addr("127.0.0.1", *port, &address);
-  if (!error)
+  if (!error) {
     error = uv_tcp_bind(&listener, reinterpret_cast<const sockaddr *>(&address), 0);
-  if (!error)
+  }
+  if (!error) {
     error = uv_listen(reinterpret_cast<uv_stream_t *>(&listener), 512, on_connection);
+  }
   int length = sizeof(address);
-  if (!error)
+  if (!error) {
     error = uv_tcp_getsockname(&listener, reinterpret_cast<sockaddr *>(&address), &length);
+  }
   if (error < 0) {
     uv_close(reinterpret_cast<uv_handle_t *>(&listener), nullptr);
     uv_run(&loop, UV_RUN_DEFAULT);

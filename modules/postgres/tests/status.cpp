@@ -56,8 +56,9 @@ TEST_CASE("PostgreSQL outcome status rejects conflicting envelopes without inspe
       outcome.result.emplace();
       outcome.result->kind = pg::ResultKind::tuples;
     }
-    if (flags & 2)
+    if (flags & 2) {
       outcome.error.fields.emplace_back('M', "");
+    }
     outcome.aborted = (flags & 4) != 0;
     CHECK(pg::status_name(outcome) == names[flags]);
   }
@@ -190,8 +191,9 @@ TEST_CASE("PostgreSQL error status uses category identity and never calls foreig
     Failure{pg::Error::unexpected_copy, "unexpected_copy"},
     Failure{pg::Error::target_session, "target_session"},
     Failure{static_cast<pg::Error>(-1), "unknown"}};
-  for (const auto &failure : failures)
+  for (const auto &failure : failures) {
     CHECK(pg::status_name(failure.error) == failure.name);
+  }
 
   auto sql = pg::sql_error("22012");
   CHECK(pg::status_name(std::error_code{-1, sql.category()}) == "unknown");

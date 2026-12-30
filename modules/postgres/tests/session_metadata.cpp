@@ -26,8 +26,9 @@ static void check(bool value, std::source_location location = std::source_locati
 
 static void hex(std::string_view value)
 {
-  for (auto character : value)
+  for (auto character : value) {
     std::printf("%02x", static_cast<unsigned>(static_cast<unsigned char>(character)));
+  }
 }
 
 static void optional(const std::optional<std::string> &value)
@@ -150,8 +151,9 @@ int main(int argc, char **argv)
 {
   check(OpenSSL_version_num() == OPENSSL_VERSION_NUMBER);
   std::printf("OpenSSL: %s\n", OpenSSL_version(OPENSSL_VERSION));
-  if (argc != 3)
+  if (argc != 3) {
     return 1;
+  }
   auto port = weave::parse_port(argv[1]);
   check(port.has_value());
   pg::Options options{.host = "127.0.0.1", .port = *port, .user = "test", .plaintext = true};
@@ -163,8 +165,9 @@ int main(int argc, char **argv)
     auto ctx = weave::Context::create();
     check(ctx.has_value());
     auto result = ctx->run(session(options));
-    if (!result)
+    if (!result) {
       return weave::report_error(result.error());
+    }
   }
 #if defined(WEAVE_POSTGRES_TEST_RUNTIME)
   else {
@@ -186,8 +189,9 @@ int main(int argc, char **argv)
     }
     for (auto &job : jobs) {
       auto result = std::move(job).get();
-      if (!result)
+      if (!result) {
         return weave::report_error(result.error());
+      }
     }
   }
 #else

@@ -30,26 +30,30 @@ struct Active {
 
 Error send_error(Result<std::size_t> result, std::size_t size)
 {
-  if (!result)
+  if (!result) {
     return normalize(result.error());
+  }
   // Never split a short send into a second packet.
-  if (*result != size)
+  if (*result != size) {
     return std::make_error_code(std::errc::message_size);
+  }
   return {};
 }
 
 Result<udp::Datagram> packet(const Message &message, std::size_t size)
 {
   auto sender = message.sender();
-  if (!sender)
+  if (!sender) {
     return std::unexpected(sender.error());
+  }
   return udp::Datagram{*sender, size};
 }
 
 udp::BatchResult prefix(std::size_t count, Error error)
 {
-  if (error == std::errc::operation_would_block || error == std::errc::resource_unavailable_try_again)
+  if (error == std::errc::operation_would_block || error == std::errc::resource_unavailable_try_again) {
     error.clear();
+  }
   return {count, error};
 }
 
@@ -64,8 +68,9 @@ bool can_start_inline(Context &ctx)
 
 Error inline_error(Error error, const CancelToken &token, Context &ctx)
 {
-  if (error == std::errc::interrupted && (token.stop_requested() || ctx.stop_requested()))
+  if (error == std::errc::interrupted && (token.stop_requested() || ctx.stop_requested())) {
     return std::make_error_code(std::errc::operation_canceled);
+  }
   return error;
 }
 #endif
@@ -98,15 +103,17 @@ udp::BatchResult deliver(
       result.error = sender.error();
       break;
     }
-    if (message->payloadlen)
+    if (message->payloadlen) {
       std::memcpy(slot.buffer.data(), io_uring_recvmsg_payload(message, &group.header), message->payloadlen);
+    }
     slot.packet = {*sender, message->payloadlen};
     ++result.count;
   }
-  if (group.next != group.count)
+  if (group.next != group.count) {
     queued.store(&group, std::memory_order_release);
-  else
+  } else {
     group.release();
+  }
   return result;
 }
 #endif
@@ -146,8 +153,9 @@ struct UdpSocket::Transfer {
   Result<udp::Datagram> received(Result<std::size_t> result) const
   {
     auto size = message.receive_result(result);
-    if (!size)
+    if (!size) {
       return std::unexpected(size.error());
+    }
     return packet(message, *size);
   }
 };
@@ -155,13 +163,15 @@ struct UdpSocket::Transfer {
 Result<UdpSocket> udp::bind(Context &context, Endpoint local, BindOptions options)
 {
   IoAccess::check_thread(context);
-  if (context.stop_requested())
+  if (context.stop_requested()) {
     return std::unexpected(std::make_error_code(std::errc::operation_canceled));
+  }
 
   auto address = socket_address(local);
   auto socket = open_socket(address.data()->sa_family);
-  if (!socket)
+  if (!socket) {
     return std::unexpected(socket.error());
+  }
 #ifdef _WIN32
   auto attached = weave::detail::attach_socket(context, *socket);
 #else
@@ -178,16 +188,19 @@ Result<UdpSocket> udp::bind(Context &context, Endpoint local, BindOptions option
 #endif
   if (local.address.is_v6()) {
     int only = options.ipv6_only;
-    if (setsockopt(*socket, IPPROTO_IPV6, IPV6_V6ONLY, reinterpret_cast<const char *>(&only), sizeof(only)) != 0)
+    if (setsockopt(*socket, IPPROTO_IPV6, IPV6_V6ONLY, reinterpret_cast<const char *>(&only), sizeof(only)) != 0) {
       return std::unexpected(last_error());
+    }
   }
   if (options.broadcast) {
     int enabled = 1;
-    if (setsockopt(*socket, SOL_SOCKET, SO_BROADCAST, reinterpret_cast<const char *>(&enabled), sizeof(enabled)) != 0)
+    if (setsockopt(*socket, SOL_SOCKET, SO_BROADCAST, reinterpret_cast<const char *>(&enabled), sizeof(enabled)) != 0) {
       return std::unexpected(last_error());
+    }
   }
-  if (::bind(*socket, address.data(), address.size) != 0)
+  if (::bind(*socket, address.data(), address.size) != 0) {
     return std::unexpected(last_error());
+  }
   return result;
 }
 
@@ -197,19 +210,22 @@ Task<UdpSocket> udp::bind(Endpoint local, BindOptions options)
   weave::detail::require(context != nullptr);
   co_await cancellation_point();
   auto socket = udp::bind(*context, local, options);
-  if (!socket)
+  if (!socket) {
     co_await fail(socket.error());
+  }
   co_return std::move(*socket);
 }
 
 Task<UdpSocket> udp::bind(const char *address, u16 port, BindOptions options)
 {
   weave::detail::require(weave::detail::current_context != nullptr);
-  if (!address)
+  if (!address) {
     co_await fail(std::errc::invalid_argument);
+  }
   auto local = Endpoint::parse(address, port);
-  if (!local)
+  if (!local) {
     co_await fail(local.error());
+  }
   co_return co_await udp::bind(*local, options);
 }
 
@@ -223,8 +239,9 @@ UdpSocket::UdpSocket(UdpSocket &&other) noexcept
 #endif
 #if defined(WEAVE_HAS_MULTISHOT_RECVMSG)
   multishot_ = other.multishot_;
-  if (multishot_)
+  if (multishot_) {
     queued_ = other.queued_.exchange(nullptr);
+  }
 #endif
 }
 
@@ -236,10 +253,12 @@ UdpSocket::~UdpSocket()
 Result<void> UdpSocket::close()
 {
   IoAccess::check_thread(*context_);
-  if (active_ != 0)
+  if (active_ != 0) {
     return std::unexpected(std::make_error_code(std::errc::operation_in_progress));
-  if (socket_ == invalid_socket)
+  }
+  if (socket_ == invalid_socket) {
     return {};
+  }
   auto closed = IoAccess::close(*context_, socket_, close_native);
   if (closed) {
     socket_ = invalid_socket;
@@ -247,8 +266,9 @@ Result<void> UdpSocket::close()
     delete spill_.exchange(nullptr);
 #endif
 #if defined(WEAVE_HAS_MULTISHOT_RECVMSG)
-    if (auto *group = queued_.exchange(nullptr))
+    if (auto *group = queued_.exchange(nullptr)) {
       group->release();
+    }
 #endif
   }
   return closed;
@@ -257,43 +277,53 @@ Result<void> UdpSocket::close()
 Result<void> UdpSocket::cancel()
 {
   IoAccess::check_thread(*context_);
-  if (socket_ == invalid_socket)
+  if (socket_ == invalid_socket) {
     return std::unexpected(std::make_error_code(std::errc::bad_file_descriptor));
+  }
   return cancel_native(*context_, static_cast<Native>(socket_));
 }
 
 Result<Endpoint> UdpSocket::local_endpoint() const
 {
   IoAccess::check_thread(*context_);
-  if (socket_ == invalid_socket)
+  if (socket_ == invalid_socket) {
     return std::unexpected(std::make_error_code(std::errc::bad_file_descriptor));
+  }
   SocketAddress address{};
   address.size = sizeof(address.storage);
-  if (getsockname(static_cast<Native>(socket_), address.data(), &address.size) != 0)
+  if (getsockname(static_cast<Native>(socket_), address.data(), &address.size) != 0) {
     return std::unexpected(last_error());
+  }
   return socket_endpoint(address.data(), address.size);
 }
 
 Result<void> UdpSocket::connect(Endpoint peer)
 {
   IoAccess::check_thread(*context_);
-  if (socket_ == invalid_socket)
+  if (socket_ == invalid_socket) {
     return std::unexpected(std::make_error_code(std::errc::bad_file_descriptor));
-  if (active_ != 0)
+  }
+  if (active_ != 0) {
     return std::unexpected(std::make_error_code(std::errc::operation_in_progress));
+  }
 #ifdef __linux__
-  if (queued_.load() || spill_.load())
+  if (queued_.load() || spill_.load()) {
     return std::unexpected(std::make_error_code(std::errc::operation_in_progress));
+  }
 #endif
-  if (connected_)
+  if (connected_) {
     return std::unexpected(std::make_error_code(std::errc::already_connected));
-  if (peer.port == 0)
+  }
+  if (peer.port == 0) {
     return std::unexpected(std::make_error_code(std::errc::invalid_argument));
-  if (context_->stop_requested())
+  }
+  if (context_->stop_requested()) {
     return std::unexpected(std::make_error_code(std::errc::operation_canceled));
+  }
   auto address = socket_address(peer);
-  if (::connect(static_cast<Native>(socket_), address.data(), address.size) != 0)
+  if (::connect(static_cast<Native>(socket_), address.data(), address.size) != 0) {
     return std::unexpected(last_error());
+  }
   connected_ = true;
   return {};
 }
@@ -311,31 +341,38 @@ Result<void> UdpSocket::leave_multicast(IpAddress group)
 Result<void> UdpSocket::membership(IpAddress group, bool join)
 {
   IoAccess::check_thread(*context_);
-  if (socket_ == invalid_socket)
+  if (socket_ == invalid_socket) {
     return std::unexpected(std::make_error_code(std::errc::bad_file_descriptor));
-  if (active_ != 0)
+  }
+  if (active_ != 0) {
     return std::unexpected(std::make_error_code(std::errc::operation_in_progress));
-  if (connected_)
+  }
+  if (connected_) {
     return std::unexpected(std::make_error_code(std::errc::already_connected));
+  }
   auto socket = static_cast<Native>(socket_);
   auto bytes = group.bytes();
   if (group.is_v4()) {
-    if ((bytes.front() & 0xf0) != 0xe0)
+    if ((bytes.front() & 0xf0) != 0xe0) {
       return std::unexpected(std::make_error_code(std::errc::invalid_argument));
+    }
     ip_mreq request{};
     std::memcpy(&request.imr_multiaddr, bytes.data(), bytes.size());
     int option = join ? IP_ADD_MEMBERSHIP : IP_DROP_MEMBERSHIP;
-    if (setsockopt(socket, IPPROTO_IP, option, reinterpret_cast<const char *>(&request), sizeof(request)) != 0)
+    if (setsockopt(socket, IPPROTO_IP, option, reinterpret_cast<const char *>(&request), sizeof(request)) != 0) {
       return std::unexpected(last_error());
+    }
   } else {
-    if (bytes.front() != 0xff)
+    if (bytes.front() != 0xff) {
       return std::unexpected(std::make_error_code(std::errc::invalid_argument));
+    }
     ipv6_mreq request{};
     std::memcpy(&request.ipv6mr_multiaddr, bytes.data(), bytes.size());
     request.ipv6mr_interface = group.scope_id();
     int option = join ? IPV6_JOIN_GROUP : IPV6_LEAVE_GROUP;
-    if (setsockopt(socket, IPPROTO_IPV6, option, reinterpret_cast<const char *>(&request), sizeof(request)) != 0)
+    if (setsockopt(socket, IPPROTO_IPV6, option, reinterpret_cast<const char *>(&request), sizeof(request)) != 0) {
       return std::unexpected(last_error());
+    }
   }
   return {};
 }
@@ -343,10 +380,12 @@ Result<void> UdpSocket::membership(IpAddress group, bool join)
 Error UdpSocket::check_transfer(bool connected) const
 {
   IoAccess::check_execution(*context_);
-  if (socket_ == invalid_socket)
+  if (socket_ == invalid_socket) {
     return std::make_error_code(std::errc::bad_file_descriptor);
-  if (connected != connected_)
+  }
+  if (connected != connected_) {
     return std::make_error_code(connected ? std::errc::not_connected : std::errc::already_connected);
+  }
   return {};
 }
 
@@ -362,39 +401,46 @@ Task<void> UdpSocket::send(std::span<const std::byte> buffer)
 
 Task<void> UdpSocket::send_impl(Endpoint destination, bool connected, std::span<const std::byte> buffer)
 {
-  if (auto error = check_transfer(connected))
+  if (auto error = check_transfer(connected)) {
     co_await fail(error);
-  if (buffer.size() > max_payload)
+  }
+  if (buffer.size() > max_payload) {
     co_await fail(std::errc::message_size);
+  }
 
   Active guard(active_);
   Transfer transfer(*this, buffer, connected ? nullptr : &destination);
   auto result = co_await transfer.operation;
-  if (auto error = send_error(result, buffer.size()))
+  if (auto error = send_error(result, buffer.size())) {
     co_await fail(error);
+  }
 }
 
 Task<udp::Datagram> UdpSocket::receive_from(std::span<std::byte> buffer)
 {
-  if (auto error = check_transfer(false))
+  if (auto error = check_transfer(false)) {
     co_await fail(error);
+  }
   Active guard(active_);
 #ifdef __linux__
   if (spill_.load(std::memory_order_acquire) || queued_.load(std::memory_order_acquire)) {
     co_await cancellation_point();
-    if (context_->stop_requested())
+    if (context_->stop_requested()) {
       co_await fail(std::errc::operation_canceled);
+    }
     udp::ReceiveSlot slot{buffer};
     if (auto result = drain_spill({&slot, 1}, spill_)) {
-      if (result->error)
+      if (result->error) {
         co_await fail(result->error);
+      }
       co_return slot.packet;
     }
 #if defined(WEAVE_HAS_MULTISHOT_RECVMSG)
     if (auto *group = queued_.exchange(nullptr)) {
       auto result = deliver(*group, {&slot, 1}, queued_);
-      if (result.error)
+      if (result.error) {
         co_await fail(result.error);
+      }
       co_return slot.packet;
     }
 #endif
@@ -402,29 +448,34 @@ Task<udp::Datagram> UdpSocket::receive_from(std::span<std::byte> buffer)
 #endif
   Transfer transfer(*this, buffer);
   auto received = transfer.received(co_await transfer.operation);
-  if (!received)
+  if (!received) {
     co_await fail(received.error());
+  }
   co_return *received;
 }
 
 Task<std::size_t> UdpSocket::receive(std::span<std::byte> buffer)
 {
-  if (auto error = check_transfer(true))
+  if (auto error = check_transfer(true)) {
     co_await fail(error);
+  }
   Active guard(active_);
   Transfer transfer(*this, buffer);
   auto result = transfer.message.receive_result(co_await transfer.operation);
-  if (!result)
+  if (!result) {
     co_await fail(result.error());
+  }
   co_return *result;
 }
 
 Task<udp::BatchResult> UdpSocket::send_batch(std::span<const udp::SendSlot> slots)
 {
-  if (auto error = check_transfer(false))
+  if (auto error = check_transfer(false)) {
     co_await fail(error);
-  if (slots.empty())
+  }
+  if (slots.empty()) {
     co_await fail(std::errc::invalid_argument);
+  }
   Active guard(active_);
   const auto &token = co_await detail::GetCancellationReference{};
 #ifdef __linux__
@@ -434,28 +485,32 @@ Task<udp::BatchResult> UdpSocket::send_batch(std::span<const udp::SendSlot> slot
 #if defined(WEAVE_PROFILE_RUNTIME)
     auto &metrics = IoAccess::state(*context_).metrics_;
     IoAccess::count(*context_, metrics.write_calls);
-    if (ready.count)
+    if (ready.count) {
       IoAccess::count(*context_, metrics.write_bytes, slots.front().buffer.size());
+    }
 #endif
     if (ready.count) {
       detail::require(Operation::complete_inline(*context_));
       co_return ready;
     }
-    if (ready.error)
+    if (ready.error) {
       co_await fail(inline_error(ready.error, token, *context_));
+    }
   }
 #endif
   {
     const auto &first = slots.front();
-    if (first.buffer.size() > max_payload)
+    if (first.buffer.size() > max_payload) {
       co_await fail(std::errc::message_size);
+    }
     Transfer transfer(*this, first.buffer, &first.destination);
 #ifdef __linux__
     transfer.operation.try_inline = !attempted;
 #endif
     auto result = co_await transfer.operation;
-    if (auto error = send_error(result, first.buffer.size()))
+    if (auto error = send_error(result, first.buffer.size())) {
       co_await fail(error);
+    }
   }
   co_return send_ready(slots, 1, token);
 }
@@ -465,25 +520,30 @@ udp::BatchResult UdpSocket::send_ready(
 {
   auto limit = std::min(slots.size(), batch_limit);
   for (std::size_t i = done; i < limit;) {
-    if (token.stop_requested() || context_->stop_requested())
+    if (token.stop_requested() || context_->stop_requested()) {
       return prefix(i, std::make_error_code(std::errc::operation_canceled));
+    }
 #ifdef __linux__
     if (limit - i > 1) {
       auto sent = send_many(static_cast<Native>(socket_), slots.subspan(i, limit - i));
-      if (!sent)
+      if (!sent) {
         return prefix(i, sent.error());
-      if (!*sent)
+      }
+      if (!*sent) {
         return udp::BatchResult{i};
+      }
       i += *sent;
       continue;
     }
 #endif
     const auto &[destination, buffer] = slots[i];
-    if (buffer.size() > max_payload)
+    if (buffer.size() > max_payload) {
       return prefix(i, std::make_error_code(std::errc::message_size));
+    }
     Message message(buffer, &destination);
-    if (auto error = send_error(message.try_send(static_cast<Native>(socket_)), buffer.size()))
+    if (auto error = send_error(message.try_send(static_cast<Native>(socket_)), buffer.size())) {
       return prefix(i, error);
+    }
     ++i;
   }
   return udp::BatchResult{limit};
@@ -492,8 +552,9 @@ udp::BatchResult UdpSocket::send_ready(
 Task<udp::BatchResult> UdpSocket::receive_batch(std::span<udp::ReceiveSlot> slots)
 {
 #if defined(WEAVE_HAS_MULTISHOT_RECVMSG)
-  if (multishot_)
+  if (multishot_) {
     return receive_multiple(slots);
+  }
 #endif
   return receive_regular(slots);
 }
@@ -501,19 +562,23 @@ Task<udp::BatchResult> UdpSocket::receive_batch(std::span<udp::ReceiveSlot> slot
 #if defined(WEAVE_HAS_MULTISHOT_RECVMSG)
 Task<udp::BatchResult> UdpSocket::receive_multiple(std::span<udp::ReceiveSlot> slots)
 {
-  if (auto error = check_transfer(false))
+  if (auto error = check_transfer(false)) {
     co_await fail(error);
-  if (slots.empty())
+  }
+  if (slots.empty()) {
     co_await fail(std::errc::invalid_argument);
+  }
   co_await cancellation_point();
-  if (context_->stop_requested())
+  if (context_->stop_requested()) {
     co_await fail(std::errc::operation_canceled);
+  }
 
   Active guard(active_);
   if (auto *queued = queued_.exchange(nullptr)) {
     auto result = deliver(*queued, slots, queued_);
-    if (!result.count)
+    if (!result.count) {
       co_await fail(result.error);
+    }
     co_return result;
   }
 
@@ -523,16 +588,20 @@ Task<udp::BatchResult> UdpSocket::receive_multiple(std::span<udp::ReceiveSlot> s
     auto *group = static_cast<detail::ReceiveGroup *>(read.operation.provider);
     if (group && group->count) {
       auto result = deliver(*group, slots, queued_);
-      if (!result.count)
+      if (!result.count) {
         co_await fail(result.error);
-      if (!result.error && !status)
+      }
+      if (!result.error && !status) {
         result.error = status.error();
+      }
       co_return result;
     }
-    if (group)
+    if (group) {
       group->release();
-    if (!status && status.error() != std::errc::operation_not_supported)
+    }
+    if (!status && status.error() != std::errc::operation_not_supported) {
       co_await fail(status.error());
+    }
   }
   co_return co_await receive_regular(slots);
 }
@@ -540,19 +609,23 @@ Task<udp::BatchResult> UdpSocket::receive_multiple(std::span<udp::ReceiveSlot> s
 
 Task<udp::BatchResult> UdpSocket::receive_regular(std::span<udp::ReceiveSlot> slots)
 {
-  if (auto error = check_transfer(false))
+  if (auto error = check_transfer(false)) {
     co_await fail(error);
-  if (slots.empty())
+  }
+  if (slots.empty()) {
     co_await fail(std::errc::invalid_argument);
+  }
   Active guard(active_);
 #ifdef __linux__
   if (spill_.load(std::memory_order_acquire)) {
     co_await cancellation_point();
-    if (context_->stop_requested())
+    if (context_->stop_requested()) {
       co_await fail(std::errc::operation_canceled);
+    }
     if (auto result = drain_spill(slots, spill_)) {
-      if (!result->count)
+      if (!result->count) {
         co_await fail(result->error);
+      }
       co_return *result;
     }
   }
@@ -565,16 +638,19 @@ Task<udp::BatchResult> UdpSocket::receive_regular(std::span<udp::ReceiveSlot> sl
 #if defined(WEAVE_PROFILE_RUNTIME)
     auto &metrics = IoAccess::state(*context_).metrics_;
     IoAccess::count(*context_, metrics.read_calls);
-    if (ready.count)
+    if (ready.count) {
       IoAccess::count(*context_, metrics.read_bytes, slots.front().packet.size);
+    }
 #endif
     if (ready.count || ready.error == std::errc::message_size) {
       detail::require(Operation::complete_inline(*context_));
-      if (ready.count)
+      if (ready.count) {
         co_return ready;
+      }
     }
-    if (ready.error)
+    if (ready.error) {
       co_await fail(inline_error(ready.error, token, *context_));
+    }
   }
 #endif
   {
@@ -583,8 +659,9 @@ Task<udp::BatchResult> UdpSocket::receive_regular(std::span<udp::ReceiveSlot> sl
     transfer.operation.try_inline = !attempted;
 #endif
     auto received = transfer.received(co_await transfer.operation);
-    if (!received)
+    if (!received) {
       co_await fail(received.error());
+    }
     slots.front().packet = *received;
   }
   co_return receive_ready(slots, 1, token);
@@ -595,30 +672,35 @@ udp::BatchResult UdpSocket::receive_ready(
 {
   auto limit = std::min(slots.size(), batch_limit);
   for (std::size_t i = done; i < limit;) {
-    if (token.stop_requested() || context_->stop_requested())
+    if (token.stop_requested() || context_->stop_requested()) {
       return prefix(i, std::make_error_code(std::errc::operation_canceled));
+    }
 #ifdef __linux__
     // Only the sole active transfer can start a vector drain. Overlapping
     // readers use scalar receives rather than competing to publish a suffix.
     if (limit - i > 1 && !multishot_ && active_.load() == 1 && !spill_.load()) {
       auto tail = receive_many(static_cast<Native>(socket_), slots.subspan(i, limit - i), spill_);
       i += tail.count;
-      if (tail.error)
+      if (tail.error) {
         return prefix(i, tail.error);
+      }
       if (tail.count) {
-        if (tail.count < chunk)
+        if (tail.count < chunk) {
           return udp::BatchResult{i};
+        }
         continue;
       }
     }
 #endif
     Message message(slots[i].buffer, false);
     auto n = message.try_receive(static_cast<Native>(socket_));
-    if (!n)
+    if (!n) {
       return prefix(i, n.error());
+    }
     auto result = packet(message, *n);
-    if (!result)
+    if (!result) {
       return prefix(i, result.error());
+    }
     slots[i].packet = *result;
     ++i;
   }

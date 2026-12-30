@@ -31,8 +31,9 @@ inline Error last_error()
 
 inline Error close_native(std::uintptr_t socket) noexcept
 {
-  if (closesocket(socket) != 0)
+  if (closesocket(socket) != 0) {
     return last_error();
+  }
   WSACleanup();
   return {};
 }
@@ -40,8 +41,9 @@ inline Error close_native(std::uintptr_t socket) noexcept
 inline Result<Native> open_socket(int family)
 {
   WSADATA data{};
-  if (auto error = WSAStartup(MAKEWORD(2, 2), &data))
+  if (auto error = WSAStartup(MAKEWORD(2, 2), &data)) {
     return std::unexpected(Error{error, std::system_category()});
+  }
   auto socket = WSASocketW(family, SOCK_DGRAM, IPPROTO_UDP, nullptr, 0, WSA_FLAG_OVERLAPPED);
   if (socket == INVALID_SOCKET) {
     auto error = last_error();
@@ -69,8 +71,9 @@ inline Result<void> cancel_native(Context &, Native socket)
 {
   if (!CancelIoEx(reinterpret_cast<HANDLE>(socket), nullptr)) {
     auto error = GetLastError();
-    if (error != ERROR_NOT_FOUND)
+    if (error != ERROR_NOT_FOUND) {
       return std::unexpected(Error{static_cast<int>(error), std::system_category()});
+    }
   }
   return {};
 }
@@ -101,16 +104,18 @@ inline Error last_error()
 
 inline Error close_native(std::uintptr_t socket) noexcept
 {
-  if (::close(static_cast<int>(socket)) != 0 && errno != EINTR)
+  if (::close(static_cast<int>(socket)) != 0 && errno != EINTR) {
     return last_error();
+  }
   return {};
 }
 
 inline Result<Native> open_socket(int family)
 {
   auto socket = ::socket(family, SOCK_DGRAM | SOCK_CLOEXEC, IPPROTO_UDP);
-  if (socket < 0)
+  if (socket < 0) {
     return std::unexpected(last_error());
+  }
   return socket;
 }
 
@@ -153,13 +158,15 @@ private:
   Message(void *data, std::size_t size, bool connected, const Endpoint *destination)
   {
     // An empty datagram is real I/O. Some providers reject null buffer pointers.
-    if (!data)
+    if (!data) {
       data = &empty;
+    }
 #ifdef _WIN32
-    if (destination)
+    if (destination) {
       address = socket_address(*destination);
-    else if (!connected)
+    } else if (!connected) {
       address.size = sizeof(address.storage);
+    }
     buffer = {static_cast<ULONG>(size), static_cast<char *>(data)};
 #else
     buffer = {data, size};
@@ -192,11 +199,13 @@ public:
 
   Result<std::size_t> receive_result(Result<std::size_t> result) const
   {
-    if (!result)
+    if (!result) {
       return std::unexpected(normalize(result.error()));
+    }
 #ifndef _WIN32
-    if (header.msg_flags & MSG_TRUNC)
+    if (header.msg_flags & MSG_TRUNC) {
       return std::unexpected(std::make_error_code(std::errc::message_size));
+    }
 #endif
     return result;
   }
@@ -217,8 +226,9 @@ public:
 #else
     auto n = recvmsg(socket, &header, MSG_DONTWAIT);
 #endif
-    if (n < 0)
+    if (n < 0) {
       return std::unexpected(normalize(last_error()));
+    }
     return receive_result(static_cast<std::size_t>(n));
   }
 
@@ -229,8 +239,9 @@ public:
 #else
     auto n = sendmsg(socket, &header, MSG_DONTWAIT | MSG_NOSIGNAL);
 #endif
-    if (n < 0)
+    if (n < 0) {
       return std::unexpected(normalize(last_error()));
+    }
     return static_cast<std::size_t>(n);
   }
 };

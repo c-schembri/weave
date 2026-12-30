@@ -12,16 +12,18 @@ struct NativeBytes {
 
   ~NativeBytes()
   {
-    if (value.value)
+    if (value.value) {
       OPENSSL_cleanse(value.value, value.length);
+    }
     OM_uint32 minor = 0;
     gss_release_buffer(&minor, &value);
   }
 
   detail::SecretStorage<std::byte> copy() const
   {
-    if (!value.length)
+    if (!value.length) {
       return {};
+    }
     auto *first = static_cast<const std::byte *>(value.value);
     return {first, first + value.length};
   }
@@ -36,12 +38,15 @@ struct GssAcceptor {
   ~GssAcceptor()
   {
     OM_uint32 minor = 0;
-    if (context != GSS_C_NO_CONTEXT)
+    if (context != GSS_C_NO_CONTEXT) {
       gss_delete_sec_context(&minor, &context, GSS_C_NO_BUFFER);
-    if (delegated != GSS_C_NO_CREDENTIAL)
+    }
+    if (delegated != GSS_C_NO_CREDENTIAL) {
       gss_release_cred(&minor, &delegated);
-    if (credentials != GSS_C_NO_CREDENTIAL)
+    }
+    if (credentials != GSS_C_NO_CREDENTIAL) {
       gss_release_cred(&minor, &credentials);
+    }
   }
 
   bool start()
@@ -69,8 +74,9 @@ struct GssAcceptor {
       &flags,
       nullptr,
       &delegated);
-    if ((major != GSS_S_COMPLETE && major != GSS_S_CONTINUE_NEEDED) || output.value.length > 65536)
+    if ((major != GSS_S_COMPLETE && major != GSS_S_CONTINUE_NEEDED) || output.value.length > 65536) {
       return std::unexpected(make_error_code(Error::authentication));
+    }
     complete = major == GSS_S_COMPLETE;
     return output.copy();
   }
@@ -82,8 +88,9 @@ struct GssAcceptor {
     OM_uint32 minor = 0;
     int confidential = 0;
     auto status = gss_wrap(&minor, context, encrypted, GSS_C_QOP_DEFAULT, &input, &confidential, &output.value);
-    if (status != GSS_S_COMPLETE || confidential != encrypted || output.value.length > 65536)
+    if (status != GSS_S_COMPLETE || confidential != encrypted || output.value.length > 65536) {
       return std::unexpected(make_error_code(Error::authentication));
+    }
     return output.copy();
   }
 
@@ -94,8 +101,9 @@ struct GssAcceptor {
     OM_uint32 minor = 0;
     int confidential = 0;
     auto status = gss_unwrap(&minor, context, &input, &output.value, &confidential, nullptr);
-    if (status != GSS_S_COMPLETE || !confidential || output.value.length > 65536)
+    if (status != GSS_S_COMPLETE || !confidential || output.value.length > 65536) {
       return false;
+    }
     auto plaintext = output.copy();
     return std::ranges::equal(plaintext, expected);
   }

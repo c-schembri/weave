@@ -27,8 +27,9 @@ struct GssStream::Impl {
 
   void poison(std::error_code reason) noexcept
   {
-    if (!error)
+    if (!error) {
       error = reason;
+    }
     static_cast<void>(socket.cancel());
   }
 
@@ -40,10 +41,12 @@ struct GssStream::Impl {
 
     Result<void> begin()
     {
-      if (stream.error)
+      if (stream.error) {
         return std::unexpected(stream.error);
-      if (direction || stream.finishing)
+      }
+      if (direction || stream.finishing) {
         return std::unexpected(make_error_code(Error::busy));
+      }
       direction = true;
       ++stream.active;
       begun = true;
@@ -52,10 +55,12 @@ struct GssStream::Impl {
 
     ~Operation()
     {
-      if (!begun)
+      if (!begun) {
         return;
-      if (!completed)
+      }
+      if (!completed) {
         stream.poison(std::make_error_code(std::errc::operation_canceled));
+      }
       direction = false;
       --stream.active;
     }
@@ -67,16 +72,19 @@ struct GssStream::Impl {
     auto token = co_await session.start(provider, host, Authentication::gss, options);
     for (unsigned step = 0; step < 64; ++step) {
       if (token.bytes.empty()) {
-        if (!token.complete || !session.complete())
+        if (!token.complete || !session.complete()) {
           co_await fail(Error::authentication);
+        }
         maximum_plaintext = session.plaintext_limit();
-        if (!maximum_plaintext || maximum_plaintext > gss_record_limit)
+        if (!maximum_plaintext || maximum_plaintext > gss_record_limit) {
           co_await fail(Error::resource_limit);
+        }
         co_return;
       }
       // Kerberos transport negotiation ends on a complete, empty initiator token.
-      if (token.complete || token.bytes.size() > 65536 - 4)
+      if (token.complete || token.bytes.size() > 65536 - 4) {
         co_await fail(Error::authentication);
+      }
       SecretWriter packet;
       packet.integer(static_cast<u32>(token.bytes.size()));
       packet.raw(token.bytes);
@@ -86,8 +94,9 @@ struct GssStream::Impl {
       co_await socket.read_exactly(header);
       Reader reader{header};
       const auto size = reader.integer();
-      if (!size || size > 65536 - 4)
+      if (!size || size > 65536 - 4) {
         co_await fail(Error::resource_limit);
+      }
       SecretStorage<std::byte> incoming(size);
       co_await socket.read_exactly(incoming);
       token = co_await session.next(incoming);
@@ -99,8 +108,9 @@ struct GssStream::Impl {
   {
     // Validate the socket's execution binding even for buffered data and immediate EOF.
     co_await socket.read(std::span<std::byte>{});
-    if (buffer.empty())
+    if (buffer.empty()) {
       co_return std::size_t{0};
+    }
 
     for (;;) {
       co_await cancellation_point();
@@ -111,16 +121,18 @@ struct GssStream::Impl {
         consumed += size;
         co_return size;
       }
-      if (eof)
+      if (eof) {
         co_return std::size_t{0};
+      }
 
       std::array<std::byte, 4> header;
       std::size_t received = 0;
       while (received != header.size()) {
         const auto size = co_await socket.read(std::span{header}.subspan(received));
         if (!size) {
-          if (received != 0)
+          if (received != 0) {
             co_await fail(Error::protocol);
+          }
           // GSS has no authenticated close_notify; only record boundaries permit EOF.
           eof = true;
           co_return std::size_t{0};
@@ -130,8 +142,9 @@ struct GssStream::Impl {
 
       Reader reader{header};
       const auto size = reader.integer();
-      if (!size || size > gss_record_limit)
+      if (!size || size > gss_record_limit) {
         co_await fail(Error::resource_limit);
+      }
       SecretStorage<std::byte> record(size);
       co_await socket.read_exactly(record);
       plaintext = co_await session.unwrap(record);
@@ -143,8 +156,9 @@ struct GssStream::Impl {
   {
     co_await cancellation_point();
     Operation operation{*this, reading};
-    if (auto begun = operation.begin(); !begun)
+    if (auto begun = operation.begin(); !begun) {
       co_await fail(begun.error());
+    }
     auto result = co_await as_result(read_data(buffer));
     if (!result) {
       poison(result.error());
@@ -175,8 +189,9 @@ struct GssStream::Impl {
   {
     co_await cancellation_point();
     Operation operation{*this, writing};
-    if (auto begun = operation.begin(); !begun)
+    if (auto begun = operation.begin(); !begun) {
       co_await fail(begun.error());
+    }
     auto result = co_await as_result(write_data(buffer));
     if (!result) {
       poison(result.error());
@@ -187,18 +202,21 @@ struct GssStream::Impl {
 
   Task<void> finish()
   {
-    if (active)
+    if (active) {
       co_await fail(Error::busy);
+    }
     Operation operation{*this, finishing};
     // Cleanup also works after terminal cancellation or synchronous socket close.
     finishing = true;
     ++active;
     operation.begun = true;
     co_await session.close();
-    if (!error)
+    if (!error) {
       error = make_error_code(Error::closed);
-    if (auto result = socket.close(); !result)
+    }
+    if (auto result = socket.close(); !result) {
       co_await fail(result.error());
+    }
     operation.completed = true;
   }
 };
@@ -228,8 +246,9 @@ Task<GssStream> GssStream::establish(
   auto result = co_await as_result(stream->handshake(provider, host, options));
   if (!result) {
     auto text = stream->session.diagnostic();
-    if (!text.empty())
+    if (!text.empty()) {
       diagnostic.fields.emplace_back('M', std::move(text));
+    }
     co_await stream->session.close();
     co_await fail(result.error());
   }
@@ -256,31 +275,38 @@ Task<void> GssStream::finish()
 Result<void> GssStream::shutdown_send() noexcept
 {
   auto &stream = state();
-  if (stream.error)
+  if (stream.error) {
     return std::unexpected(stream.error);
-  if (stream.writing || stream.finishing)
+  }
+  if (stream.writing || stream.finishing) {
     return std::unexpected(make_error_code(Error::busy));
+  }
   return stream.socket.shutdown_send();
 }
 
 Result<void> GssStream::close() noexcept
 {
-  if (!impl_)
+  if (!impl_) {
     return {};
-  if (impl_->active)
+  }
+  if (impl_->active) {
     return std::unexpected(std::make_error_code(std::errc::operation_in_progress));
-  if (!impl_->error)
+  }
+  if (!impl_->error) {
     impl_->error = make_error_code(Error::closed);
+  }
   // Like TLS, synchronous socket close retains native state until finish/destruction.
   return impl_->socket.close();
 }
 
 Result<void> GssStream::cancel() noexcept
 {
-  if (!impl_)
+  if (!impl_) {
     return {};
-  if (!impl_->error)
+  }
+  if (!impl_->error) {
     impl_->error = std::make_error_code(std::errc::operation_canceled);
+  }
   return impl_->socket.cancel();
 }
 
@@ -301,13 +327,15 @@ Task<GssTransport> gss_client(
   std::array<std::byte, 1> response;
   co_await socket.read_exactly(response);
   if (response[0] == std::byte{'N'}) {
-    if (mode == GssEncryption::require)
+    if (mode == GssEncryption::require) {
       co_await fail(Error::authentication);
+    }
     co_return GssTransport{std::in_place_type<TcpStream>, std::move(socket)};
   }
   // Never parse/expose an unauthenticated ErrorResponse or retry after a failed proof.
-  if (response[0] != std::byte{'G'} || require_channel_binding)
+  if (response[0] != std::byte{'G'} || require_channel_binding) {
     co_await fail(Error::authentication);
+  }
   auto secured = co_await GssStream::establish(
     std::move(socket),
     std::move(provider),

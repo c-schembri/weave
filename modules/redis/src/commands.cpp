@@ -29,8 +29,9 @@ bool text(const Value &value)
 
 Result<Command> tail(Command command, std::vector<std::string> arguments)
 {
-  if (arguments.empty())
+  if (arguments.empty()) {
     return invalid();
+  }
 
   command.insert(command.end(), std::make_move_iterator(arguments.begin()), std::make_move_iterator(arguments.end()));
 
@@ -39,8 +40,9 @@ Result<Command> tail(Command command, std::vector<std::string> arguments)
 
 Result<Command> fields(Command command, Fields values)
 {
-  if (values.empty())
+  if (values.empty()) {
     return invalid();
+  }
 
   for (auto &[field, value] : values) {
     command.push_back(std::move(field));
@@ -52,63 +54,72 @@ Result<Command> fields(Command command, Fields values)
 
 Result<void> ok(Value value, const Command &)
 {
-  if (value.kind != ValueKind::simple_string || value.text != "OK")
+  if (value.kind != ValueKind::simple_string || value.text != "OK") {
     return malformed();
+  }
 
   return {};
 }
 
 Result<i64> integer(Value value, const Command &)
 {
-  if (value.kind != ValueKind::integer)
+  if (value.kind != ValueKind::integer) {
     return malformed();
+  }
 
   return value.integer;
 }
 
 Result<bool> boolean(Value value, const Command &)
 {
-  if (value.kind != ValueKind::integer || (value.integer != 0 && value.integer != 1))
+  if (value.kind != ValueKind::integer || (value.integer != 0 && value.integer != 1)) {
     return malformed();
+  }
 
   return value.integer == 1;
 }
 
 Result<bool> applied(Value value, const Command &command)
 {
-  if (value.kind == ValueKind::simple_string && value.text == "OK")
+  if (value.kind == ValueKind::simple_string && value.text == "OK") {
     return true;
+  }
 
   const auto conditional = std::any_of(command.begin() + 3, command.end(), [](const auto &argument) {
     return argument == "NX" || argument == "XX";
   });
-  if (conditional && (value.kind == ValueKind::null_bulk || value.kind == ValueKind::null))
+  if (conditional && (value.kind == ValueKind::null_bulk || value.kind == ValueKind::null)) {
     return false;
+  }
 
   return malformed();
 }
 
 Result<std::optional<std::string>> optional_text(Value value, const Command &)
 {
-  if (value.kind == ValueKind::null_bulk || value.kind == ValueKind::null)
+  if (value.kind == ValueKind::null_bulk || value.kind == ValueKind::null) {
     return std::nullopt;
-  if (value.kind != ValueKind::bulk_string)
+  }
+  if (value.kind != ValueKind::bulk_string) {
     return malformed();
+  }
 
   return std::move(value.text);
 }
 
 Result<std::vector<std::optional<std::string>>> optional_strings(Value value, const Command &command)
 {
-  if (value.kind != ValueKind::array || value.elements.size() != command.size() - 1)
+  if (value.kind != ValueKind::array || value.elements.size() != command.size() - 1) {
     return malformed();
+  }
 
   std::vector<std::optional<std::string>> output;
   output.reserve(value.elements.size());
   for (auto &element : value.elements) {
     auto decoded = optional_text(std::move(element), command);
-    if (!decoded)
+    if (!decoded) {
       return std::unexpected(decoded.error());
+    }
     output.push_back(std::move(*decoded));
   }
 
@@ -117,16 +128,18 @@ Result<std::vector<std::optional<std::string>>> optional_strings(Value value, co
 
 Result<Fields> field_values(Value value, const Command &)
 {
-  if ((value.kind != ValueKind::array && value.kind != ValueKind::map) || value.elements.size() % 2 != 0)
+  if ((value.kind != ValueKind::array && value.kind != ValueKind::map) || value.elements.size() % 2 != 0) {
     return malformed();
+  }
 
   Fields output;
   output.reserve(value.elements.size() / 2);
   for (std::size_t index = 0; index < value.elements.size(); index += 2) {
     auto &name = value.elements[index];
     auto &field = value.elements[index + 1];
-    if (!text(name) || !text(field))
+    if (!text(name) || !text(field)) {
       return malformed();
+    }
 
     output.emplace_back(std::move(name.text), std::move(field.text));
   }
@@ -137,14 +150,16 @@ Result<Fields> field_values(Value value, const Command &)
 Result<std::vector<std::string>> strings(Value value, const Command &command)
 {
   const bool set = command.front() == "SMEMBERS" && value.kind == ValueKind::set;
-  if (value.kind != ValueKind::array && !set)
+  if (value.kind != ValueKind::array && !set) {
     return malformed();
+  }
 
   std::vector<std::string> output;
   output.reserve(value.elements.size());
   for (auto &element : value.elements) {
-    if (element.kind != ValueKind::bulk_string)
+    if (element.kind != ValueKind::bulk_string) {
       return malformed();
+    }
     output.push_back(std::move(element.text));
   }
 
@@ -153,19 +168,23 @@ Result<std::vector<std::string>> strings(Value value, const Command &command)
 
 Result<std::optional<f64>> score(Value value, const Command &)
 {
-  if (value.kind == ValueKind::null_bulk || value.kind == ValueKind::null)
+  if (value.kind == ValueKind::null_bulk || value.kind == ValueKind::null) {
     return std::nullopt;
+  }
   if (value.kind == ValueKind::real) {
-    if (std::isnan(value.real))
+    if (std::isnan(value.real)) {
       return malformed();
+    }
     return value.real;
   }
-  if (value.kind != ValueKind::bulk_string)
+  if (value.kind != ValueKind::bulk_string) {
     return malformed();
+  }
 
   auto number = detail::parse_real(value.text);
-  if (!number || std::isnan(*number))
+  if (!number || std::isnan(*number)) {
     return malformed();
+  }
 
   return *number;
 }
@@ -173,43 +192,49 @@ Result<std::optional<f64>> score(Value value, const Command &)
 Result<ScanPage> page(Value value, const Command &command)
 {
   if (value.kind != ValueKind::array || value.elements.size() != 2 || !text(value.elements[0]) ||
-    !detail::decimal(value.elements[0].text))
+    !detail::decimal(value.elements[0].text)) {
     return malformed();
+  }
 
   auto keys = strings(std::move(value.elements[1]), command);
-  if (!keys)
+  if (!keys) {
     return std::unexpected(keys.error());
+  }
 
   return ScanPage{std::move(value.elements[0].text), std::move(*keys)};
 }
 
 Result<std::string> generated_id(Value value, const Command &)
 {
-  if (value.kind != ValueKind::bulk_string || !detail::stream_id(value.text))
+  if (value.kind != ValueKind::bulk_string || !detail::stream_id(value.text)) {
     return malformed();
+  }
 
   return std::move(value.text);
 }
 
 Result<std::vector<StreamEntry>> entries(Value value, const Command &command)
 {
-  if (value.kind != ValueKind::array)
+  if (value.kind != ValueKind::array) {
     return malformed();
+  }
 
   std::vector<StreamEntry> output;
   output.reserve(value.elements.size());
   for (auto &entry : value.elements) {
     if (entry.kind != ValueKind::array || entry.elements.size() != 2 || !text(entry.elements[0]) ||
-      !detail::stream_id(entry.elements[0].text))
+      !detail::stream_id(entry.elements[0].text)) {
       return malformed();
+    }
 
     StreamEntry decoded{.id = std::move(entry.elements[0].text)};
     if (null(entry.elements[1])) {
       decoded.deleted = true;
     } else {
       auto values = field_values(std::move(entry.elements[1]), command);
-      if (!values)
+      if (!values) {
         return std::unexpected(values.error());
+      }
       decoded.fields = std::move(*values);
     }
 
@@ -221,38 +246,46 @@ Result<std::vector<StreamEntry>> entries(Value value, const Command &command)
 
 Result<std::vector<StreamRead>> stream_reads(Value value, const Command &command)
 {
-  if (null(value))
+  if (null(value)) {
     return std::vector<StreamRead>{};
-  if (value.kind != ValueKind::array && value.kind != ValueKind::map)
+  }
+  if (value.kind != ValueKind::array && value.kind != ValueKind::map) {
     return malformed();
+  }
 
   std::vector<StreamRead> output;
   auto append = [&](Value &key, Value &items) -> Result<void> {
-    if (!text(key))
+    if (!text(key)) {
       return malformed();
+    }
 
     auto decoded = entries(std::move(items), command);
-    if (!decoded)
+    if (!decoded) {
       return std::unexpected(decoded.error());
+    }
 
     output.push_back({std::move(key.text), std::move(*decoded)});
     return {};
   };
 
   if (value.kind == ValueKind::map) {
-    if (value.elements.size() % 2 != 0)
+    if (value.elements.size() % 2 != 0) {
       return malformed();
+    }
     for (std::size_t index = 0; index < value.elements.size(); index += 2) {
-      if (auto result = append(value.elements[index], value.elements[index + 1]); !result)
+      if (auto result = append(value.elements[index], value.elements[index + 1]); !result) {
         return std::unexpected(result.error());
+      }
     }
   } else {
     for (auto &stream : value.elements) {
-      if (stream.kind != ValueKind::array || stream.elements.size() != 2)
+      if (stream.kind != ValueKind::array || stream.elements.size() != 2) {
         return malformed();
+      }
 
-      if (auto result = append(stream.elements[0], stream.elements[1]); !result)
+      if (auto result = append(stream.elements[0], stream.elements[1]); !result) {
         return std::unexpected(result.error());
+      }
     }
   }
 
@@ -262,41 +295,49 @@ Result<std::vector<StreamRead>> stream_reads(Value value, const Command &command
 Result<PendingSummary> pending(Value value, const Command &)
 {
   if (value.kind != ValueKind::array || value.elements.size() != 4 || value.elements[0].kind != ValueKind::integer ||
-    value.elements[0].integer < 0)
+    value.elements[0].integer < 0) {
     return malformed();
+  }
 
   PendingSummary output{.count = value.elements[0].integer};
   auto read_id = [](Value &id) -> Result<std::optional<std::string>> {
-    if (null(id))
+    if (null(id)) {
       return std::nullopt;
-    if (!text(id) || !detail::stream_id(id.text))
+    }
+    if (!text(id) || !detail::stream_id(id.text)) {
       return malformed();
+    }
 
     return std::move(id.text);
   };
 
   auto first = read_id(value.elements[1]);
   auto last = read_id(value.elements[2]);
-  if (!first || !last)
+  if (!first || !last) {
     return malformed();
+  }
 
   const bool unexpected_ids = output.count == 0 && (*first || *last);
   const bool missing_ids = output.count != 0 && (!*first || !*last);
-  if (unexpected_ids || missing_ids)
+  if (unexpected_ids || missing_ids) {
     return malformed();
+  }
 
   output.first_id = std::move(*first);
   output.last_id = std::move(*last);
 
   auto &consumers = value.elements[3];
-  if (null(consumers) && output.count == 0)
+  if (null(consumers) && output.count == 0) {
     return output;
-  if (consumers.kind != ValueKind::array)
+  }
+  if (consumers.kind != ValueKind::array) {
     return malformed();
+  }
 
   for (auto &consumer : consumers.elements) {
-    if (consumer.kind != ValueKind::array || consumer.elements.size() != 2 || !text(consumer.elements[0]))
+    if (consumer.kind != ValueKind::array || consumer.elements.size() != 2 || !text(consumer.elements[0])) {
       return malformed();
+    }
 
     const auto &count = consumer.elements[1];
     i64 number = 0;
@@ -304,13 +345,15 @@ Result<PendingSummary> pending(Value value, const Command &)
       number = count.integer;
     } else if (text(count)) {
       auto parsed = std::from_chars(count.text.data(), count.text.data() + count.text.size(), number);
-      if (count.text.empty() || parsed.ec != std::errc{} || parsed.ptr != count.text.data() + count.text.size())
+      if (count.text.empty() || parsed.ec != std::errc{} || parsed.ptr != count.text.data() + count.text.size()) {
         return malformed();
+      }
     } else {
       return malformed();
     }
-    if (number < 0)
+    if (number < 0) {
       return malformed();
+    }
 
     output.consumers.push_back({std::move(consumer.elements[0].text), number});
   }
@@ -321,21 +364,25 @@ Result<PendingSummary> pending(Value value, const Command &)
 Result<AutoClaim> claimed(Value value, const Command &command)
 {
   if (value.kind != ValueKind::array || (value.elements.size() != 2 && value.elements.size() != 3) ||
-    !text(value.elements[0]) || !detail::stream_id(value.elements[0].text))
+    !text(value.elements[0]) || !detail::stream_id(value.elements[0].text)) {
     return malformed();
+  }
 
   auto decoded = entries(std::move(value.elements[1]), command);
-  if (!decoded)
+  if (!decoded) {
     return std::unexpected(decoded.error());
+  }
 
   AutoClaim output{std::move(value.elements[0].text), std::move(*decoded), {}};
   if (value.elements.size() == 3) {
     auto deleted = strings(std::move(value.elements[2]), command);
-    if (!deleted)
+    if (!deleted) {
       return std::unexpected(deleted.error());
+    }
     for (const auto &id : *deleted) {
-      if (!detail::stream_id(id))
+      if (!detail::stream_id(id)) {
         return malformed();
+      }
     }
     output.deleted_ids = std::move(*deleted);
   }
@@ -345,8 +392,9 @@ Result<AutoClaim> claimed(Value value, const Command &command)
 
 Result<Command> set_command(std::string key, std::string value, SetOptions options)
 {
-  if ((options.expiry && options.expiry->count() <= 0) || (options.expiry && options.keep_ttl))
+  if ((options.expiry && options.expiry->count() <= 0) || (options.expiry && options.keep_ttl)) {
     return invalid();
+  }
 
   Command command{"SET", std::move(key), std::move(value)};
   switch (options.condition) {
@@ -366,16 +414,18 @@ Result<Command> set_command(std::string key, std::string value, SetOptions optio
     command.push_back("PX");
     command.push_back(std::to_string(options.expiry->count()));
   }
-  if (options.keep_ttl)
+  if (options.keep_ttl) {
     command.push_back("KEEPTTL");
+  }
 
   return command;
 }
 
 Result<Command> scan_command(std::string cursor, ScanOptions options)
 {
-  if (!detail::decimal(cursor) || options.count == 0)
+  if (!detail::decimal(cursor) || options.count == 0) {
     return invalid();
+  }
 
   Command command{"SCAN", std::move(cursor)};
   if (options.match) {
@@ -390,14 +440,16 @@ Result<Command> scan_command(std::string cursor, ScanOptions options)
 
 Result<Command> zadd_command(std::string key, std::vector<ScoredMember> members)
 {
-  if (members.empty())
+  if (members.empty()) {
     return invalid();
+  }
 
   Command command{"ZADD", std::move(key)};
   for (auto &member : members) {
     auto formatted = detail::format_score(member.score);
-    if (!formatted)
+    if (!formatted) {
       return std::unexpected(formatted.error());
+    }
 
     command.push_back(std::move(*formatted));
     command.push_back(std::move(member.member));
@@ -408,8 +460,9 @@ Result<Command> zadd_command(std::string key, std::vector<ScoredMember> members)
 
 Result<Command> xadd_command(std::string key, Fields values, StreamAddOptions options)
 {
-  if (options.id.empty())
+  if (options.id.empty()) {
     return invalid();
+  }
 
   Command command{"XADD", std::move(key)};
   if (options.max_length) {
@@ -424,8 +477,9 @@ Result<Command> xadd_command(std::string key, Fields values, StreamAddOptions op
 
 Result<Command> read_command(Command command, std::vector<StreamOffset> streams, StreamReadOptions options, bool group)
 {
-  if (streams.empty() || (options.block && options.block->count() < 0) || (options.no_ack && !group))
+  if (streams.empty() || (options.block && options.block->count() < 0) || (options.no_ack && !group)) {
     return invalid();
+  }
 
   if (options.count != 0) {
     command.push_back("COUNT");
@@ -435,14 +489,17 @@ Result<Command> read_command(Command command, std::vector<StreamOffset> streams,
     command.push_back("BLOCK");
     command.push_back(std::to_string(options.block->count()));
   }
-  if (options.no_ack)
+  if (options.no_ack) {
     command.push_back("NOACK");
+  }
 
   command.push_back("STREAMS");
-  for (auto &stream : streams)
+  for (auto &stream : streams) {
     command.push_back(std::move(stream.key));
-  for (auto &stream : streams)
+  }
+  for (auto &stream : streams) {
     command.push_back(std::move(stream.id));
+  }
 
   return command;
 }
@@ -613,8 +670,9 @@ Task<std::vector<StreamRead>> Connection::xread(std::vector<StreamOffset> stream
 Task<void> Connection::xgroup_create(std::string key, std::string group, std::string id, bool make_stream)
 {
   Command command{"XGROUP", "CREATE", std::move(key), std::move(group), std::move(id)};
-  if (make_stream)
+  if (make_stream) {
     command.push_back("MKSTREAM");
+  }
   return typed_impl<void>(Borrow{*this}, std::move(command), ok);
 }
 

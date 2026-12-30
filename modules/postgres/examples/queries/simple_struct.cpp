@@ -16,8 +16,9 @@ static weave::Task<void> example(weave::pg::Options options)
 
   for (const auto &row : result.rows) {
     auto shipment = row.as<Shipment>();
-    if (!shipment)
+    if (!shipment) {
       co_await weave::fail(shipment.error());
+    }
 
     WEAVE_LOG_INFO("Shipment %lld for %s", static_cast<long long>(shipment->id), shipment->recipient.c_str());
   }
@@ -33,14 +34,17 @@ int main(int argc, char **argv)
   }
 
   auto options = weave::pg::Options::load(argc == 2 ? argv[1] : "");
-  if (!options)
+  if (!options) {
     return weave::report_error(options.error());
+  }
 
   auto ctx = weave::Context::create();
-  if (!ctx)
+  if (!ctx) {
     return weave::report_error(ctx.error());
+  }
 
   auto result = ctx->run(example(std::move(*options)));
-  if (!result)
+  if (!result) {
     return weave::report_error(result.error());
+  }
 }

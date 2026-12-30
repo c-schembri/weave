@@ -20,8 +20,9 @@ static std::string keyword_value(std::string_view input)
 {
   std::string output{"'"};
   for (char value : input) {
-    if (value == '\'' || value == '\\')
+    if (value == '\'' || value == '\\') {
       output += '\\';
+    }
     output += value;
   }
   output += '\'';

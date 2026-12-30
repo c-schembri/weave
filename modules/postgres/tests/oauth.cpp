@@ -107,20 +107,23 @@ TEST_CASE("OAuth mechanism lists require exact termination and bounded admission
     wire::OAuthExchange exchange;
     auto result = exchange.start(bytes(list), *token);
     CHECK(bool(result) == (size == 256));
-    if (!result)
+    if (!result) {
       CHECK(result.error() == pg::Error::resource_limit);
+    }
   }
   const std::array counts{63u, 64u};
   for (auto count : counts) {
     std::string list;
-    for (unsigned index = 0; index < count; ++index)
+    for (unsigned index = 0; index < count; ++index) {
       list.append("x\0", 2);
+    }
     list.append(advertised);
     wire::OAuthExchange exchange;
     auto result = exchange.start(bytes(list), *token);
     CHECK(bool(result) == (count == 63));
-    if (!result)
+    if (!result) {
       CHECK(result.error() == pg::Error::resource_limit);
+    }
   }
 }
 
@@ -170,14 +173,17 @@ static weave::Task<pg::OAuthToken> deferred(
     [owner = std::move(owner), fail, delay](pg::OAuthRequest request) noexcept -> weave::Task<pg::OAuthToken> {
       ++owner->calls;
       co_await weave::sleep_for(delay);
-      if (request.user != "user" || request.database != "database")
+      if (request.user != "user" || request.database != "database") {
         co_await weave::fail(std::errc::invalid_argument);
-      if (fail)
+      }
+      if (fail) {
         co_await weave::fail(std::errc::permission_denied);
+      }
       ++owner->completions;
       auto token = pg::OAuthToken::parse(credential);
-      if (!token)
+      if (!token) {
         co_await weave::fail(token.error());
+      }
       co_return std::move(*token);
     });
   weave::detail::require(bool(provider));
@@ -205,10 +211,11 @@ TEST_CASE("Provider owns coroutine lambda closure before suspension and releases
     owner.reset();
     auto result = ctx->run(std::move(task));
     CHECK(bool(result) == !failure);
-    if (result)
+    if (result) {
       CHECK(result->value() == credential);
-    else
+    } else {
       CHECK(result.error() == std::errc::permission_denied);
+    }
     CHECK(weak.expired());
   }
 
@@ -304,12 +311,14 @@ TEST_CASE("One const callable provider safely serves concurrent owning requests 
         [owner, cancel](pg::OAuthRequest request) noexcept -> weave::Task<pg::OAuthToken> {
           ++owner->calls;
           co_await weave::sleep_for(cancel ? 1h : 5ms);
-          if (request.host != "configured.example" || request.client_id != "client" || request.port != 5432)
+          if (request.host != "configured.example" || request.client_id != "client" || request.port != 5432) {
             co_await weave::fail(std::errc::invalid_argument);
+          }
           ++owner->completions;
           auto token = pg::OAuthToken::parse(credential);
-          if (!token)
+          if (!token) {
             co_await weave::fail(token.error());
+          }
           co_return std::move(*token);
         });
       REQUIRE(provider);
@@ -331,8 +340,9 @@ TEST_CASE("One const callable provider safely serves concurrent owning requests 
       for (auto &job : jobs) {
         auto result = std::move(job).get();
         CHECK(bool(result) == !cancel);
-        if (!result)
+        if (!result) {
           CHECK(result.error() == std::errc::timed_out);
+        }
       }
       runtime->join();
       CHECK(owner->calls == 32);
@@ -354,10 +364,12 @@ TEST_CASE("Failed or cancelled provider frames cleanse tokens constructed before
   for (bool failure : failures) {
     auto provider = pg::OAuthProvider::create([failure](pg::OAuthRequest) noexcept -> weave::Task<pg::OAuthToken> {
       auto token = pg::OAuthToken::parse(credential);
-      if (!token)
+      if (!token) {
         co_await weave::fail(token.error());
-      if (failure)
+      }
+      if (failure) {
         co_await weave::fail(std::errc::permission_denied);
+      }
       co_await weave::sleep_for(1h);
       co_return std::move(*token);
     });

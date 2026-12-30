@@ -90,8 +90,9 @@ void form_encode(detail::SecretText &destination, std::string_view value)
 
 void field(detail::SecretText &body, std::string_view name, std::string_view value)
 {
-  if (!body.empty())
+  if (!body.empty()) {
     body.push_back('&');
+  }
   body.insert(body.end(), name.begin(), name.end());
   body.push_back('=');
   form_encode(body, value);
@@ -122,19 +123,23 @@ Result<OAuthClientAuth> authentication(
 {
   auto method = state.authentication;
   if (method == OAuthClientAuth::automatic) {
-    if (!confidential)
+    if (!confidential) {
       return OAuthClientAuth::none;
-    if (metadata.basic)
+    }
+    if (metadata.basic) {
       return OAuthClientAuth::client_secret_basic;
-    if (metadata.post)
+    }
+    if (metadata.post) {
       return OAuthClientAuth::client_secret_post;
+    }
     return std::unexpected(std::make_error_code(std::errc::operation_not_supported));
   }
   bool supported = method == OAuthClientAuth::none ||
     (method == OAuthClientAuth::client_secret_basic && metadata.basic) ||
     (method == OAuthClientAuth::client_secret_post && metadata.post);
-  if (!supported)
+  if (!supported) {
     return std::unexpected(std::make_error_code(std::errc::operation_not_supported));
+  }
   return method;
 }
 
@@ -157,8 +162,9 @@ detail::OAuthHttpRequest post(
     request.authorization = basic(client, secret);
   } else {
     field(request.body, "client_id", client);
-    if (method == OAuthClientAuth::client_secret_post)
+    if (method == OAuthClientAuth::client_secret_post) {
       field(request.body, "client_secret", secret);
+    }
   }
   return request;
 }
@@ -183,69 +189,83 @@ Task<OAuthToken> poll(
     auto outgoing = post(method, metadata.token_endpoint, request.client_id, {}, credential, view(grant.device_code));
     auto response = co_await as_result(detail::oauth_https(std::move(outgoing), state.tls, state.timeout));
     co_await cancellation_point();
-    if (Clock::now() >= expires)
+    if (Clock::now() >= expires) {
       co_await fail(std::make_error_code(std::errc::timed_out));
+    }
     if (!response) {
-      if (response.error() != std::errc::timed_out)
+      if (response.error() != std::errc::timed_out) {
         co_await fail(response.error());
+      }
       interval = std::min(interval * 2, maximum_interval);
       continue;
     }
     auto result = detail::oauth_poll(std::as_bytes(std::span{response->body}), response->status);
-    if (!result)
+    if (!result) {
       co_await fail(result.error());
+    }
     if (result->state == detail::OAuthPoll::accepted) {
       weave::detail::require(result->token.has_value());
       co_return std::move(*result->token);
     }
-    if (result->state == detail::OAuthPoll::slow_down)
+    if (result->state == detail::OAuthPoll::slow_down) {
       interval = std::min(interval + std::chrono::seconds{5}, maximum_interval);
+    }
   }
 }
 
 Task<OAuthToken> device_flow(const DeviceState &state, OAuthRequest request)
 {
   co_await cancellation_point();
-  if (auto valid = detail::valid_oauth_request(request); !valid)
+  if (auto valid = detail::valid_oauth_request(request); !valid) {
     co_await fail(valid.error());
+  }
 
   // Connection credentials take precedence over a provider's optional default.
   auto secret = std::move(request.client_secret);
-  if (!secret)
+  if (!secret) {
     secret = state.secret;
+  }
   bool requires_secret = state.authentication == OAuthClientAuth::client_secret_basic ||
     state.authentication == OAuthClientAuth::client_secret_post;
-  if ((requires_secret && !secret) || (state.authentication == OAuthClientAuth::none && secret))
+  if ((requires_secret && !secret) || (state.authentication == OAuthClientAuth::none && secret)) {
     co_await fail(std::errc::invalid_argument);
+  }
 
   auto discovery = co_await detail::oauth_https({.url = request.openid_configuration}, state.tls, state.timeout);
-  if (discovery.status != 200)
+  if (discovery.status != 200) {
     co_await fail(Error::authentication);
+  }
   auto metadata = detail::oauth_metadata(std::as_bytes(std::span{discovery.body}), request.issuer);
   detail::SecretText{}.swap(discovery.body);
-  if (!metadata)
+  if (!metadata) {
     co_await fail(metadata.error());
+  }
   auto method = authentication(state, *metadata, secret.has_value());
-  if (!method)
+  if (!method) {
     co_await fail(method.error());
+  }
 
   auto started = Clock::now();
   auto credential = secret ? secret->value() : std::string_view{};
   auto outgoing = post(*method, metadata->device_endpoint, request.client_id, request.scope, credential);
   auto response = co_await detail::oauth_https(std::move(outgoing), state.tls, state.timeout);
-  if (response.status != 200)
+  if (response.status != 200) {
     co_await fail(Error::authentication);
+  }
   auto grant = detail::oauth_grant(std::as_bytes(std::span{response.body}));
   detail::SecretText{}.swap(response.body);
-  if (!grant)
+  if (!grant) {
     co_await fail(grant.error());
+  }
   // Conservatively charge request latency against the code lifetime, including prompt work and polling.
   auto lifetime = std::chrono::duration_cast<Clock::duration>(grant->lifetime);
-  if (started > Clock::time_point::max() - lifetime)
+  if (started > Clock::time_point::max() - lifetime) {
     co_await fail(Error::resource_limit);
+  }
   auto expires = started + lifetime;
-  if (Clock::now() >= expires)
+  if (Clock::now() >= expires) {
     co_await fail(std::make_error_code(std::errc::timed_out));
+  }
   co_return co_await timeout_at(
     expires,
     poll(state, std::move(*metadata), std::move(*grant), std::move(request), std::move(secret), *method, expires));
@@ -257,14 +277,16 @@ Result<OAuthProvider> OAuthProvider::device(DeviceHandler handler, OAuthDeviceOp
 {
   if (!handler || options.request_timeout <= std::chrono::milliseconds{0} ||
     options.request_timeout > std::chrono::hours{24} ||
-    (options.client_secret && options.client_secret->value().empty()))
+    (options.client_secret && options.client_secret->value().empty())) {
     return std::unexpected(std::make_error_code(std::errc::invalid_argument));
+  }
   switch (options.client_auth) {
   case OAuthClientAuth::automatic:
     break;
   case OAuthClientAuth::none:
-    if (options.client_secret)
+    if (options.client_secret) {
       return std::unexpected(std::make_error_code(std::errc::invalid_argument));
+    }
     break;
   case OAuthClientAuth::client_secret_basic:
   case OAuthClientAuth::client_secret_post:
@@ -274,8 +296,9 @@ Result<OAuthProvider> OAuthProvider::device(DeviceHandler handler, OAuthDeviceOp
   }
   if (!options.tls) {
     auto tls = TlsContext::client({.alpn = {"http/1.1"}});
-    if (!tls)
+    if (!tls) {
       return std::unexpected(tls.error());
+    }
     options.tls = std::move(*tls);
   }
   DeviceState state{

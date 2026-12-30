@@ -46,8 +46,9 @@ struct Configuration {
 
   const char *sql() const noexcept
   {
-    if (workload == "rows")
+    if (workload == "rows") {
       return "SELECT i, repeat('x', 256) FROM generate_series(1, 128) i";
+    }
     return workload == "simple" ? "SELECT 42::int" : "SELECT $1::int + 1";
   }
 };
@@ -99,8 +100,9 @@ static double process_cpu()
 {
 #if defined(_WIN32)
   FILETIME creation, exit, kernel, user;
-  if (!GetProcessTimes(GetCurrentProcess(), &creation, &exit, &kernel, &user))
+  if (!GetProcessTimes(GetCurrentProcess(), &creation, &exit, &kernel, &user)) {
     std::abort();
+  }
   ULARGE_INTEGER kernel_time{}, user_time{};
   kernel_time.LowPart = kernel.dwLowDateTime;
   kernel_time.HighPart = kernel.dwHighDateTime;
@@ -109,8 +111,9 @@ static double process_cpu()
   return static_cast<double>(kernel_time.QuadPart + user_time.QuadPart) / 10000000;
 #else
   timespec value{};
-  if (clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &value) != 0)
+  if (clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &value) != 0) {
     std::abort();
+  }
   return static_cast<double>(value.tv_sec) + static_cast<double>(value.tv_nsec) / 1000000000;
 #endif
 }
@@ -119,8 +122,9 @@ static weave::u64 process_cycles()
 {
 #if defined(_WIN32)
   ULONG64 cycles = 0;
-  if (!QueryProcessCycleTime(GetCurrentProcess(), &cycles))
+  if (!QueryProcessCycleTime(GetCurrentProcess(), &cycles)) {
     std::abort();
+  }
   return cycles;
 #else
   return 0;
@@ -140,26 +144,31 @@ static std::vector<std::vector<int>> cpu_topology()
       cpus.push_back(cpu);
       mask &= mask - 1;
     }
-    if (!cpus.empty())
+    if (!cpus.empty()) {
       cores.push_back(std::move(cpus));
+    }
   }
 #else
   cpu_set_t allowed;
-  if (sched_getaffinity(0, sizeof(allowed), &allowed) != 0)
+  if (sched_getaffinity(0, sizeof(allowed), &allowed) != 0) {
     return {};
+  }
   std::map<std::pair<int, int>, std::vector<int>> groups;
   for (int cpu = 0; cpu < CPU_SETSIZE; ++cpu) {
-    if (!CPU_ISSET(cpu, &allowed))
+    if (!CPU_ISSET(cpu, &allowed)) {
       continue;
+    }
     auto root = "/sys/devices/system/cpu/cpu" + std::to_string(cpu) + "/topology/";
     int package = -1, core = -1;
     std::ifstream package_file(root + "physical_package_id"), core_file(root + "core_id");
-    if (!(package_file >> package) || !(core_file >> core))
+    if (!(package_file >> package) || !(core_file >> core)) {
       return {};
+    }
     groups[{package, core}].push_back(cpu);
   }
-  for (auto &[identity, cpus] : groups)
+  for (auto &[identity, cpus] : groups) {
     cores.push_back(std::move(cpus));
+  }
 #endif
   return cores;
 }
@@ -172,30 +181,35 @@ static bool set_affinity(const Configuration &configuration)
     auto found = std::ranges::find_if(topology, [cpu](const auto &core) {
       return std::ranges::find(core, cpu) != core.end();
     });
-    if (found == topology.end() || used[found - topology.begin()])
+    if (found == topology.end() || used[found - topology.begin()]) {
       return false;
+    }
     used[found - topology.begin()] = true;
   }
 #if defined(_WIN32)
   DWORD_PTR mask = 0;
-  for (int cpu : configuration.cpus)
+  for (int cpu : configuration.cpus) {
     mask |= DWORD_PTR{1} << cpu;
+  }
   return SetProcessAffinityMask(GetCurrentProcess(), mask) != 0;
 #else
   cpu_set_t selected;
   CPU_ZERO(&selected);
-  for (int cpu : configuration.cpus)
+  for (int cpu : configuration.cpus) {
     CPU_SET(cpu, &selected);
+  }
   return sched_setaffinity(0, sizeof(selected), &selected) == 0;
 #endif
 }
 
 static bool valid_value(const Configuration &configuration, std::size_t row, int column, std::string_view value)
 {
-  if (configuration.workload != "rows")
+  if (configuration.workload != "rows") {
     return value == "42";
-  if (column == 1)
+  }
+  if (column == 1) {
     return value == configuration.payload;
+  }
   std::size_t integer = 0;
   auto parsed = std::from_chars(value.data(), value.data() + value.size(), integer);
   return parsed.ec == std::errc{} && parsed.ptr == value.data() + value.size() && integer == row + 1;
@@ -205,15 +219,18 @@ static bool consume(Metrics &metrics, const Configuration &configuration, const 
 {
   std::size_t rows = configuration.workload == "rows" ? 128 : 1;
   std::size_t columns = configuration.workload == "rows" ? 2 : 1;
-  if (result.rows.size() != rows || result.columns.size() != columns)
+  if (result.rows.size() != rows || result.columns.size() != columns) {
     return false;
+  }
   for (std::size_t row = 0; row < rows; ++row) {
-    if (result.rows[row].size() != columns)
+    if (result.rows[row].size() != columns) {
       return false;
+    }
     for (std::size_t column = 0; column < columns; ++column) {
       const auto &value = result.rows[row][column];
-      if (value.is_null() || !valid_value(configuration, row, static_cast<int>(column), value.bytes()))
+      if (value.is_null() || !valid_value(configuration, row, static_cast<int>(column), value.bytes())) {
         return false;
+      }
       metrics.consume(value.bytes());
     }
   }
@@ -224,15 +241,17 @@ static bool consume(Metrics &metrics, const Configuration &configuration, PGresu
 {
   int rows = configuration.workload == "rows" ? 128 : 1;
   int columns = configuration.workload == "rows" ? 2 : 1;
-  if (PQresultStatus(result) != PGRES_TUPLES_OK || PQntuples(result) != rows || PQnfields(result) != columns)
+  if (PQresultStatus(result) != PGRES_TUPLES_OK || PQntuples(result) != rows || PQnfields(result) != columns) {
     return false;
+  }
   for (int row = 0; row < rows; ++row) {
     for (int column = 0; column < columns; ++column) {
       auto value = std::string_view{
         PQgetvalue(result, row, column),
         static_cast<std::size_t>(PQgetlength(result, row, column))};
-      if (PQgetisnull(result, row, column) || !valid_value(configuration, row, column, value))
+      if (PQgetisnull(result, row, column) || !valid_value(configuration, row, column, value)) {
         return false;
+      }
       metrics.consume(value);
     }
   }
@@ -248,40 +267,48 @@ static weave::Task<void> weave_operation(
 {
   if (configuration.workload == "batch") {
     auto outcomes = co_await connection.batch(commands);
-    if (outcomes.size() != configuration.batch)
+    if (outcomes.size() != configuration.batch) {
       co_await weave::fail(std::errc::bad_message);
+    }
     for (const auto &outcome : outcomes) {
       if (!outcome.result || outcome.aborted || !outcome.error.fields.empty() ||
-        !consume(metrics, configuration, *outcome.result))
+        !consume(metrics, configuration, *outcome.result)) {
         co_await weave::fail(std::errc::bad_message);
+      }
     }
   } else if (configuration.workload == "prepared") {
     auto result = co_await connection.execute_prepared("bench", parameters);
-    if (!consume(metrics, configuration, result))
+    if (!consume(metrics, configuration, result)) {
       co_await weave::fail(std::errc::bad_message);
+    }
   } else {
     auto results = co_await connection.query(configuration.sql());
-    if (results.size() != 1 || !consume(metrics, configuration, results.front()))
+    if (results.size() != 1 || !consume(metrics, configuration, results.front())) {
       co_await weave::fail(std::errc::bad_message);
+    }
   }
 }
 
 static weave::Task<void> weave_client(const Configuration &configuration, Control &control, Metrics &metrics)
 {
   auto connection = co_await weave::pg::connect(configuration.database);
-  if (connection.protocol_version() != weave::pg::ProtocolVersion::v30)
+  if (connection.protocol_version() != weave::pg::ProtocolVersion::v30) {
     co_await weave::fail(std::errc::bad_message);
+  }
   std::vector<weave::pg::Parameter> parameters{{"41", 23}};
   std::vector<weave::pg::Command> commands(configuration.batch, {configuration.sql(), parameters});
-  if (configuration.workload == "prepared")
+  if (configuration.workload == "prepared") {
     co_await connection.prepare("bench", configuration.sql(), {23});
+  }
 
   Metrics warmup;
-  for (std::size_t index = 0; index < configuration.warmup; ++index)
+  for (std::size_t index = 0; index < configuration.warmup; ++index) {
     co_await weave_operation(connection, configuration, parameters, commands, warmup);
+  }
   control.advance(control.ready);
-  if (!co_await control.start_tasks.receive())
+  if (!co_await control.start_tasks.receive()) {
     co_await weave::fail(std::errc::operation_canceled);
+  }
 
   auto operations = configuration.workload == "batch" ? configuration.batch : 1;
   for (std::size_t index = 0; index < configuration.iterations; ++index) {
@@ -291,8 +318,9 @@ static weave::Task<void> weave_client(const Configuration &configuration, Contro
     metrics.operations += operations;
   }
   control.advance(control.done);
-  if (!co_await control.close_tasks.receive())
+  if (!co_await control.close_tasks.receive()) {
     co_await weave::fail(std::errc::operation_canceled);
+  }
   co_await connection.disconnect();
 }
 
@@ -361,14 +389,17 @@ static bool pq_send(PqSession &session, const Configuration &configuration)
   auto connection = session.connection.get();
   if (configuration.workload == "batch") {
     for (std::size_t query = 0; query < configuration.batch; ++query) {
-      if (!PQsendQueryParams(connection, configuration.sql(), 1, types, values, nullptr, nullptr, 0))
+      if (!PQsendQueryParams(connection, configuration.sql(), 1, types, values, nullptr, nullptr, 0)) {
         return false;
+      }
     }
-    if (!PQpipelineSync(connection))
+    if (!PQpipelineSync(connection)) {
       return false;
+    }
   } else if (configuration.workload == "prepared") {
-    if (!PQsendQueryPrepared(connection, "bench", 1, values, nullptr, nullptr, 0))
+    if (!PQsendQueryPrepared(connection, "bench", 1, values, nullptr, nullptr, 0)) {
       return false;
+    }
   } else if (!PQsendQuery(connection, configuration.sql())) {
     return false;
   }
@@ -395,20 +426,23 @@ static bool pq_phase(
   auto deadline = Clock::now() + std::chrono::seconds{90};
   for (auto &session : sessions) {
     session.completed = 0;
-    if (!pq_send(session, configuration))
+    if (!pq_send(session, configuration)) {
       return false;
+    }
   }
 
   std::size_t remaining = sessions.size();
   while (remaining) {
-    if (control.failed.load(std::memory_order_acquire) || Clock::now() >= deadline)
+    if (control.failed.load(std::memory_order_acquire) || Clock::now() >= deadline) {
       return false;
+    }
     polls.clear();
     indices.clear();
     for (std::size_t index = 0; index < sessions.size(); ++index) {
       const auto &session = sessions[index];
-      if (session.completed == iterations)
+      if (session.completed == iterations) {
         continue;
+      }
       Poll descriptor{};
 #if defined(_WIN32)
       descriptor.fd = static_cast<SOCKET>(PQsocket(session.connection.get()));
@@ -423,28 +457,34 @@ static bool pq_phase(
     int ready = WSAPoll(polls.data(), static_cast<ULONG>(polls.size()), 1000);
 #else
     int ready = poll(polls.data(), polls.size(), 1000);
-    if (ready < 0 && errno == EINTR)
+    if (ready < 0 && errno == EINTR) {
       continue;
+    }
 #endif
-    if (ready < 0)
+    if (ready < 0) {
       return false;
+    }
 
     for (std::size_t index = 0; index < polls.size(); ++index) {
       auto &descriptor = polls[index];
-      if (!descriptor.revents)
+      if (!descriptor.revents) {
         continue;
+      }
       auto &session = sessions[indices[index]];
       auto connection = session.connection.get();
-      if (descriptor.revents & POLLNVAL)
+      if (descriptor.revents & POLLNVAL) {
         return false;
+      }
       if (descriptor.revents & (POLLIN | POLLERR | POLLHUP)) {
-        if (!PQconsumeInput(connection))
+        if (!PQconsumeInput(connection)) {
           return false;
+        }
       }
       if (session.writing && (descriptor.revents & (POLLIN | POLLOUT))) {
         int flush = PQflush(connection);
-        if (flush < 0)
+        if (flush < 0) {
           return false;
+        }
         session.writing = flush == 1;
       }
 
@@ -452,43 +492,52 @@ static bool pq_phase(
       while (!PQisBusy(connection)) {
         PqResult result{PQgetResult(connection), PQclear};
         if (!result) {
-          if (PQstatus(connection) != CONNECTION_OK)
+          if (PQstatus(connection) != CONNECTION_OK) {
             return false;
+          }
           if (configuration.workload == "batch") {
-            if (++session.delimiters > configuration.batch)
+            if (++session.delimiters > configuration.batch) {
               return false;
+            }
             continue;
           }
           completed = true;
         } else if (PQresultStatus(result.get()) == PGRES_PIPELINE_SYNC) {
-          if (configuration.workload != "batch")
+          if (configuration.workload != "batch") {
             return false;
+          }
           PqResult extra{PQgetResult(connection), PQclear};
-          if (extra)
+          if (extra) {
             return false;
+          }
           completed = true;
         } else {
-          if (!consume(*session.metrics, configuration, result.get()))
+          if (!consume(*session.metrics, configuration, result.get())) {
             return false;
+          }
           ++session.results;
         }
-        if (completed)
+        if (completed) {
           break;
+        }
       }
-      if (!completed)
+      if (!completed) {
         continue;
+      }
       auto operations = configuration.workload == "batch" ? configuration.batch : 1;
-      if (session.results != operations || session.writing)
+      if (session.results != operations || session.writing) {
         return false;
+      }
       if (measured) {
         session.metrics->latency.push_back(
           std::chrono::duration<double, std::micro>(Clock::now() - session.submitted).count());
         session.metrics->operations += operations;
       }
-      if (++session.completed == iterations)
+      if (++session.completed == iterations) {
         --remaining;
-      else if (!pq_send(session, configuration))
+      } else if (!pq_send(session, configuration)) {
         return false;
+      }
     }
   }
   return true;
@@ -502,8 +551,9 @@ static bool pq_worker(
 {
   std::vector<PqSession> sessions;
   for (std::size_t index = worker; index < configuration.connections; index += configuration.workers) {
-    if (control.failed.load())
+    if (control.failed.load()) {
       return false;
+    }
     auto connection = pq_connect(configuration);
     if (!connection || PQstatus(connection.get()) != CONNECTION_OK ||
       PQfullProtocolVersion(connection.get()) != 30000) {
@@ -517,22 +567,26 @@ static bool pq_worker(
     if (configuration.workload == "prepared") {
       const Oid types[] = {23};
       PqResult prepared{PQprepare(connection.get(), "bench", configuration.sql(), 1, types), PQclear};
-      if (!prepared || PQresultStatus(prepared.get()) != PGRES_COMMAND_OK)
+      if (!prepared || PQresultStatus(prepared.get()) != PGRES_COMMAND_OK) {
         return false;
+      }
     }
     if (PQsetnonblocking(connection.get(), 1) != 0 ||
-      (configuration.workload == "batch" && !PQenterPipelineMode(connection.get())))
+      (configuration.workload == "batch" && !PQenterPipelineMode(connection.get()))) {
       return false;
+    }
     sessions.push_back({std::move(connection), &metrics[index]});
   }
   std::vector<Poll> polls;
   std::vector<std::size_t> indices;
   polls.reserve(sessions.size());
   indices.reserve(sessions.size());
-  if (!pq_phase(sessions, polls, indices, configuration, control, configuration.warmup, false))
+  if (!pq_phase(sessions, polls, indices, configuration, control, configuration.warmup, false)) {
     return false;
-  for (auto &session : sessions)
+  }
+  for (auto &session : sessions) {
     session.metrics->checksum = checksum_seed;
+  }
   control.advance(control.ready, sessions.size());
   {
     std::unique_lock lock(control.mutex);
@@ -541,8 +595,9 @@ static bool pq_worker(
     });
   }
   if (control.failed.load() ||
-    !pq_phase(sessions, polls, indices, configuration, control, configuration.iterations, true))
+    !pq_phase(sessions, polls, indices, configuration, control, configuration.iterations, true)) {
     return false;
+  }
   control.advance(control.done, sessions.size());
   {
     std::unique_lock lock(control.mutex);
@@ -569,13 +624,15 @@ static void open_gate(Control &control, bool start, const Configuration &configu
     (start ? control.start : control.cleanup) = true;
     control.changed.notify_all();
   }
-  if (configuration.library == "libpq")
+  if (configuration.library == "libpq") {
     return;
+  }
   auto &channel = start ? control.start_tasks : control.close_tasks;
   for (std::size_t index = 0; index < configuration.connections; ++index) {
     bool token = true;
-    if (!channel.try_send(token))
+    if (!channel.try_send(token)) {
       std::abort();
+    }
   }
 }
 
@@ -598,8 +655,9 @@ static weave::Result<Measurement> measure(Control &control, const Configuration 
     measurement.cpu = process_cpu() - cpu;
     measurement.cycles = process_cycles() - cycles;
   }
-  if (!successful)
+  if (!successful) {
     control.fail();
+  }
   open_gate(control, false, configuration);
   if (!successful) {
     control.start_tasks.close();
@@ -618,8 +676,9 @@ static weave::Result<Measurement> drive_weave(
     {.workers = configuration.workers,
       .scheduler = configuration.library == "weave-stealing" ? weave::Scheduler::work_stealing
                                                              : weave::Scheduler::worker_affine});
-  if (!runtime)
+  if (!runtime) {
     return std::unexpected(runtime.error());
+  }
   std::vector<weave::JoinHandle<void>> tasks;
   for (std::size_t index = 0; index < configuration.connections; ++index) {
     auto task = weave_client(configuration, control, metrics[index]).on_error([&](weave::Error error) noexcept {
@@ -635,11 +694,13 @@ static weave::Result<Measurement> drive_weave(
   }
 
   auto measurement = measure(control, configuration);
-  if (!measurement)
+  if (!measurement) {
     runtime->shutdown();
+  }
   for (auto &job : tasks) {
-    if (auto result = std::move(job).get(); !result)
+    if (auto result = std::move(job).get(); !result) {
       measurement = std::unexpected(result.error());
+    }
   }
   return measurement;
 }
@@ -667,8 +728,9 @@ static int compare(const Configuration &configuration)
 {
   Control control(configuration.connections);
   std::vector<Metrics> metrics(configuration.connections);
-  for (auto &metric : metrics)
+  for (auto &metric : metrics) {
     metric.latency.reserve(configuration.iterations);
+  }
   auto measurement = configuration.library == "libpq" ? drive_pq(configuration, control, metrics)
                                                       : drive_weave(configuration, control, metrics);
   if (!measurement || control.failed.load()) {
@@ -681,8 +743,9 @@ static int compare(const Configuration &configuration)
   weave::u64 checksum = checksum_seed;
   std::size_t operations = 0;
   for (const auto &metric : metrics) {
-    if (metric.latency.size() != configuration.iterations)
+    if (metric.latency.size() != configuration.iterations) {
       return 1;
+    }
     latency.insert(latency.end(), metric.latency.begin(), metric.latency.end());
     checksum ^= metric.checksum;
     checksum *= 1099511628211ULL;
@@ -713,13 +776,15 @@ int main(int argc, char **argv)
 {
   if (argc == 2 && std::string_view{argv[1]} == "--topology") {
     auto cores = cpu_topology();
-    if (cores.empty())
+    if (cores.empty()) {
       return 1;
+    }
     std::printf("{\"cores\":[");
     for (std::size_t index = 0; index < cores.size(); ++index) {
       std::printf("%s[", index ? "," : "");
-      for (std::size_t cpu = 0; cpu < cores[index].size(); ++cpu)
+      for (std::size_t cpu = 0; cpu < cores[index].size(); ++cpu) {
         std::printf("%s%d", cpu ? "," : "", cores[index][cpu]);
+      }
       std::printf("]");
     }
     std::printf("],\"libpq_version\":%d}\n", PQlibVersion());
@@ -747,8 +812,9 @@ int main(int argc, char **argv)
     !iterations || !*iterations || *iterations > 2000000 / *connections || !batch || !*batch || *batch > 256 ||
     !warmup || !*warmup || *warmup > 10000 || !port || *port == 0 ||
     std::ranges::find(libraries, configuration.library) == libraries.end() ||
-    std::ranges::find(workloads, configuration.workload) == workloads.end())
+    std::ranges::find(workloads, configuration.workload) == workloads.end()) {
     return 2;
+  }
   configuration.workers = *workers;
   configuration.connections = *connections;
   configuration.iterations = *iterations;
@@ -763,16 +829,18 @@ int main(int argc, char **argv)
   configuration.database.max_protocol = weave::pg::ProtocolVersion::v30;
   configuration.database.authentication.methods = {weave::pg::Authentication::scram_sha256};
   auto password = std::getenv("WEAVE_PG_PASSWORD");
-  if (!password)
+  if (!password) {
     return 2;
+  }
   configuration.database.password = password;
   configuration.database.plaintext = std::string_view{argv[9]} == "plain";
   if (!configuration.database.plaintext) {
     configuration.ca = argv[9];
     auto credentials = weave::TlsContext::client(
       {.ca_file = configuration.ca, .min_version = weave::TlsVersion::tls13});
-    if (!credentials)
+    if (!credentials) {
       return weave::report_error(credentials.error());
+    }
     configuration.database.tls = *credentials;
     configuration.database.channel_binding = weave::pg::ChannelBinding::require;
   }
@@ -780,16 +848,20 @@ int main(int argc, char **argv)
   while (!cpus.empty()) {
     auto comma = cpus.find(',');
     auto parsed = weave::pg::Value{{std::string{cpus.substr(0, comma)}}}.integer<int>();
-    if (!parsed || *parsed < 0)
+    if (!parsed || *parsed < 0) {
       return 2;
+    }
     configuration.cpus.push_back(*parsed);
-    if (comma == std::string_view::npos)
+    if (comma == std::string_view::npos) {
       break;
+    }
     cpus.remove_prefix(comma + 1);
-    if (cpus.empty())
+    if (cpus.empty()) {
       return 2;
+    }
   }
-  if (configuration.cpus.size() != configuration.workers || !set_affinity(configuration))
+  if (configuration.cpus.size() != configuration.workers || !set_affinity(configuration)) {
     return 2;
+  }
   return compare(configuration);
 }

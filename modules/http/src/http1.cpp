@@ -58,8 +58,9 @@ struct Parser {
     callbacks.on_body = [](llhttp_t *parser, const char *data, std::size_t size) -> int {
       auto &state = self(parser);
       auto &body = state.body();
-      if (!state.streaming && size > state.limits.body_bytes - body.size())
+      if (!state.streaming && size > state.limits.body_bytes - body.size()) {
         return state.overflow();
+      }
       append_body(body, data, size, state.expected);
       return HPE_OK;
     };
@@ -76,8 +77,9 @@ struct Parser {
     };
     llhttp_init(&native, in ? HTTP_REQUEST : HTTP_RESPONSE, &callbacks);
     native.data = this;
-    if (request)
+    if (request) {
       request->target.clear();
+    }
   }
 
   static Parser &self(llhttp_t *parser)
@@ -87,8 +89,9 @@ struct Parser {
 
   std::string &body()
   {
-    if (streaming)
+    if (streaming) {
       return incoming;
+    }
     return request ? request->body : response->body;
   }
 
@@ -100,8 +103,9 @@ struct Parser {
 
   int append(std::string &out, const char *data, std::size_t size)
   {
-    if (size > remaining)
+    if (size > remaining) {
       return overflow();
+    }
     remaining -= size;
     out.append(data, size);
     return HPE_OK;
@@ -116,17 +120,20 @@ struct Parser {
       return HPE_OK;
     }
     if (equal(name, "transfer-encoding")) {
-      if (chunked || !equal(value, "chunked"))
+      if (chunked || !equal(value, "chunked")) {
         return HPE_USER;
+      }
       chunked = true;
     }
     if (request && equal(name, "host")) {
-      if (!request->authority.empty() || !valid_authority(value))
+      if (!request->authority.empty() || !valid_authority(value)) {
         return HPE_USER;
+      }
       request->authority = value;
     }
-    if (request && equal(name, "expect"))
+    if (request && equal(name, "expect")) {
       return HPE_USER;
+    }
 
     auto &fields = request ? request->headers : response->headers;
     fields.push_back({std::move(name), std::move(value)});
@@ -137,19 +144,23 @@ struct Parser {
 
   int headers()
   {
-    if (native.http_major != 1 || native.http_minor != 1 || native.upgrade)
+    if (native.http_major != 1 || native.http_minor != 1 || native.upgrade) {
       return HPE_USER;
+    }
     if (request) {
-      if (request->authority.empty() || !valid_target(request->target) || native.method == HTTP_CONNECT)
+      if (request->authority.empty() || !valid_target(request->target) || native.method == HTTP_CONNECT) {
         return HPE_USER;
+      }
       request->method = llhttp_method_name(static_cast<llhttp_method_t>(native.method));
       request->version = Version::http1;
     } else {
       auto status = native.status_code;
-      if (status < 100 || status > 599 || status == 101)
+      if (status < 100 || status > 599 || status == 101) {
         return HPE_USER;
-      if (status < 200 && ++interim > 8)
+      }
+      if (status < 200 && ++interim > 8) {
         return overflow();
+      }
       response->status = status;
       response->version = Version::http1;
       if (head || status == 304) {
@@ -159,10 +170,12 @@ struct Parser {
     }
     got_headers = request || native.status_code >= 200;
     if (!streaming && (native.flags & F_CONTENT_LENGTH)) {
-      if (native.content_length > limits.body_bytes)
+      if (native.content_length > limits.body_bytes) {
         return overflow();
-      if (got_headers)
+      }
+      if (got_headers) {
         expected = static_cast<std::size_t>(native.content_length);
+      }
     }
     return HPE_OK;
   }
@@ -176,11 +189,13 @@ Task<bool> receive(Stream &stream, Parser &parser)
       auto size = co_await stream.read();
       stream.ready();
       if (!size) {
-        if (!parser.started && parser.request)
+        if (!parser.started && parser.request) {
           co_return false;
+        }
         auto result = llhttp_finish(&parser.native);
-        if (!parser.complete || (result != HPE_OK && result != HPE_PAUSED))
+        if (!parser.complete || (result != HPE_OK && result != HPE_PAUSED)) {
           co_await fail(std::errc::protocol_error);
+        }
         parser.keep_alive = false;
         break;
       }
@@ -191,8 +206,9 @@ Task<bool> receive(Stream &stream, Parser &parser)
 
     if (!parser.started) {
       parser.started = true;
-      if (stream.unused)
+      if (stream.unused) {
         stream.bound(parser.header_timeout);
+      }
       stream.unused = false;
     }
     bool had_headers = parser.got_headers;
@@ -200,24 +216,29 @@ Task<bool> receive(Stream &stream, Parser &parser)
     auto first = reinterpret_cast<const char *>(stream.pending.data());
     auto consumed = stream.pending.size();
     auto result = llhttp_execute(&parser.native, first, consumed);
-    if (result == HPE_PAUSED && parser.complete)
+    if (result == HPE_PAUSED && parser.complete) {
       consumed = static_cast<std::size_t>(llhttp_get_error_pos(&parser.native) - first);
-    else if (result != HPE_OK)
+    } else if (result != HPE_OK) {
       co_await fail(parser.error);
+    }
 
     // Charge raw framing too: whitespace, extension bytes and tiny chunk floods.
     auto overhead = consumed - (parser.body().size() - before);
-    if (overhead > parser.limits.header_bytes - parser.overhead)
+    if (overhead > parser.limits.header_bytes - parser.overhead) {
       co_await fail(std::errc::message_size);
+    }
     parser.overhead += overhead;
     stream.pending = stream.pending.subspan(consumed);
-    if (!had_headers && parser.got_headers)
+    if (!had_headers && parser.got_headers) {
       stream.bound(parser.body_timeout);
+    }
     if (parser.streaming && parser.got_headers) {
-      if (parser.body().size() > before)
+      if (parser.body().size() > before) {
         parser.overhead = 0;
-      if (!had_headers || !parser.body().empty())
+      }
+      if (!had_headers || !parser.body().empty()) {
         break;
+      }
     }
   }
   co_return true;
@@ -226,10 +247,12 @@ Task<bool> receive(Stream &stream, Parser &parser)
 Task<std::size_t> read_body(Stream &stream, Parser &parser, std::span<std::byte> buffer)
 {
   auto &body = parser.body();
-  if (buffer.empty())
+  if (buffer.empty()) {
     co_return std::size_t{};
-  if (body.empty() && !parser.complete)
+  }
+  if (body.empty() && !parser.complete) {
     co_await receive(stream, parser);
+  }
   auto count = std::min(buffer.size(), body.size() - parser.offset);
   std::memcpy(buffer.data(), body.data() + parser.offset, count);
   parser.offset += count;
@@ -269,8 +292,9 @@ Task<void> send_chunks(Stream &stream, BodySource &source)
     auto frame = std::span(storage.get(), capacity);
     auto buffer = std::as_writable_bytes(frame.subspan(prefix, capacity - prefix - 2));
     auto count = co_await source(buffer);
-    if (count > buffer.size())
+    if (count > buffer.size()) {
       co_await fail(std::errc::message_size);
+    }
 
     char hex[max_digits];
     auto converted = std::to_chars(hex, hex + sizeof(hex), count, 16);
@@ -282,8 +306,9 @@ Task<void> send_chunks(Stream &stream, BodySource &source)
     stream.await_write();
     co_await stream.write(std::as_bytes(frame.subspan(start, prefix + count + 2 - start)));
     stream.ready();
-    if (!count)
+    if (!count) {
       co_return;
+    }
     if (count == buffer.size() && capacity < bulk) {
       capacity = bulk;
       storage = std::make_unique_for_overwrite<char[]>(capacity);
@@ -301,14 +326,17 @@ Task<void> send(
   bool emit,
   bool close)
 {
-  for (const auto &[name, value] : headers)
+  for (const auto &[name, value] : headers) {
     start.append(name).append(": ").append(value).append("\r\n");
-  if (source && emit)
+  }
+  if (source && emit) {
     start += "Transfer-Encoding: chunked\r\n";
-  else if (length && !source)
+  } else if (length && !source) {
     start.append("Content-Length: ").append(std::to_string(body.size())).append("\r\n");
-  if (close)
+  }
+  if (close) {
     start += "Connection: close\r\n";
+  }
   start += "\r\n";
   // Keep a small buffered message in one transport write. Don't duplicate
   // large bodies or pull from a producer before its headers are on the wire.
@@ -318,10 +346,11 @@ Task<void> send(
     separate = false;
   }
   co_await write_bounded(stream, std::as_bytes(std::span(start)));
-  if (source && emit)
+  if (source && emit) {
     co_await send_chunks(stream, source);
-  else if (separate)
+  } else if (separate) {
     co_await write_bounded(stream, std::as_bytes(std::span(body)));
+  }
 }
 
 struct Reader1 final : Reader {
@@ -337,8 +366,9 @@ struct Reader1 final : Reader {
   {
     auto count = co_await read_body(stream, parser, buffer);
     if (parser.complete && !count) {
-      if (!stream.pending.empty())
+      if (!stream.pending.empty()) {
         co_await fail(std::errc::protocol_error);
+      }
       stream.retired = !parser.keep_alive;
     }
     co_return count;
@@ -363,8 +393,9 @@ Task<std::unique_ptr<Reader>> open1(
   co_await send_request(stream, origin, request);
   auto reader = std::make_unique<Reader1>(stream, head, limits);
   co_await receive(stream, reader->parser);
-  if (reader->parser.complete && !stream.pending.empty())
+  if (reader->parser.complete && !stream.pending.empty()) {
     co_await fail(std::errc::protocol_error);
+  }
   co_return std::unique_ptr<Reader>(std::move(reader));
 }
 
@@ -381,8 +412,9 @@ Task<Response> exchange1(Stream &stream, const Origin &origin, Request &request,
       parser.incoming.clear();
     }
   } while (!parser.complete);
-  if (!stream.pending.empty())
+  if (!stream.pending.empty()) {
     co_await fail(std::errc::protocol_error);
+  }
   stream.retired = !parser.keep_alive;
   co_return response;
 }
@@ -407,12 +439,15 @@ Task<void> serve_messages(Stream &stream, Handler &handler, const ServerOptions 
         ready = co_await receive(stream, parser);
       });
       auto result = co_await as_result(std::move(reading));
-      if (options.drain.stop_requested())
+      if (options.drain.stop_requested()) {
         co_return;
-      if (!result)
+      }
+      if (!result) {
         co_await fail(result.error());
-      if (!ready)
+      }
+      if (!ready) {
         co_return;
+      }
     } else if (!(co_await receive(stream, parser))) {
       co_return;
     }
@@ -424,10 +459,12 @@ Task<void> serve_messages(Stream &stream, Handler &handler, const ServerOptions 
     }
     bool head = request.method == "HEAD";
     auto response = co_await handler(request);
-    if (options.drain.stop_requested())
+    if (options.drain.stop_requested()) {
       parser.keep_alive = false;
-    if (!valid_response(response, options.limits))
+    }
+    if (!valid_response(response, options.limits)) {
       co_await fail(std::errc::invalid_argument);
+    }
 
     auto start = "HTTP/1.1 " + std::to_string(response.status) + " \r\n";
     bool length = response.status != 204 && response.status != 304;
@@ -440,8 +477,9 @@ Task<void> serve_messages(Stream &stream, Handler &handler, const ServerOptions 
       length,
       !head,
       !parser.keep_alive);
-    if (!parser.keep_alive)
+    if (!parser.keep_alive) {
       co_return;
+    }
     stream.bound({});
     stream.unused = true;
   }
@@ -461,11 +499,13 @@ Task<void> serve1(Stream &stream, Handler &handler, const ServerOptions &options
   auto result = co_await as_result(supervise(std::move(serving), step, [&stream]() {
     return stream.expiry;
   }));
-  if (result)
+  if (result) {
     co_return;
+  }
   stream.retired = stream.unused && result.error() == std::errc::timed_out;
-  if (!stream.retired)
+  if (!stream.retired) {
     co_await fail(result.error());
+  }
 }
 
 } // namespace weave::http::detail

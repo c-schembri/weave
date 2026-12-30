@@ -34,10 +34,11 @@ static weave::Task<void> cancel_entered(weave::CancelSource &source, bool stop_c
   co_await check(entered != nullptr);
   for (unsigned attempt = 0; attempt < 1000; ++attempt) {
     if (entered()) {
-      if (stop_context)
+      if (stop_context) {
         weave::detail::current_context->request_stop();
-      else
+      } else {
         source.cancel();
+      }
       co_return;
     }
     co_await weave::sleep_for(1ms);
@@ -72,8 +73,9 @@ static weave::Task<void> cancellation(pg::Options options, std::string mode)
     weave::when_all(connecting(std::move(connection)), cancel_entered(source, mode == "context-stop")));
   co_await check(!result && result.error() == std::errc::operation_canceled);
   // Cancellation drains the native operation and shielded destruction before returning.
-  if (mode == "cancel" || mode == "context-stop")
+  if (mode == "cancel" || mode == "context-stop") {
     co_await check(std::chrono::steady_clock::now() - before >= 150ms);
+  }
 }
 
 } // namespace weave::pg::test

@@ -30,13 +30,15 @@ static weave::Task<void> example(pg::Options options)
 
     // Bind once for repeated rows; row.as<Shipment>() also works directly.
     auto decoder = result.decoder<Shipment>();
-    if (!decoder)
+    if (!decoder) {
       co_await weave::fail(decoder.error());
+    }
 
     for (const auto &row : result.rows) {
       auto shipment = decoder->decode(row);
-      if (!shipment)
+      if (!shipment) {
         co_await weave::fail(shipment.error());
+      }
 
       std::printf(
         "%s: shipment %lld, %.2f kg, delivered=%s, recipient=%s, notes=%s\n",
@@ -60,14 +62,17 @@ int main(int argc, char **argv)
   }
 
   auto options = pg::Options::load(argc == 2 ? argv[1] : "");
-  if (!options)
+  if (!options) {
     return weave::report_error(options.error());
+  }
 
   auto ctx = weave::Context::create();
-  if (!ctx)
+  if (!ctx) {
     return weave::report_error(ctx.error());
+  }
 
   auto result = ctx->run(example(std::move(*options)));
-  if (!result)
+  if (!result) {
     return weave::report_error(result.error());
+  }
 }

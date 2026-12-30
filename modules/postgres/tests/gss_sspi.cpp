@@ -24,10 +24,12 @@ struct Acceptor {
 
   ~Acceptor()
   {
-    if (initialized)
+    if (initialized) {
       DeleteSecurityContext(&context);
-    if (acquired)
+    }
+    if (acquired) {
       FreeCredentialsHandle(&credentials);
+    }
   }
 
   bool start()
@@ -76,22 +78,26 @@ struct Acceptor {
       SecureZeroMemory(output.pvBuffer, output.cbBuffer);
       FreeContextBuffer(output.pvBuffer);
     }
-    if (status != SEC_E_OK && status != SEC_I_CONTINUE_NEEDED)
+    if (status != SEC_E_OK && status != SEC_I_CONTINUE_NEEDED) {
       return std::unexpected(std::error_code(static_cast<int>(status), std::system_category()));
+    }
     complete = status == SEC_E_OK;
     if (complete) {
       SecPkgContext_NegotiationInfoW information{};
       const auto queried = QueryContextAttributesW(&context, SECPKG_ATTR_NEGOTIATION_INFO, &information);
-      if (queried != SEC_E_OK)
+      if (queried != SEC_E_OK) {
         return std::unexpected(std::error_code(static_cast<int>(queried), std::system_category()));
+      }
       kerberos = information.PackageInfo && information.PackageInfo->Name &&
         _wcsicmp(information.PackageInfo->Name, L"Kerberos") == 0;
       const bool ntlm = information.PackageInfo && information.PackageInfo->Name &&
         _wcsicmp(information.PackageInfo->Name, L"NTLM") == 0;
-      if (information.PackageInfo)
+      if (information.PackageInfo) {
         FreeContextBuffer(information.PackageInfo);
-      if (!kerberos && !ntlm)
+      }
+      if (!kerberos && !ntlm) {
         return std::unexpected(std::make_error_code(std::errc::operation_not_supported));
+      }
     }
     return reply;
   }
@@ -103,8 +109,9 @@ static weave::Task<void> server(weave::TcpListener &listener, const weave::TlsCo
   std::array<std::byte, 8> ssl;
   co_await transport.read_exactly(ssl);
   native::Reader request{ssl};
-  if (request.integer() != 8 || request.integer() != 80877103)
+  if (request.integer() != 8 || request.integer() != 80877103) {
     co_await weave::fail(std::errc::bad_message);
+  }
   const std::array supported{std::byte{'S'}};
   co_await transport.write_all(supported);
   auto client = co_await weave::tls::server(std::move(transport), tls);
@@ -114,8 +121,9 @@ static weave::Task<void> server(weave::TcpListener &listener, const weave::TlsCo
   native::Bytes startup(size.integer() - 4);
   co_await client.read_exactly(startup);
   Acceptor acceptor;
-  if (!acceptor.start())
+  if (!acceptor.start()) {
     co_await weave::fail(std::errc::permission_denied);
+  }
   native::Writer challenge;
   native::Writer kind;
   kind.integer(9);
@@ -125,18 +133,21 @@ static weave::Task<void> server(weave::TcpListener &listener, const weave::TlsCo
     std::array<std::byte, 5> packet;
     auto read = co_await weave::as_result(client.read_exactly(packet));
     if (!read) {
-      if (strict && step != 0)
+      if (strict && step != 0) {
         co_return;
+      }
       co_await weave::fail(read.error());
     }
     native::Reader message{packet};
-    if (message.integer(1) != 'p')
+    if (message.integer(1) != 'p') {
       co_await weave::fail(std::errc::bad_message);
+    }
     native::Bytes proof(message.integer() - 4);
     co_await client.read_exactly(proof);
     auto reply = acceptor.next(proof);
-    if (!reply)
+    if (!reply) {
       co_await weave::fail(reply.error());
+    }
     if (!reply->empty()) {
       native::Writer response;
       native::Writer continuation;
@@ -156,23 +167,28 @@ static weave::Task<void> server(weave::TcpListener &listener, const weave::TlsCo
       response.message('Z', ready);
       auto written = co_await weave::as_result(client.write_all(response.bytes));
       const bool rejected = strict && !kerberos;
-      if (!written && !rejected)
+      if (!written && !rejected) {
         co_await weave::fail(written.error());
+      }
       std::array<std::byte, 5> finish;
       auto terminated = co_await weave::as_result(client.read_exactly(finish));
       if (rejected) {
-        if (terminated)
+        if (terminated) {
           co_await weave::fail(std::errc::bad_message);
+        }
         co_return;
       }
-      if (!terminated)
+      if (!terminated) {
         co_await weave::fail(terminated.error());
-      if (finish[0] != std::byte{'X'})
+      }
+      if (finish[0] != std::byte{'X'}) {
         co_await weave::fail(std::errc::bad_message);
+      }
       // PostgreSQL Terminate closes immediately; consume the peer's close_notify, not a reciprocal write.
       std::array<std::byte, 1> eof;
-      if (co_await client.read(eof) != 0)
+      if (co_await client.read(eof) != 0) {
         co_await weave::fail(std::errc::bad_message);
+      }
       co_return;
     }
   }
@@ -183,14 +199,17 @@ static weave::Task<void> client(pg::Options options, bool strict, const bool &ke
 {
   auto result = co_await weave::as_result(pg::connect(options));
   if (strict && !kerberos) {
-    if (result || result.error() != pg::Error::authentication)
+    if (result || result.error() != pg::Error::authentication) {
       co_await weave::fail(std::errc::bad_message);
+    }
     co_return;
   }
-  if (!result)
+  if (!result) {
     co_await weave::fail(result.error());
-  if (result->authentication_method() != pg::Authentication::sspi)
+  }
+  if (result->authentication_method() != pg::Authentication::sspi) {
     co_await weave::fail(std::errc::bad_message);
+  }
   co_await result->disconnect();
 }
 
@@ -221,8 +240,9 @@ struct Token {
 
   ~Token()
   {
-    if (value)
+    if (value) {
       CloseHandle(value);
+    }
   }
 };
 
@@ -232,8 +252,9 @@ static weave::Result<pg::GssContext> identity()
   Token original;
   Token limited;
   Token impersonation;
-  if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY | TOKEN_DUPLICATE, &original.value))
+  if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY | TOKEN_DUPLICATE, &original.value)) {
     return denied;
+  }
   const bool duplicated = DuplicateTokenEx(
                             original.value,
                             TOKEN_QUERY | TOKEN_IMPERSONATE | TOKEN_DUPLICATE,
@@ -248,37 +269,45 @@ static weave::Result<pg::GssContext> identity()
       SecurityImpersonation,
       TokenImpersonation,
       &impersonation.value) != FALSE;
-  if (!duplicated)
+  if (!duplicated) {
     return denied;
-  if (!SetThreadToken(nullptr, limited.value))
+  }
+  if (!SetThreadToken(nullptr, limited.value)) {
     return denied;
+  }
   auto rejected = pg::GssContext::create();
   const bool restored = RevertToSelf() != FALSE;
-  if (!restored || rejected || rejected.error() != std::errc::permission_denied)
+  if (!restored || rejected || rejected.error() != std::errc::permission_denied) {
     return denied;
-  if (!SetThreadToken(nullptr, impersonation.value))
+  }
+  if (!SetThreadToken(nullptr, impersonation.value)) {
     return denied;
+  }
   auto captured = pg::GssContext::create();
   const bool reverted = RevertToSelf() != FALSE;
-  if (!reverted)
+  if (!reverted) {
     return denied;
+  }
   return captured;
 }
 
 int main()
 {
   auto gss = identity();
-  if (!gss)
+  if (!gss) {
     return weave::report_error(gss.error());
+  }
   fixture::Certificates certificates;
   auto server_tls = weave::TlsContext::server(
     {.certificate_file = certificates.leaf, .private_key_file = certificates.private_key});
   auto client_tls = weave::TlsContext::client({.ca_file = certificates.ca});
-  if (!server_tls || !client_tls)
+  if (!server_tls || !client_tls) {
     return 1;
+  }
   auto ctx = weave::Context::create();
-  if (!ctx)
+  if (!ctx) {
     return weave::report_error(ctx.error());
+  }
   const std::array policies{false, true};
   for (bool strict : policies) {
     for (unsigned repetition = 0; repetition < 20; ++repetition) {
@@ -293,19 +322,22 @@ int main()
   const std::array schedulers{weave::Scheduler::worker_affine, weave::Scheduler::work_stealing};
   for (auto scheduler : schedulers) {
     auto runtime = weave::Runtime::create({.workers = 4, .scheduler = scheduler});
-    if (!runtime)
+    if (!runtime) {
       return weave::report_error(runtime.error());
+    }
     std::vector<weave::JoinHandle<void>> jobs;
     for (unsigned index = 0; index < 32; ++index) {
       auto job = runtime->spawn(exchange(*gss, *server_tls, *client_tls, false));
-      if (!job)
+      if (!job) {
         return weave::report_error(job.error());
+      }
       jobs.push_back(std::move(*job));
     }
     for (auto &job : jobs) {
       auto result = std::move(job).get();
-      if (!result)
+      if (!result) {
         return weave::report_error(result.error());
+      }
     }
   }
 #endif

@@ -5,8 +5,9 @@
 TEST_CASE("benchmark partitions use distinct physical cores, not SMT siblings")
 {
   std::array<DWORD_PTR, 12> cores;
-  for (std::size_t i = 0; i < cores.size(); ++i)
+  for (std::size_t i = 0; i < cores.size(); ++i) {
     cores[i] = DWORD_PTR{3} << (i * 2);
+  }
   const auto partition = experiment::partition_cpus(cores, 0xFFFFFF);
   CHECK(std::popcount(partition.client) == 8);
   CHECK(std::popcount(partition.peer) == 4);
@@ -24,8 +25,9 @@ TEST_CASE("benchmark partitions use distinct physical cores, not SMT siblings")
 TEST_CASE("benchmark rejects insufficient or overlapping physical core masks")
 {
   std::array<DWORD_PTR, 12> cores;
-  for (std::size_t i = 0; i < cores.size(); ++i)
+  for (std::size_t i = 0; i < cores.size(); ++i) {
     cores[i] = DWORD_PTR{1} << i;
+  }
   CHECK(experiment::partition_cpus(std::span(cores).first(11), 0xFFF).client == 0);
   CHECK(experiment::partition_cpus(cores, 0x7FF).peer == 0);
   cores[1] = cores[0];
@@ -37,8 +39,9 @@ TEST_CASE("benchmark rejects insufficient or overlapping physical core masks")
 TEST_CASE("runtime scaling fixes client cores and never oversubscribes physical cores")
 {
   std::array<DWORD_PTR, 12> cores;
-  for (std::size_t i = 0; i < cores.size(); ++i)
+  for (std::size_t i = 0; i < cores.size(); ++i) {
     cores[i] = DWORD_PTR{3} << (i * 2);
+  }
   const auto client_mask = experiment::partition_scaling_cpus(cores, 0xFFFFFF, 1, 4).client;
   const std::array<std::size_t, 4> supported{1, 2, 4, 8};
   for (const auto count : supported) {

@@ -107,8 +107,9 @@ TEST_CASE("JSON is strict, bounded and rejects ambiguous decoded fields")
       std::string(depth, ']') + "}";
     auto result = wire::oauth_discovery(bytes(json), policy());
     CHECK(bool(result) == (depth == 7));
-    if (!result)
+    if (!result) {
       CHECK(result.error() == pg::Error::resource_limit);
+    }
   }
 }
 
@@ -164,22 +165,25 @@ TEST_CASE("JSON parsing pools cleanse even unknown decoded text on every outcome
 TEST_CASE("OAuth JSON enforces node and container budgets including unknown fields")
 {
   std::string members = R"({"status":"invalid_token")";
-  for (unsigned index = 0; index < 64; ++index)
+  for (unsigned index = 0; index < 64; ++index) {
     members += ",\"key" + std::to_string(index) + "\":0";
+  }
   members += "}";
   auto keys = wire::oauth_discovery(bytes(members), policy());
   CHECK((!keys && keys.error() == pg::Error::resource_limit));
 
   std::string duplicates = R"({"status":"invalid_token")";
-  for (unsigned index = 0; index < 64; ++index)
+  for (unsigned index = 0; index < 64; ++index) {
     duplicates += R"(,"status":"invalid_token")";
+  }
   duplicates += "}";
   auto repeated = wire::oauth_discovery(bytes(duplicates), policy());
   CHECK((!repeated && repeated.error() == pg::Error::resource_limit));
 
   std::string array = "[0";
-  for (unsigned index = 1; index < 256; ++index)
+  for (unsigned index = 1; index < 256; ++index) {
     array += ",0";
+  }
   array += "]";
   auto within = wire::oauth_discovery(bytes(R"({"status":"invalid_token","x":)" + array + "}"), policy());
   CHECK(within.has_value());
@@ -190,8 +194,9 @@ TEST_CASE("OAuth JSON enforces node and container budgets including unknown fiel
 
   std::string nodes = R"({"status":"invalid_token","x":[)";
   for (unsigned index = 0; index < 16; ++index) {
-    if (index)
+    if (index) {
       nodes += ',';
+    }
     nodes += array;
   }
   nodes += "]}";
@@ -227,8 +232,9 @@ static weave::Task<std::pair<char, wire::Bytes>> receive(auto &stream)
   wire::Reader reader{header};
   auto kind = static_cast<char>(reader.integer(1));
   auto size = reader.integer();
-  if (size < 4 || size > 65536)
+  if (size < 4 || size > 65536) {
     co_await weave::fail(std::errc::bad_message);
+  }
   wire::Bytes body(size - 4);
   co_await stream.read_exactly(body);
   co_return std::pair{kind, std::move(body)};
@@ -240,8 +246,9 @@ static weave::Task<void> authenticate(auto &stream)
   co_await stream.read_exactly(length);
   wire::Reader reader{length};
   auto size = reader.integer();
-  if (size < 8 || size > 65536)
+  if (size < 8 || size > 65536) {
     co_await weave::fail(std::errc::bad_message);
+  }
   wire::Bytes startup(size - 4);
   co_await stream.read_exactly(startup);
   wire::Writer body;
@@ -279,8 +286,9 @@ static weave::Task<void> expect_closed(auto &stream)
 {
   std::array<std::byte, 1> end;
   auto result = co_await weave::as_result(stream.read(end));
-  if (result && *result)
+  if (result && *result) {
     co_await weave::fail(std::errc::bad_message);
+  }
 }
 
 static weave::Task<void> send_auth(auto &stream, unsigned method, std::string_view body = {})
@@ -301,8 +309,9 @@ static weave::Task<void> peer(weave::TcpListener &listener, weave::TlsContext &t
     std::array<std::byte, 8> ssl;
     co_await raw.read_exactly(ssl);
     wire::Reader reader{ssl};
-    if (reader.integer() != 8 || reader.integer() != 80877103)
+    if (reader.integer() != 8 || reader.integer() != 80877103) {
       co_await weave::fail(std::errc::bad_message);
+    }
     constexpr std::array selected{std::byte{'S'}};
     co_await raw.write_all(selected);
     auto stream = co_await weave::tls::server(std::move(raw), tls);
@@ -333,8 +342,9 @@ static weave::Task<void> peer(weave::TcpListener &listener, weave::TlsContext &t
       "n,,\x01"
       "auth=Bearer abc\x01\x01",
       37};
-    if (initial.first != 'p' || !std::ranges::equal(initial.second, bytes(index ? token : discovery)))
+    if (initial.first != 'p' || !std::ranges::equal(initial.second, bytes(index ? token : discovery))) {
       co_await weave::fail(std::errc::bad_message);
+    }
     if (!index) {
       if (mode == Mode::discovery_stall) {
         co_await expect_closed(stream);
@@ -360,8 +370,9 @@ static weave::Task<void> peer(weave::TcpListener &listener, weave::TlsContext &t
         co_return;
       }
       auto dummy = co_await receive(stream);
-      if (dummy.first != 'p' || dummy.second != wire::Bytes{std::byte{1}})
+      if (dummy.first != 'p' || dummy.second != wire::Bytes{std::byte{1}}) {
         co_await weave::fail(std::errc::bad_message);
+      }
       if (mode == Mode::duplicate_challenge) {
         co_await stream.write_all(packet.bytes);
         co_await expect_closed(stream);
@@ -380,11 +391,13 @@ static weave::Task<void> peer(weave::TcpListener &listener, weave::TlsContext &t
       co_await stream.write_all(packet.bytes);
       std::array<std::byte, 1> end;
       auto closed = co_await weave::as_result(stream.read(end));
-      if (closed && *closed != 0)
+      if (closed && *closed != 0) {
         co_await weave::fail(std::errc::bad_message);
+      }
       counts.discovery_closed = true;
-      if (mode == Mode::provider_failure || mode == Mode::provider_timeout || mode == Mode::provider_cancel)
+      if (mode == Mode::provider_failure || mode == Mode::provider_timeout || mode == Mode::provider_cancel) {
         co_return;
+      }
     } else {
       if (mode == Mode::sasl_final) {
         co_await send_auth(stream, 12);
@@ -394,8 +407,9 @@ static weave::Task<void> peer(weave::TcpListener &listener, weave::TlsContext &t
       if (mode == Mode::reject_then_success) {
         co_await send_auth(stream, 11, R"({"status":"invalid_token"})");
         auto dummy = co_await receive(stream);
-        if (dummy.first != 'p' || dummy.second != wire::Bytes{std::byte{1}})
+        if (dummy.first != 'p' || dummy.second != wire::Bytes{std::byte{1}}) {
           co_await weave::fail(std::errc::bad_message);
+        }
         co_await send_auth(stream, 0);
         co_await expect_closed(stream);
         co_return;
@@ -409,8 +423,9 @@ static weave::Task<void> peer(weave::TcpListener &listener, weave::TlsContext &t
       packet.message('Z', ready);
       co_await stream.write_all(packet.bytes);
       auto terminated = co_await receive(stream);
-      if (terminated.first != 'X')
+      if (terminated.first != 'X') {
         co_await weave::fail(std::errc::bad_message);
+      }
       static_cast<void>(co_await weave::as_result(stream.shutdown()));
     }
   }
@@ -433,22 +448,28 @@ static weave::Task<void> scenario(
       counts.acquiring = true;
       // The peer must receive the close while the callback is doing asynchronous work.
       bool pending = mode == Mode::provider_timeout || mode == Mode::provider_cancel;
-      if (pending)
+      if (pending) {
         co_await weave::sleep_for(1h);
-      while (!counts.discovery_closed)
+      }
+      while (!counts.discovery_closed) {
         co_await weave::sleep_for(1ms);
+      }
       if (request.issuer != "https://issuer.example/tenant" || request.scope != "read write" ||
-        request.client_id != "client" || request.user != "user")
+        request.client_id != "client" || request.user != "user") {
         co_await weave::fail(std::errc::bad_message);
-      if (mode == Mode::provider_failure)
+      }
+      if (mode == Mode::provider_failure) {
         co_await weave::fail(std::errc::permission_denied);
+      }
       auto token = pg::OAuthToken::parse("abc");
-      if (!token)
+      if (!token) {
         co_await weave::fail(token.error());
+      }
       co_return std::move(*token);
     });
-  if (!provider)
+  if (!provider) {
     co_await weave::fail(provider.error());
+  }
   auto options = pg::Options{};
   options.host = "127.0.0.1";
   options.port = listener.local_port();
@@ -458,14 +479,16 @@ static weave::Task<void> scenario(
   options.user = "user";
   options.tls = client_tls;
   options.authentication.methods = {pg::Authentication::oauth};
-  if (mode == Mode::binding_required)
+  if (mode == Mode::binding_required) {
     options.channel_binding = pg::ChannelBinding::require;
+  }
   // Only the stalled discovery waits for this limit.
   options.connect_timeout = mode == Mode::discovery_stall ? 500ms : 5000ms;
   options.oauth = policy();
   options.oauth->provider = *provider;
-  if (mode == Mode::provider_timeout)
+  if (mode == Mode::provider_timeout) {
     options.oauth->acquisition_timeout = 50ms;
+  }
   auto client = [&options, mode]() -> weave::Task<void> {
     pg::ConnectionReport report;
     auto result = co_await weave::as_result(pg::connect(std::move(options), report));
@@ -487,43 +510,51 @@ static weave::Task<void> scenario(
       CHECK(report.attempts[0].diagnostic.fields.empty());
       CHECK(report.format().has_value());
     }
-    if (mode == Mode::provider_cancel && !result)
+    if (mode == Mode::provider_cancel && !result) {
       co_await weave::fail(result.error());
+    }
     if (mode != Mode::normal) {
       std::error_code expected = pg::Error::authentication;
-      if (mode == Mode::duplicate_challenge || mode == Mode::sasl_final)
+      if (mode == Mode::duplicate_challenge || mode == Mode::sasl_final) {
         expected = pg::Error::protocol;
-      else if (mode == Mode::discovery_stall || mode == Mode::provider_timeout)
+      } else if (mode == Mode::discovery_stall || mode == Mode::provider_timeout) {
         expected = std::make_error_code(std::errc::timed_out);
-      else if (mode == Mode::provider_failure)
+      } else if (mode == Mode::provider_failure) {
         expected = std::make_error_code(std::errc::permission_denied);
-      if (result || result.error() != expected)
+      }
+      if (result || result.error() != expected) {
         co_await weave::fail(std::errc::bad_message);
+      }
       co_return;
     }
-    if (!result)
+    if (!result) {
       co_await weave::fail(result.error());
-    if (result->authentication_method() != pg::Authentication::oauth)
+    }
+    if (result->authentication_method() != pg::Authentication::oauth) {
       co_await weave::fail(std::errc::bad_message);
+    }
     co_await result->disconnect();
   };
   co_await weave::when_all(peer(listener, server_tls, counts, mode), client());
   bool early = mode == Mode::issuer_mismatch || mode == Mode::discovery_success || mode == Mode::duplicate_challenge ||
     mode == Mode::discovery_stall || mode == Mode::binding_required;
   bool no_reconnect = early || mode == Mode::provider_failure || mode == Mode::provider_timeout;
-  if (counts.callbacks != (early ? 0u : 1u) || counts.connections != (no_reconnect ? 1u : 2u))
+  if (counts.callbacks != (early ? 0u : 1u) || counts.connections != (no_reconnect ? 1u : 2u)) {
     co_await weave::fail(std::errc::bad_message);
+  }
 
   // A second configured host must remain untouched after any post-connect failure.
   auto unused = co_await weave::as_result(weave::timeout(5ms, fallback.accept()));
-  if (unused || unused.error() != std::errc::timed_out)
+  if (unused || unused.error() != std::errc::timed_out) {
     co_await weave::fail(std::errc::bad_message);
+  }
 }
 
 static weave::Task<void> wait_acquiring(const Counts &counts)
 {
-  while (!counts.acquiring.load())
+  while (!counts.acquiring.load()) {
     co_await weave::sleep_for(1ms);
+  }
 }
 
 TEST_CASE("Cancellation and Context shutdown drain the discovery/provider graph and release owning closures")
@@ -723,8 +754,9 @@ TEST_CASE("Reported TLS verification and OAuth failures survive concurrent runti
         REQUIRE(job);
         jobs.push_back(std::move(*job));
       }
-      for (auto &job : jobs)
+      for (auto &job : jobs) {
         CHECK(std::move(job).get());
+      }
     }
     std::vector<weave::JoinHandle<void>> jobs;
     for (unsigned index = 0; index < 16; ++index) {
@@ -732,8 +764,9 @@ TEST_CASE("Reported TLS verification and OAuth failures survive concurrent runti
       REQUIRE(job);
       jobs.push_back(std::move(*job));
     }
-    for (auto &job : jobs)
+    for (auto &job : jobs) {
       CHECK(std::move(job).get());
+    }
   }
 }
 #endif

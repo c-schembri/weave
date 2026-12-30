@@ -34,8 +34,9 @@ static weave::Task<void> weave_exchange(WeaveConnection &connection)
 static asio::awaitable<bool> asio_exchange(tcp::socket &socket, Payload &payload)
 {
   auto [sent_error, sent] = co_await asio::async_write(socket, asio::buffer(payload.tx), bench::use_result);
-  if (sent_error || sent != payload.tx.size())
+  if (sent_error || sent != payload.tx.size()) {
     co_return false;
+  }
   auto [read_error, read] = co_await asio::async_read(socket, asio::buffer(payload.rx), bench::use_result);
   co_return !read_error && read == payload.rx.size();
 }
@@ -61,8 +62,9 @@ static void weave_tcp_benchmark(benchmark::State &state, weave::Scheduler schedu
     peers.push_back(std::make_unique<support::EchoPeer>());
     auto setup = runtime->spawn_on(i % workers, [&, i](weave::Context &ctx) -> weave::Task<void> {
       auto socket = co_await weave::tcp::connect(ctx, "127.0.0.1", peers[i]->port());
-      if (auto status = socket.no_delay(); !status)
+      if (auto status = socket.no_delay(); !status) {
         co_await weave::fail(status.error());
+      }
       connections[i].socket.emplace(std::move(socket));
     });
     weave::detail::require(static_cast<bool>(setup));
@@ -73,9 +75,9 @@ static void weave_tcp_benchmark(benchmark::State &state, weave::Scheduler schedu
   }
   std::vector<weave::JoinHandle<void>> jobs;
   jobs.reserve(jobs_per_batch);
-  if (!setup_ok)
+  if (!setup_ok) {
     state.SkipWithError("TCP setup failed");
-  else
+  } else {
     for (auto _ : state) {
       for (std::size_t i = 0; i < jobs_per_batch; ++i) {
         auto exchange = [&, i](weave::Context &) { return weave_exchange(connections[i]); };
@@ -85,8 +87,9 @@ static void weave_tcp_benchmark(benchmark::State &state, weave::Scheduler schedu
         jobs.push_back(std::move(*job));
       }
       bool ok = true;
-      for (auto &job : jobs)
+      for (auto &job : jobs) {
         ok = std::move(job).get() && ok;
+      }
       jobs.clear();
       if (!ok) {
         state.SkipWithError("TCP exchange failed");
@@ -94,12 +97,15 @@ static void weave_tcp_benchmark(benchmark::State &state, weave::Scheduler schedu
       }
       benchmark::ClobberMemory();
     }
+  }
   // Persistent sockets must be destroyed on their owning workers, even on failure.
   for (std::size_t i = 0; i < jobs_per_batch; ++i) {
-    if (!connections[i].socket)
+    if (!connections[i].socket) {
       continue;
-    if (setup_ok && connections[i].tx != connections[i].rx)
+    }
+    if (setup_ok && connections[i].tx != connections[i].rx) {
       state.SkipWithError("Payload mismatch");
+    }
     auto cleanup = runtime->spawn_on(i % workers, [&, i](weave::Context &) -> weave::Task<void> {
       connections[i].socket.reset();
       co_return;
@@ -110,10 +116,12 @@ static void weave_tcp_benchmark(benchmark::State &state, weave::Scheduler schedu
   runtime->join();
   for (auto &peer : peers) {
     // If connect failed, the fixture destructor closes its pending accept.
-    if (setup_ok)
+    if (setup_ok) {
       peer->join();
-    if (!peer->ok())
+    }
+    if (!peer->ok()) {
       state.SkipWithError("Echo peer failed");
+    }
   }
   tcp_account(state);
 }
@@ -159,8 +167,9 @@ static void AsioMulticoreTcp(benchmark::State &state)
         asio::co_spawn(pool.context(i % workers), asio_exchange(sockets[i], payloads[i]), asio::use_future));
     }
     bool ok = true;
-    for (auto &job : jobs)
+    for (auto &job : jobs) {
       ok = job.get() && ok;
+    }
     jobs.clear();
     if (!ok) {
       state.SkipWithError("TCP exchange failed");
@@ -169,14 +178,17 @@ static void AsioMulticoreTcp(benchmark::State &state)
     benchmark::ClobberMemory();
   }
   for (std::size_t i = 0; i < jobs_per_batch; ++i) {
-    if (payloads[i].tx != payloads[i].rx)
+    if (payloads[i].tx != payloads[i].rx) {
       state.SkipWithError("Payload mismatch");
+    }
     sockets[i].close(error);
-    if (error)
+    if (error) {
       state.SkipWithError("Socket close failed");
+    }
     peers[i]->join();
-    if (!peers[i]->ok())
+    if (!peers[i]->ok()) {
       state.SkipWithError("Echo peer failed");
+    }
   }
   tcp_account(state);
 }

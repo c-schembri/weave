@@ -10,8 +10,9 @@ int main()
   {
     fixture::Certificates files;
     directory = files.directory;
-    if (OpenSSL_version_num() != OPENSSL_VERSION_NUMBER)
+    if (OpenSSL_version_num() != OPENSSL_VERSION_NUMBER) {
       return EXIT_FAILURE;
+    }
 
     std::printf(
       "%s\n%s\n%s\n%s\n",
@@ -22,8 +23,9 @@ int main()
     std::fflush(stdout);
 
     std::string command;
-    if (!std::getline(std::cin, command) || command != "stop")
+    if (!std::getline(std::cin, command) || command != "stop") {
       return EXIT_FAILURE;
+    }
   }
   return std::filesystem::exists(directory) ? EXIT_FAILURE : EXIT_SUCCESS;
 }

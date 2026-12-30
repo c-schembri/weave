@@ -200,8 +200,9 @@ int main(int argc, char **argv)
         check(job.has_value());
         jobs.push_back(std::move(*job));
       }
-      for (auto &job : jobs)
+      for (auto &job : jobs) {
         check(std::move(job).get().has_value());
+      }
       sessions += 4;
     }
   }

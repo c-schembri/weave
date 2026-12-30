@@ -5,10 +5,12 @@
 
 int main(int argc, char **argv)
 {
-  if (argc != 5)
+  if (argc != 5) {
     return 1;
-  if (PQlibVersion() != WEAVE_POSTGRES_TEST_LIBPQ_VERSION)
+  }
+  if (PQlibVersion() != WEAVE_POSTGRES_TEST_LIBPQ_VERSION) {
     return 1;
+  }
   std::string_view scenario = argv[3];
   auto password = scenario.ends_with("missing") || scenario == "scram_keys" || scenario == "reset_keys"
     ? ""
@@ -45,11 +47,13 @@ int main(int argc, char **argv)
     "auth-info-initial",
     nullptr};
   auto *connection = PQconnectdbParams(names, values, 0);
-  if (!connection)
+  if (!connection) {
     return 1;
+  }
   if (scenario.starts_with("reset")) {
-    if (PQstatus(connection) != CONNECTION_OK || PQconnectionUsedPassword(connection))
+    if (PQstatus(connection) != CONNECTION_OK || PQconnectionUsedPassword(connection)) {
       return 1;
+    }
     PQreset(connection);
   }
   std::printf("libpq: %d\n", PQlibVersion());

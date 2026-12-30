@@ -103,8 +103,9 @@ static weave::Task<void> asynchronous(pg::Options options)
   check(bool(pipeline), "Pipeline lease");
   auto rejected = connection.on_trace({});
   check(!rejected && rejected.error() == pg::Error::busy, "Pipeline owns registration");
-  for (unsigned index = 0; index < 32; ++index)
+  for (unsigned index = 0; index < 32; ++index) {
     check(bool(pipeline->execute({"SELECT 1"})), "Queue extended command");
+  }
   check(bool(pipeline->sync()), "Queue explicit Sync");
   co_await weave::when_all(pipeline->send(), pipeline->receive());
   unsigned outcomes = 0;
@@ -114,8 +115,9 @@ static weave::Task<void> asynchronous(pg::Options options)
   }
   check(outcomes == 33 && pipeline->finish().has_value(), "Pipeline drained");
   const std::array commands{'P', 'B', 'D', 'E'};
-  for (char command : commands)
+  for (char command : commands) {
     check(state->frontend[command] == 32, "Coalesced request traced as individual frames");
+  }
   check(state->frontend['S'] == 1 && state->backend['C'] == 32, "Correlated protocol barriers");
 
   auto copy = co_await connection.start_copy("COPY BOTH");
@@ -161,8 +163,9 @@ static void blocking(pg::Options options)
   for (;;) {
     auto result = pipeline->next();
     check(bool(result), "Blocking next");
-    if (!*result)
+    if (!*result) {
       break;
+    }
     ++count;
   }
   check(count == 2 && bool(pipeline->finish()), "Blocking drain");
@@ -198,8 +201,9 @@ int main(int argc, char **argv)
     auto ctx = weave::Context::create();
     check(bool(ctx), "Context");
     auto result = ctx->run(weave::timeout(15s, asynchronous(options)));
-    if (!result)
+    if (!result) {
       return weave::report_error(result.error());
+    }
   }
 #if defined(WEAVE_POSTGRES_TEST_RUNTIME)
   else if (mode == "affine" || mode == "stealing" || mode == "shared_affine" || mode == "shared_stealing") {
@@ -215,8 +219,9 @@ int main(int argc, char **argv)
     }
     for (auto &job : jobs) {
       auto result = std::move(job).get();
-      if (!result)
+      if (!result) {
         return weave::report_error(result.error());
+      }
     }
   } else {
     check(false, "Unknown execution mode");

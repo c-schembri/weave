@@ -13,8 +13,9 @@ static weave::Task<void> query(pg::Pool &pool)
 
   for (const auto &row : result.rows) {
     auto session = row["session"].as<int>();
-    if (!session)
+    if (!session) {
       co_await weave::fail(session.error());
+    }
 
     std::printf("Session %d\n", *session);
   }
@@ -40,14 +41,17 @@ int main(int argc, char **argv)
   }
 
   auto options = pg::Options::load(argc == 2 ? argv[1] : "");
-  if (!options)
+  if (!options) {
     return weave::report_error(options.error());
+  }
 
   auto ctx = weave::Context::create();
-  if (!ctx)
+  if (!ctx) {
     return weave::report_error(ctx.error());
+  }
 
   auto result = ctx->run(example(std::move(*options)));
-  if (!result)
+  if (!result) {
     return weave::report_error(result.error());
+  }
 }

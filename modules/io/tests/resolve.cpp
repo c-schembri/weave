@@ -66,22 +66,27 @@ struct ResolverFixture {
   {
     auto &fixture = *active;
     ++fixture.queries;
-    if (fixture.mode == Mode::error)
+    if (fixture.mode == Mode::error) {
       return WSAHOST_NOT_FOUND;
-    if (fixture.mode == Mode::empty)
+    }
+    if (fixture.mode == Mode::empty) {
       return 0;
+    }
     *result = fixture.results.data();
-    if (fixture.mode == Mode::immediate)
+    if (fixture.mode == Mode::immediate) {
       return 0;
+    }
     fixture.operation = operation;
     fixture.completion = completion;
     *handle = reinterpret_cast<HANDLE>(1);
-    if (fixture.stop_before_registration)
+    if (fixture.stop_before_registration) {
       fixture.stop->cancel();
+    }
     fixture.submitted.store(true, std::memory_order_release);
     fixture.submitted.notify_one();
-    if (fixture.mode == Mode::inline_completion)
+    if (fixture.mode == Mode::inline_completion) {
       completion(0, 0, operation);
+    }
     return WSA_IO_PENDING;
   }
 
@@ -165,8 +170,9 @@ TEST_CASE("Resolver handles immediate, pending and early completion, deduplicati
         });
       }
       auto result = ctx->run(fixture.task(*ctx));
-      if (callback.joinable())
+      if (callback.joinable()) {
         callback.join();
+      }
       if (mode == ResolverFixture::Mode::error || mode == ResolverFixture::Mode::pending_error ||
         mode == ResolverFixture::Mode::empty) {
         REQUIRE_FALSE(result);
@@ -196,16 +202,18 @@ TEST_CASE("Resolver cancellation drains completion before releasing native resul
       fixture.stop = &stop;
       fixture.stop_before_registration = mode == 2;
       auto task = fixture.task(*ctx);
-      if (mode == 1)
+      if (mode == 1) {
         weave::detail::TaskAccess::bind(task, {});
+      }
       auto job = ctx->spawn(std::move(task), {.cancel = stop.token()});
       REQUIRE(job);
       std::thread callback([&] {
         fixture.submitted.wait(false, std::memory_order_acquire);
-        if (mode == 1)
+        if (mode == 1) {
           ctx->request_stop();
-        else
+        } else {
           stop.cancel();
+        }
         fixture.cancelled.wait(false, std::memory_order_acquire);
         CHECK(fixture.releases.load() == 0);
         fixture.completion(WSA_E_CANCELLED, 0, fixture.operation);
@@ -253,8 +261,9 @@ TEST_CASE("Native async resolver supports local names and family filters without
     REQUIRE_FALSE(result->empty());
     for (auto endpoint : *result) {
       CHECK(endpoint.port == 8080);
-      if (family != weave::AddressFamily::any)
+      if (family != weave::AddressFamily::any) {
         CHECK(endpoint.address.family() == family);
+      }
     }
   }
 }

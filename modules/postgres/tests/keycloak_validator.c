@@ -17,8 +17,9 @@ struct Response {
 static size_t receive(char *data, size_t size, size_t count, void *argument)
 {
   struct Response *response = argument;
-  if (size && count > (sizeof(response->bytes) - response->size) / size)
+  if (size && count > (sizeof(response->bytes) - response->size) / size) {
     return 0;
+  }
   size_t length = size * count;
   memcpy(response->bytes + response->size, data, length);
   response->size += length;
@@ -29,8 +30,9 @@ static const char *json_text(struct json_object *object, const char *name)
 {
   struct json_object *value = NULL;
   if (!object || !json_object_is_type(object, json_type_object) || !json_object_object_get_ex(object, name, &value) ||
-    !json_object_is_type(value, json_type_string))
+    !json_object_is_type(value, json_type_string)) {
     return "";
+  }
   const char *text = json_object_get_string(value);
   return strlen(text) == (size_t)json_object_get_string_len(value) ? text : "";
 }
@@ -38,17 +40,21 @@ static const char *json_text(struct json_object *object, const char *name)
 static bool audience(struct json_object *object)
 {
   struct json_object *value = NULL;
-  if (!object || !json_object_is_type(object, json_type_object) || !json_object_object_get_ex(object, "aud", &value))
+  if (!object || !json_object_is_type(object, json_type_object) || !json_object_object_get_ex(object, "aud", &value)) {
     return false;
-  if (json_object_is_type(value, json_type_string))
+  }
+  if (json_object_is_type(value, json_type_string)) {
     return json_object_get_string_len(value) == 14 && strcmp(json_object_get_string(value), "weave-postgres") == 0;
-  if (!json_object_is_type(value, json_type_array))
+  }
+  if (!json_object_is_type(value, json_type_array)) {
     return false;
+  }
   for (size_t index = 0; index < json_object_array_length(value); ++index) {
     struct json_object *item = json_object_array_get_idx(value, index);
     if (json_object_is_type(item, json_type_string) && json_object_get_string_len(item) == 14 &&
-      strcmp(json_object_get_string(item), "weave-postgres") == 0)
+      strcmp(json_object_get_string(item), "weave-postgres") == 0) {
       return true;
+    }
   }
   return false;
 }
@@ -59,10 +65,12 @@ static bool scope(const char *value, const char *expected)
   while (*value) {
     const char *end = strchr(value, ' ');
     const size_t size = end ? (size_t)(end - value) : strlen(value);
-    if (size == length && memcmp(value, expected, length) == 0)
+    if (size == length && memcmp(value, expected, length) == 0) {
       return true;
-    if (!end)
+    }
+    if (!end) {
       return false;
+    }
     value = end + 1;
   }
   return false;
@@ -76,18 +84,21 @@ static bool validate(
 {
   (void)state;
   result->authorized = false;
-  if (strcmp(role, "weave") != 0 || !*token || strlen(token) > 16384)
+  if (strcmp(role, "weave") != 0 || !*token || strlen(token) > 16384) {
     return true;
+  }
   const char *endpoint = getenv("WEAVE_KEYCLOAK_INTROSPECTION");
   const char *issuer = getenv("WEAVE_KEYCLOAK_ISSUER");
   const char *secret = getenv("WEAVE_KEYCLOAK_SECRET");
   const char *trust = getenv("WEAVE_KEYCLOAK_CA");
-  if (!endpoint || !issuer || !secret || !trust)
+  if (!endpoint || !issuer || !secret || !trust) {
     return false;
+  }
 
   CURL *client = curl_easy_init();
-  if (!client)
+  if (!client) {
     return false;
+  }
   char *encoded = curl_easy_escape(client, token, 0);
   char *encoded_secret = curl_easy_escape(client, secret, 0);
   char *form = psprintf("token=%s", encoded ? encoded : "");
@@ -111,10 +122,12 @@ static bool validate(
   long code = 0;
   curl_easy_getinfo(client, CURLINFO_RESPONSE_CODE, &code);
   curl_easy_cleanup(client);
-  if (encoded)
+  if (encoded) {
     OPENSSL_cleanse(encoded, strlen(encoded));
-  if (encoded_secret)
+  }
+  if (encoded_secret) {
     OPENSSL_cleanse(encoded_secret, strlen(encoded_secret));
+  }
   curl_free(encoded);
   curl_free(encoded_secret);
   OPENSSL_cleanse(form, strlen(form));

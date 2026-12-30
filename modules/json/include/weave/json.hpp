@@ -33,23 +33,27 @@ public:
 
   std::string message(int value) const override
   {
-    if (value < 0 || static_cast<std::size_t>(value) >= glz::meta<glz::error_code>::keys.size())
+    if (value < 0 || static_cast<std::size_t>(value) >= glz::meta<glz::error_code>::keys.size()) {
       return "Unknown JSON error";
+    }
     return std::string{glz::meta<glz::error_code>::keys[static_cast<std::size_t>(value)]};
   }
 };
 
 inline Result<void> status(glz::error_ctx error, Failure *failure)
 {
-  if (failure)
+  if (failure) {
     *failure = {};
-  if (!error)
+  }
+  if (!error) {
     return {};
+  }
 
   static Category category;
   std::error_code code{static_cast<int>(error.ec), category};
-  if (failure)
+  if (failure) {
     *failure = {code, error.count, code.message()};
+  }
   return std::unexpected(code);
 }
 
@@ -71,8 +75,9 @@ Result<T> read(std::string_view input, Failure *failure = nullptr)
 {
   T value{};
   auto parsed = read(value, input, failure);
-  if (!parsed)
+  if (!parsed) {
     return std::unexpected(parsed.error());
+  }
   return value;
 }
 
@@ -92,8 +97,9 @@ Result<std::size_t> write(const T &value, std::span<char> buffer, Failure *failu
 {
   auto written = glz::write_json(value, buffer);
   auto checked = detail::status(written, failure);
-  if (!checked)
+  if (!checked) {
     return std::unexpected(checked.error());
+  }
   return written.count;
 }
 
@@ -103,8 +109,9 @@ Result<std::string> write(const T &value, Failure *failure = nullptr)
 {
   std::string buffer;
   auto written = write(value, buffer, failure);
-  if (!written)
+  if (!written) {
     return std::unexpected(written.error());
+  }
   return buffer;
 }
 

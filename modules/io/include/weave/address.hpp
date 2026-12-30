@@ -27,8 +27,9 @@ public:
   static constexpr IpAddress v4(std::array<u8, 4> bytes) noexcept
   {
     IpAddress address;
-    for (std::size_t i = 0; i < bytes.size(); ++i)
+    for (std::size_t i = 0; i < bytes.size(); ++i) {
       address.bytes_[i] = bytes[i];
+    }
     return address;
   }
 

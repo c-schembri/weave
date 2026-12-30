@@ -43,8 +43,9 @@ struct Stream {
 
   std::span<const std::byte> received(std::size_t count, bool allow_growth = true) noexcept
   {
-    if (allow_growth && !tls && !bulk && count == block)
+    if (allow_growth && !tls && !bulk && count == block) {
       expand = true;
+    }
     return input().first(count);
   }
 
@@ -82,14 +83,16 @@ Task<void> watch(weave::detail::TimeoutState<void> &state, std::chrono::millisec
   using Clock = std::chrono::steady_clock;
   for (;;) {
     auto expiry = due();
-    if (expiry <= Clock::now())
+    if (expiry <= Clock::now()) {
       break;
+    }
     // A deadline created during this sleep is at least one step away, so it needs no wake-up.
     auto timer = sleep_until(std::min(expiry, read_deadline(step)));
     weave::detail::TaskAccess::bind(timer, state.timer_stop.token());
     auto slept = co_await as_result(std::move(timer));
-    if (state.winner != Winner::none)
+    if (state.winner != Winner::none) {
       co_return;
+    }
     if (!slept) {
       state.winner = Winner::cancelled;
       state.operation_stop.cancel();
@@ -118,12 +121,15 @@ Task<void> supervise(Task<void> operation, std::chrono::milliseconds step, F due
   weave::detail::TaskAccess::bind(cleanup, {});
   co_await std::move(cleanup);
 
-  if (state.winner == weave::detail::TimeoutWinner::deadline)
+  if (state.winner == weave::detail::TimeoutWinner::deadline) {
     co_await fail(std::errc::timed_out);
-  if (state.winner == weave::detail::TimeoutWinner::cancelled)
+  }
+  if (state.winner == weave::detail::TimeoutWinner::cancelled) {
     co_await fail(std::errc::operation_canceled);
-  if (!*state.result)
+  }
+  if (!*state.result) {
     co_await fail(state.result->error());
+  }
 }
 
 // Fixed steps keep a short first read from determining the size of a later

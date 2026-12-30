@@ -12,8 +12,9 @@ static void print_result(const pg::ResultSet &result)
 {
   for (const auto &row : result.rows) {
     for (std::size_t column = 0; column < row.size(); ++column) {
-      if (column != 0)
+      if (column != 0) {
         std::fputc('\t', stdout);
+      }
 
       const auto &value = row[column];
       auto text = value.is_null() ? std::string_view{"NULL"} : value.bytes();
@@ -74,8 +75,9 @@ static weave::Task<void> example(pg::Options options)
 
   result = co_await db.execute_borrowed("SELECT $1::integer", binary_parameters, pg::Format::binary);
   auto number = result.rows.front().get<weave::i32>(0);
-  if (!number)
+  if (!number) {
     co_await weave::fail(number.error());
+  }
 
   std::printf("Binary integer: %d\n", static_cast<int>(*number));
 
@@ -87,16 +89,19 @@ static weave::Task<void> example(pg::Options options)
 
   while (auto received = co_await db.read_copy(buffer)) {
     auto bytes = std::span{buffer}.first(received->size);
-    if (std::fwrite(bytes.data(), 1, bytes.size(), stdout) != bytes.size())
+    if (std::fwrite(bytes.data(), 1, bytes.size(), stdout) != bytes.size()) {
       co_await weave::fail(std::make_error_code(std::errc::io_error));
+    }
 
-    if (received->end_of_message)
+    if (received->end_of_message) {
       ++messages;
+    }
   }
 
   auto terminal = db.copy_result();
-  if (!terminal)
+  if (!terminal) {
     co_await weave::fail(terminal.error());
+  }
 
   std::printf("COPY messages: %zu\n", messages);
   co_await db.disconnect();
@@ -110,14 +115,17 @@ int main(int argc, char **argv)
   }
 
   auto options = pg::Options::load(argc == 2 ? argv[1] : "");
-  if (!options)
+  if (!options) {
     return weave::report_error(options.error());
+  }
 
   auto ctx = weave::Context::create();
-  if (!ctx)
+  if (!ctx) {
     return weave::report_error(ctx.error());
+  }
 
   auto result = ctx->run(example(std::move(*options)));
-  if (!result)
+  if (!result) {
     return weave::report_error(result.error());
+  }
 }

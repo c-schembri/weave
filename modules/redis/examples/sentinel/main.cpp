@@ -12,8 +12,9 @@ static weave::Task<void> example(weave::redis::SentinelOptions options)
   const std::string key = "weave:example:sentinel:recipient";
   co_await db.set(key, "Ada");
   auto recipient = co_await db.get(key);
-  if (recipient)
+  if (recipient) {
     WEAVE_LOG_INFO("Recipient: %s", recipient->c_str());
+  }
 
   co_await db.disconnect();
 }
@@ -34,15 +35,19 @@ int main(int argc, char **argv)
   options.connection.plaintext = plaintext;
   options.sentinel.password = std::getenv("REDIS_SENTINEL_PASSWORD");
   options.connection.password = std::getenv("REDIS_PASSWORD");
-  if (const auto *user = std::getenv("REDIS_SENTINEL_USER"))
+  if (const auto *user = std::getenv("REDIS_SENTINEL_USER")) {
     options.sentinel.user = user;
-  if (const auto *user = std::getenv("REDIS_USER"))
+  }
+  if (const auto *user = std::getenv("REDIS_USER")) {
     options.connection.user = user;
+  }
 
   auto ctx = weave::Context::create();
-  if (!ctx)
+  if (!ctx) {
     return weave::report_error(ctx.error());
+  }
   auto completed = ctx->run(weave::timeout(std::chrono::seconds{10}, example(std::move(options))));
-  if (!completed)
+  if (!completed) {
     return weave::report_error(completed.error());
+  }
 }

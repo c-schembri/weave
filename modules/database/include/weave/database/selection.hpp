@@ -22,14 +22,17 @@ std::expected<std::size_t, ColumnError> find_column(const Columns &columns, std:
 {
   std::optional<std::size_t> found;
   for (std::size_t index = 0; index < columns.size(); ++index) {
-    if (std::string_view{columns[index].name} != name)
+    if (std::string_view{columns[index].name} != name) {
       continue;
-    if (found)
+    }
+    if (found) {
       return std::unexpected(ColumnError::ambiguous);
+    }
     found = index;
   }
-  if (!found)
+  if (!found) {
     return std::unexpected(ColumnError::missing);
+  }
   return *found;
 }
 
@@ -41,8 +44,9 @@ Result<std::array<std::size_t, Count>> bind_columns(const std::array<std::string
   std::array<std::size_t, Count> indices{};
   for (std::size_t index = 0; index < Count; ++index) {
     auto selected = lookup(names[index]);
-    if (!selected)
+    if (!selected) {
       return std::unexpected(selected.error());
+    }
     indices[index] = *selected;
   }
   return indices;

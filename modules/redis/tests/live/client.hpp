@@ -33,8 +33,9 @@ void verify(const T &condition, const char *description, std::source_location wh
 inline weave::Result<redis::Options> secure(weave::u16 port, const std::string &ca, bool sentinel = false)
 {
   auto tls = weave::TlsContext::client({.ca_file = ca});
-  if (!tls)
+  if (!tls) {
     return std::unexpected(tls.error());
+  }
   return redis::Options{
     .port = port,
     .user = sentinel ? "sentinel-app" : "app",
