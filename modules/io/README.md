@@ -39,6 +39,7 @@ Synchronous functions return `Result<T>`, which is `std::expected<T, std::error_
 one**, so check it. Inside a Task, pass its error up with `co_await weave::fail(result.error())`.
 
 Weave doesn't use exceptions. Breaking a documented rule or running out of memory ends the program.
+Your own code can use them, but must catch them before they leave a task or callback.
 
 ## Context
 
@@ -196,6 +197,7 @@ auto received = co_await weave::timeout(5s, client.read(buffer));
 - A timeout fails with `timed_out`, after cancelling the operation and waiting for it.
 - That wait means a timeout can run late if the operation is slow to stop.
 - `sleep_until` and `timeout_at` take a steady-clock time.
+- Timers never fire early, and usually fire within a millisecond. Windows before 10 (1803) can be 16 ms late.
 
 To give every read and write its own limit, include `<weave/timed_stream.hpp>`:
 

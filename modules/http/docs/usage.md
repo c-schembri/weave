@@ -17,15 +17,19 @@ Finish them before you move, close or destroy the client.
 
 **HTTP/1.1** uses one connection by default, so calls wait for each other. Raise `max_connections` for more.
 
-- An idle connection is replaced after 30 seconds. Keep `idle_timeout` below the server's.
-- A half-finished exchange closes its connection.
-- With the default single connection, later calls then fail with `not_connected`. Create a new client.
+A half-finished exchange closes its connection.
 
 **HTTP/2** runs calls side by side on one connection, up to `limits.streams`.
 
 - Cancelling one call doesn't affect the others.
 - If the connection fails, every running call fails.
-- The client doesn't reconnect. Create a new one if the server closes the connection.
+
+With either version, one client can last as long as your program:
+
+- If a connection is lost, the next call opens a new one.
+- A failed call is never repeated for you, since the server may already have acted on it.
+- A connection idle for 30 seconds is replaced before its next call. Keep `idle_timeout` below the
+  server's, or the first call after a quiet spell can fail.
 
 `close()` refuses to run while calls are active.
 
@@ -192,6 +196,7 @@ To accept connections yourself, pass a listener to `serve`, or an accepted socke
 
 - `read_json` doesn't check the status or content type.
 - Text views in the decoded struct point into the body, so keep the body unchanged while you use them.
+- Unknown fields fail. Pass `weave::json::ignore_unknown` to skip them.
 - Pass a `weave::json::Failure *` to learn where parsing failed.
 - `post_json` converts the value straight away. If that fails, nothing is sent.
 

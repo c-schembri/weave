@@ -2,9 +2,11 @@
 #include <weave/timer.hpp>
 #include <weave/timed_stream.hpp>
 #include <weave/io.hpp>
+#include <algorithm>
 #include <atomic>
 #include <limits>
 #include <thread>
+#include <vector>
 
 using namespace std::chrono_literals;
 using TimerClock = std::chrono::steady_clock;
@@ -248,3 +250,52 @@ TEST_CASE("Timeout cancellation is recoverable and drains both branches")
   REQUIRE(job);
   CHECK(ctx->run(std::move(*job).as_task()));
 }
+
+TEST_CASE("Nearby deadlines survive replacement by earlier and later timers")
+{
+  auto ctx = weave::Context::create();
+  REQUIRE(ctx);
+  if (!ctx) {
+    return;
+  }
+
+  auto wait_until = [](TimerClock::time_point deadline) -> weave::Task<void> {
+    co_await weave::sleep_until(deadline);
+    CHECK(TimerClock::now() >= deadline);
+  };
+  auto task = [&]() -> weave::Task<void> {
+    for (int round = 0; round < 20; ++round) {
+      // Cancelling the nearest timer must not lose or bring forward the one behind it.
+      const auto start = TimerClock::now();
+      auto cancelled = co_await weave::as_result(weave::timeout(2ms, weave::sleep_for(1h)));
+      CHECK_FALSE(cancelled);
+      co_await weave::when_all(wait_until(start + 9ms), wait_until(start + 4ms), wait_until(start + 40ms));
+      CHECK(co_await weave::timeout(3ms, timed_value(0ms)) == 42);
+    }
+  };
+  CHECK(ctx->run(weave::timeout(20s, task())));
+}
+
+#if defined(_WIN32)
+TEST_CASE("Short waits do not round up to the Windows system tick")
+{
+  auto ctx = weave::Context::create();
+  REQUIRE(ctx);
+  if (!ctx) {
+    return;
+  }
+
+  // Rounding to the 15.6 ms tick makes most of these waits about 10 ms late.
+  std::vector<TimerClock::duration> late(41);
+  auto task = [&]() -> weave::Task<void> {
+    for (auto &value : late) {
+      const auto deadline = TimerClock::now() + 5ms;
+      co_await weave::sleep_until(deadline);
+      value = TimerClock::now() - deadline;
+    }
+  };
+  CHECK(ctx->run(task()));
+  std::ranges::sort(late);
+  CHECK(late[late.size() / 2] < 6ms);
+}
+#endif

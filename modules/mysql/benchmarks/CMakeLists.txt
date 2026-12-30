@@ -9,6 +9,7 @@ find_library(WEAVE_MYSQL_NATIVE_LIBRARY NAMES libmysql mysqlclient
   HINTS "${WEAVE_MYSQL_NATIVE_ROOT}/lib" "${WEAVE_MYSQL_NATIVE_ROOT}/lib/x86_64-linux-gnu" REQUIRED)
 add_executable(weave_mysql_compare compare.cpp)
 target_link_libraries(weave_mysql_compare PRIVATE weave::mysql weave::runtime "${WEAVE_MYSQL_NATIVE_LIBRARY}")
+weave_no_exceptions(weave_mysql_compare)
 target_include_directories(weave_mysql_compare PRIVATE "${WEAVE_MYSQL_NATIVE_INCLUDE}" "${WEAVE_MYSQL_NATIVE_HEADER_ROOT}")
 weave_tls_runtime(weave_mysql_compare)
 if(WIN32)

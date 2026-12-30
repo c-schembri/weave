@@ -82,6 +82,7 @@ if(WEAVE_BUILD_TESTS)
     # Instrument the decoder in this executable only. Do not change the installed archive.
     add_executable(weave_http_roundtrip tests/roundtrip.cpp)
     target_link_libraries(weave_http_roundtrip PRIVATE weave::http)
+    weave_no_exceptions(weave_http_roundtrip)
     if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
       # MSVC 19.44 crashes instrumenting coroutine code with /Od. In Debug
       # instrument just the generator and link the normal library decoder.
@@ -111,6 +112,7 @@ if(WEAVE_BUILD_TESTS)
     add_executable(weave_http_interop tests/interop/peer.cpp "${peer}")
     target_include_directories(weave_http_interop PRIVATE "${PROJECT_SOURCE_DIR}/development/testing/support")
     target_link_libraries(weave_http_interop PRIVATE weave::http OpenSSL::SSL OpenSSL::Crypto)
+    weave_no_exceptions(weave_http_interop)
     weave_http_runtime(weave_http_interop)
     foreach(scheme IN ITEMS http https)
       foreach(version IN ITEMS 1 2)

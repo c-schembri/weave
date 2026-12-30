@@ -224,7 +224,7 @@ struct ClientOptions {
   std::optional<TlsContext> tls;
   /// Maximum HTTP/1.1 connections. HTTP/2 multiplexes a single transport.
   std::size_t max_connections = 1;
-  /// Retire pooled HTTP/1.1 connections on checkout after this idle period. Zero disables.
+  /// Replace a connection that has been idle this long before its next request. Zero disables.
   /// Keep it below the server's limit, which would otherwise close a connection as it is reused.
   std::chrono::milliseconds idle_timeout = std::chrono::seconds(30);
   /// Follow up to this many same-origin redirects for buffered GETs. Zero disables.
@@ -269,7 +269,8 @@ public:
   static Task<Client> create(ClientOptions options);
 
   /// Own a request by value. HTTP/1.1 retires a failed transport; cancellation
-  /// normally resets only the affected HTTP/2 stream. No automatic failure retry.
+  /// normally resets only the affected HTTP/2 stream. A failed request is never retried,
+  /// but the next one opens a new connection if the last was lost.
   Task<Response> request(Request request);
 
   /// GET an owned origin-form path on this connection.

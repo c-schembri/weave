@@ -450,11 +450,14 @@ static Task<void> bounded(std::string url)
   if (!oversized) {
     CHECK(oversized.error() == std::errc::message_size);
   }
-  auto again = co_await as_result(client.get("/"));
-  CHECK(!again);
-  if (!again) {
-    CHECK(again.error() == std::errc::not_connected);
-  }
+  auto again = co_await client.get("/");
+  CHECK(again.body == "new");
+}
+
+static Task<void> two_replies(TcpListener &listener)
+{
+  co_await reply(listener, "HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello");
+  co_await reply(listener, "HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nnew");
 }
 
 TEST_CASE("An over-budget reply retires the connection before another request")
@@ -469,9 +472,7 @@ TEST_CASE("An over-budget reply retires the connection before another request")
   if (!listener) {
     return;
   }
-  auto pair = when_all(
-    reply(*listener, "HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello"),
-    bounded(origin(*listener)));
+  auto pair = when_all(two_replies(*listener), bounded(origin(*listener)));
   CHECK(bool(ctx->run(timeout(3s, std::move(pair)))));
 }
 

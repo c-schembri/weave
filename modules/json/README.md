@@ -34,7 +34,9 @@ offset.
 
 ## Good To Know
 
-- Unknown fields fail. Missing fields keep their existing or default value.
+- Unknown fields fail. To skip them, for example when another service may add fields, pass
+  `weave::json::ignore_unknown` after the text.
+- Missing fields keep their existing or default value.
 - A failed call can leave the value or output partly filled.
 - `string_view` fields point into the input text, so keep it alive.
 - Don't read into, or write over, memory the value itself uses.

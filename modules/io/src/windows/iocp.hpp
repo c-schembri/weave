@@ -23,15 +23,36 @@ struct TimerRecord {
   std::size_t index = std::numeric_limits<std::size_t>::max();
 };
 
+// Posts to a completion port when a nearby deadline passes. Port wait timeouts end on a system tick,
+// up to 16 ms late. Unsupported systems report unavailable and keep using the wait timeout.
+class PreciseTimer {
+public:
+  PreciseTimer() = default;
+  PreciseTimer(const PreciseTimer &) = delete;
+  ~PreciseTimer();
+
+  bool available() noexcept;
+  void arm(HANDLE port, std::chrono::steady_clock::time_point deadline) noexcept;
+  void fired() noexcept;
+
+private:
+  static constexpr auto idle = std::chrono::steady_clock::time_point::max();
+  HANDLE timer_ = nullptr;
+  HANDLE packet_ = nullptr;
+  std::chrono::steady_clock::time_point armed_ = idle;
+  bool opened_ = false;
+};
+
 struct TimerQueue {
   std::mutex mutex;
   std::vector<TimerRecord *> heap;
+  PreciseTimer precise;
 
   void insert(TimerRecord &timer);
   void remove(TimerRecord &timer) noexcept;
   void swap(std::size_t a, std::size_t b) noexcept;
   void repair(std::size_t index) noexcept;
-  DWORD wait_time() noexcept;
+  DWORD wait_time(HANDLE port) noexcept;
   bool dispatch_due() noexcept;
 };
 

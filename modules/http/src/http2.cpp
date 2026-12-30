@@ -96,6 +96,11 @@ struct Session {
     return NGHTTP2_ERR_CALLBACK_FAILURE;
   }
 
+  bool accepting() const noexcept
+  {
+    return !goaway && !eof && !error && !closing && nghttp2_session_check_request_allowed(native);
+  }
+
   void advance()
   {
     if (idle_timeout.count()) {
@@ -898,6 +903,12 @@ void abort2(Session &session) noexcept
   session.stop.cancel();
 }
 
+bool usable2(Session &session) noexcept
+{
+  std::lock_guard lock(session.mutex);
+  return session.accepting();
+}
+
 Task<void> finish2(Session &session)
 {
   {
@@ -946,7 +957,7 @@ std::pair<i32, Exchange *> submit(Session &session, const Origin &origin, Reques
   i32 id = -1;
   {
     std::lock_guard lock(session.mutex);
-    if (!session.goaway && !session.eof && !session.error && !session.closing) {
+    if (session.accepting()) {
       id = nghttp2_submit_request2(session.native, nullptr, fields.data(), fields.size(), provider, nullptr);
       if (id > 0) {
         item = &session.streams[id];

@@ -124,7 +124,12 @@ struct Client::State {
   std::vector<Idle> idle;
   detail::CookieJar cookies;
   std::unique_ptr<Semaphore> capacity;
+  // Set by create() when HTTP/2 was selected; replacement connections keep that version.
+  bool multiplexed = false;
   detail::SessionPtr session;
+  std::size_t session_calls = 0;
+  Clock::time_point session_used;
+  Semaphore reconnect{1};
   std::mutex mutex;
   std::size_t active = 0;
   bool closed = false;
@@ -173,43 +178,93 @@ struct Client::State {
     co_return stream;
   }
 
+  // Keeps an HTTP/2 session alive for one call, even if later calls have moved to a replacement.
+  struct SessionLease {
+    State &state;
+    detail::SessionPtr session;
+
+    ~SessionLease()
+    {
+      if (!session) {
+        return;
+      }
+      std::lock_guard lock(state.mutex);
+      --state.session_calls;
+      state.session_used = Clock::now();
+    }
+  };
+
+  bool expired(Clock::time_point used) const
+  {
+    return options.idle_timeout.count() && Clock::now() - used >= options.idle_timeout;
+  }
+
+  bool take_session(SessionLease &lease)
+  {
+    std::lock_guard lock(mutex);
+    const bool stale = !session_calls && expired(session_used);
+    if (stale || !detail::usable2(*session)) {
+      return false;
+    }
+    ++session_calls;
+    lease.session = session;
+    return true;
+  }
+
+  Task<void> checkout(SessionLease &lease)
+  {
+    if (take_session(lease)) {
+      co_return;
+    }
+    // Calls that arrive together share one replacement.
+    auto permit = co_await reconnect.acquire();
+    if (take_session(lease)) {
+      co_return;
+    }
+    auto stream = co_await connect();
+    auto selected = protocol(*stream, Version::http2);
+    if (!selected) {
+      co_await fail(selected.error());
+    }
+    auto next = detail::connect2(std::move(stream), options.limits);
+    if (!next) {
+      co_await fail(next.error());
+    }
+
+    std::lock_guard lock(mutex);
+    if (!session_calls) {
+      detail::abort2(*session);
+    }
+    session = std::move(*next);
+    ++session_calls;
+    lease.session = session;
+  }
+
   struct Lease {
     State &state;
     std::unique_ptr<detail::Stream> stream;
 
-    bool replace_retired = false;
-
     ~Lease()
     {
-      if (!stream) {
+      if (!stream || stream->retired) {
         return;
       }
       std::lock_guard lock(state.mutex);
-      if (!stream->retired) {
-        state.idle.push_back({std::move(stream), Clock::now()});
-      } else if (!replace_retired && state.options.max_connections == 1 && !state.options.redirects) {
-        state.closed = true;
-      }
+      state.idle.push_back({std::move(stream), Clock::now()});
     }
   };
 
   Task<void> checkout(Lease &lease)
   {
-    bool retired;
     {
       std::lock_guard lock(mutex);
-      retired = closed;
       if (!idle.empty()) {
         auto &slot = idle.back();
-        auto age = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - slot.returned);
-        if (!options.idle_timeout.count() || age < options.idle_timeout) {
+        if (!expired(slot.returned)) {
           lease.stream = std::move(slot.stream);
         }
         idle.pop_back();
       }
-    }
-    if (retired) {
-      co_await fail(std::errc::not_connected);
     }
     if (!lease.stream) {
       lease.stream = co_await connect();
@@ -257,8 +312,10 @@ struct Client::State {
       co_await fail(std::errc::message_size);
     }
     Response response;
-    if (session) {
-      response = co_await detail::exchange2(*session, origin, request);
+    if (multiplexed) {
+      SessionLease lease{*this, {}};
+      co_await checkout(lease);
+      response = co_await detail::exchange2(*lease.session, origin, request);
     } else {
       Lease lease{*this, {}};
       co_await checkout(lease);
@@ -277,10 +334,11 @@ struct ResponseStream::State {
     Client::State::Operation operation;
     std::optional<Semaphore::Permit> permit;
     Client::State::Lease lease;
+    Client::State::SessionLease session;
     std::unique_ptr<detail::Reader> reader;
 
     explicit Resources(std::shared_ptr<Client::State> client)
-        : owner(std::move(client)), operation{*owner}, lease{*owner, {}, true}
+        : owner(std::move(client)), operation{*owner}, lease{*owner, {}}, session{*owner, {}}
     {
     }
   };
@@ -357,8 +415,9 @@ Task<ResponseStream> Client::open(std::string target, Headers headers)
   if (!state_->attach_cookies(request)) {
     co_await fail(std::errc::message_size);
   }
-  if (state_->session) {
-    resources.reader = co_await detail::open2(*state_->session, state_->origin, request, state->head);
+  if (state_->multiplexed) {
+    co_await state_->checkout(resources.session);
+    resources.reader = co_await detail::open2(*resources.session.session, state_->origin, request, state->head);
   } else {
     co_await state_->checkout(resources.lease);
     resources.reader = co_await detail::open1(*resources.lease.stream, state_->origin, request, limits, state->head);
@@ -414,7 +473,9 @@ Task<Client> Client::create(ClientOptions options)
     if (!session) {
       co_await fail(session.error());
     }
+    state->multiplexed = true;
     state->session = std::move(*session);
+    state->session_used = State::Clock::now();
     state->capacity = std::make_unique<Semaphore>(state->options.limits.streams);
   } else {
     state->idle.push_back({std::move(stream), State::Clock::now()});
@@ -439,7 +500,7 @@ Task<std::vector<Response>> Client::batch(std::vector<Request> requests)
   }
 
   std::vector<Response> responses(requests.size());
-  if (!state_->session) {
+  if (!state_->multiplexed) {
     for (std::size_t i = 0; i < requests.size(); ++i) {
       responses[i] = co_await request(std::move(requests[i]));
     }
@@ -478,7 +539,7 @@ Task<void> Client::close()
   if (busy) {
     co_await fail(std::errc::operation_in_progress);
   }
-  if (state.session) {
+  if (state.multiplexed) {
     co_await detail::finish2(*state.session);
   }
   for (auto &entry : state.idle) {

@@ -23,6 +23,7 @@ if(WEAVE_BUILD_TESTS)
 
   add_executable(weave_mysql_live_tests tests/live.cpp)
   target_link_libraries(weave_mysql_live_tests PRIVATE weave::mysql)
+  weave_no_exceptions(weave_mysql_live_tests)
   weave_tls_runtime(weave_mysql_live_tests)
   if(TARGET weave_runtime)
     target_link_libraries(weave_mysql_live_tests PRIVATE weave::runtime)

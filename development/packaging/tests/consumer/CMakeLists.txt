@@ -1,7 +1,6 @@
 cmake_minimum_required(VERSION 3.25)
 project(weave_consumer LANGUAGES CXX)
 if(MSVC)
-  string(REPLACE "/EHsc" "" CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
   set(CMAKE_VS_GLOBALS "VcpkgEnabled=false;VcpkgApplocalDeps=false")
 endif()
 
@@ -75,6 +74,13 @@ string(TOUPPER "${WEAVE_COMPONENT}" component_define)
 target_compile_definitions(consumer PRIVATE WEAVE_USE_${component_define}=1)
 add_test(NAME installed_consumer COMMAND consumer)
 set_tests_properties(installed_consumer PROPERTIES TIMEOUT 15)
+
+# Weave is built without exceptions, but must not change how a consumer is built.
+add_executable(exceptions_consumer exceptions.cpp)
+target_link_libraries(exceptions_consumer PRIVATE weave::${WEAVE_COMPONENT})
+weave_copy_runtime_dlls(exceptions_consumer)
+add_test(NAME installed_exceptions_consumer COMMAND exceptions_consumer)
+set_tests_properties(installed_exceptions_consumer PROPERTIES TIMEOUT 15)
 
 if("database" IN_LIST WEAVE_EXPECTED_MODULES)
   add_executable(migration_consumer migration_manifest.cpp)

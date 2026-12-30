@@ -13,12 +13,29 @@ Result<T> read_json(const Request &request, weave::json::Failure *failure = null
   return weave::json::read<T>(request.body, failure);
 }
 
+/// Decode a buffered request as above, skipping unknown fields.
+template <class T>
+Result<T> read_json(const Request &request, weave::json::IgnoreUnknown policy, weave::json::Failure *failure = nullptr)
+{
+  return weave::json::read<T>(request.body, policy, failure);
+}
+
 /// Decode a buffered response synchronously regardless of status or Content-Type.
 /// Any views in T borrow the unchanged body. Check HTTP status separately.
 template <class T>
 Result<T> read_json(const Response &response, weave::json::Failure *failure = nullptr)
 {
   return weave::json::read<T>(response.body, failure);
+}
+
+/// Decode a buffered response as above, skipping unknown fields.
+template <class T>
+Result<T> read_json(
+  const Response &response,
+  weave::json::IgnoreUnknown policy,
+  weave::json::Failure *failure = nullptr)
+{
+  return weave::json::read<T>(response.body, policy, failure);
 }
 
 /// Synchronously serialize a value into an owning application/json response.

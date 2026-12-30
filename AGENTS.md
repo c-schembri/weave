@@ -5,6 +5,8 @@
   through its queue, and retain cancelled operations until both native and
   cancellation CQEs drain. Linux shared I/O layout is explicitly unsupported.
 - C++23, CMake, exceptions disabled. Public asynchronous type is Task<T>.
+  Exception flags stay private to in-tree targets through weave_no_exceptions; never export
+  them to consumers, which may use exceptions in their own code.
 - Task<T> means asynchronous T or std::error_code; participating awaits propagate
   errors automatically. Use as_result() for recovery and Result<T> at synchronous
   boundaries. Never introduce throwing operational APIs or a legacy Async layer.
@@ -141,7 +143,8 @@
   extend ordinary body-local lifetimes past successful co_return; explicitly join borrowers.
 - Timers belong to IO, use steady-clock deadlines and nearest-deadline waits, and route
   resumptions through existing executor/affinity machinery. Do not introduce timer threads
-  or periodic polling. Timeouts cancel and drain losers; they are not hard deadlines for
+  or periodic polling. On Windows, nearby deadlines post to the port through a high-resolution
+  timer; distant ones only shorten the port wait, so cancelled timeouts cost nothing extra. Timeouts cancel and drain losers; they are not hard deadlines for
   uncooperative CPU work or foreign awaiters.
 - Common addresses/endpoints and async DNS belong to IO, not TCP or Runtime.
   Keep public headers free of native types. Numeric input must bypass DNS;

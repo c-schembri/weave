@@ -14,6 +14,54 @@ namespace {
 
 constexpr ULONG_PTR posted_key = 1;
 constexpr ULONG_PTR wake_key = 2;
+constexpr ULONG_PTR timer_key = 3;
+
+#ifndef CREATE_WAITABLE_TIMER_HIGH_RESOLUTION
+#define CREATE_WAITABLE_TIMER_HIGH_RESOLUTION 0x00000002
+#endif
+
+// Waits further away than this end early, then arm the precise timer for the remainder.
+constexpr auto precise_window = std::chrono::milliseconds(32);
+constexpr auto precise_margin = std::chrono::milliseconds(20);
+
+// Documented ntdll entry points without an import library declaration.
+struct WaitPackets {
+  using Create = LONG(NTAPI *)(HANDLE *, ACCESS_MASK, void *);
+  using Associate = LONG(NTAPI *)(HANDLE, HANDLE, HANDLE, void *, void *, LONG, ULONG_PTR, BOOLEAN *);
+  using Cancel = LONG(NTAPI *)(HANDLE, BOOLEAN);
+
+  Create create = nullptr;
+  Associate associate = nullptr;
+  Cancel cancel = nullptr;
+
+  WaitPackets() noexcept
+  {
+    const auto library = GetModuleHandleW(L"ntdll.dll");
+    if (!library) {
+      return;
+    }
+    create = find<Create>(library, "NtCreateWaitCompletionPacket");
+    associate = find<Associate>(library, "NtAssociateWaitCompletionPacket");
+    cancel = find<Cancel>(library, "NtCancelWaitCompletionPacket");
+  }
+
+  template <class F>
+  static F find(HMODULE library, const char *name) noexcept
+  {
+    return reinterpret_cast<F>(reinterpret_cast<void *>(GetProcAddress(library, name)));
+  }
+
+  explicit operator bool() const noexcept
+  {
+    return create && associate && cancel;
+  }
+};
+
+const WaitPackets &wait_packets() noexcept
+{
+  static const WaitPackets packets;
+  return packets;
+}
 
 Error win_error(DWORD code)
 {
@@ -21,6 +69,71 @@ Error win_error(DWORD code)
 }
 
 } // namespace
+
+detail::PreciseTimer::~PreciseTimer()
+{
+  if (packet_) {
+    wait_packets().cancel(packet_, TRUE);
+    CloseHandle(packet_);
+  }
+  if (timer_) {
+    CloseHandle(timer_);
+  }
+}
+
+bool detail::PreciseTimer::available() noexcept
+{
+  if (opened_) {
+    return packet_ != nullptr;
+  }
+  opened_ = true;
+  if (!wait_packets()) {
+    return false;
+  }
+
+  // Requires Windows 10 1803 or later.
+  timer_ = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
+  if (!timer_) {
+    return false;
+  }
+  HANDLE packet = nullptr;
+  if (wait_packets().create(&packet, GENERIC_ALL, nullptr) >= 0) {
+    packet_ = packet;
+  }
+  return packet_ != nullptr;
+}
+
+void detail::PreciseTimer::arm(HANDLE port, std::chrono::steady_clock::time_point deadline) noexcept
+{
+  // An earlier wake-up only repeats the wait, so replacing short timers does not rearm each time.
+  if (armed_ <= deadline) {
+    return;
+  }
+  armed_ = idle;
+
+  // Pending means the previous wake-up is being delivered. It will repeat the wait.
+  constexpr LONG pending = 0x103;
+  if (wait_packets().cancel(packet_, TRUE) == pending) {
+    return;
+  }
+
+  using Ticks = std::chrono::duration<LONGLONG, std::ratio<1, 10'000'000>>;
+  const auto remaining = std::chrono::ceil<Ticks>(deadline - std::chrono::steady_clock::now()).count();
+  LARGE_INTEGER due;
+  due.QuadPart = -std::max<LONGLONG>(remaining, 1);
+  if (!SetWaitableTimer(timer_, &due, 0, nullptr, nullptr, FALSE)) {
+    return;
+  }
+  auto *key = reinterpret_cast<void *>(timer_key);
+  if (wait_packets().associate(packet_, port, timer_, key, nullptr, 0, 0, nullptr) >= 0) {
+    armed_ = deadline;
+  }
+}
+
+void detail::PreciseTimer::fired() noexcept
+{
+  armed_ = idle;
+}
 
 void detail::TimerQueue::swap(std::size_t a, std::size_t b) noexcept
 {
@@ -73,7 +186,7 @@ void detail::TimerQueue::remove(TimerRecord &timer) noexcept
   }
 }
 
-DWORD detail::TimerQueue::wait_time() noexcept
+DWORD detail::TimerQueue::wait_time(HANDLE port) noexcept
 {
   std::lock_guard lock(mutex);
   if (heap.empty()) {
@@ -83,7 +196,17 @@ DWORD detail::TimerQueue::wait_time() noexcept
   if (remaining <= std::chrono::steady_clock::duration::zero()) {
     return 0;
   }
-  const auto milliseconds = std::chrono::ceil<std::chrono::milliseconds>(remaining).count();
+
+  auto timeout = remaining;
+  if (precise.available()) {
+    if (remaining > precise_window) {
+      timeout -= precise_margin;
+    } else {
+      // The timeout below still applies if arming fails.
+      precise.arm(port, heap.front()->deadline);
+    }
+  }
+  const auto milliseconds = std::chrono::ceil<std::chrono::milliseconds>(timeout).count();
   return static_cast<DWORD>(std::min(milliseconds, static_cast<decltype(milliseconds)>(INFINITE - 1)));
 }
 
@@ -596,7 +719,7 @@ void Context::poll(bool wait)
     impl_->completions_.data(),
     static_cast<ULONG>(impl_->completions_.size()),
     &count,
-    wait && !dispatched ? detail::IoAccess::timers(*this).wait_time() : 0,
+    wait && !dispatched ? detail::IoAccess::timers(*this).wait_time(impl_->port_) : 0,
     impl_->domain_ ? TRUE : FALSE);
   detail::trace(detail::TraceEvent::io_wait_end, this, count);
   if (!dequeued) {
@@ -624,6 +747,13 @@ void Context::poll(bool wait)
   for (ULONG i = 0; i < count; ++i) {
     const auto entry = impl_->completions_[i];
     if (entry.lpCompletionKey == wake_key) {
+      continue;
+    }
+
+    if (entry.lpCompletionKey == timer_key) {
+      auto &timers = detail::IoAccess::timers(*this);
+      std::lock_guard lock(timers.mutex);
+      timers.precise.fired();
       continue;
     }
 

@@ -196,6 +196,8 @@ struct Session;
 using SessionPtr = std::shared_ptr<Session>;
 Result<SessionPtr> connect2(std::unique_ptr<Stream> stream, Limits limits);
 void abort2(Session &session) noexcept;
+// False once the peer or a failure has stopped the session from accepting another request.
+bool usable2(Session &session) noexcept;
 Task<void> finish2(Session &session);
 Task<std::unique_ptr<Reader>> open2(Session &session, const Origin &origin, Request &request, Response &head);
 Task<Response> exchange2(Session &session, const Origin &origin, Request &request);

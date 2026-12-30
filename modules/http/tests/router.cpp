@@ -176,6 +176,10 @@ static Task<http::Response> save_user(http::Request &request)
 {
   CHECK(http::header(request.headers, "Content-Type") == "application/json");
   auto user = http::read_json<User>(request);
+  http::Request extended;
+  extended.body = R"({"unknown":1})";
+  CHECK_FALSE(bool(http::read_json<User>(extended)));
+  CHECK(bool(http::read_json<User>(extended, json::ignore_unknown)));
   if (!user) {
     co_return http::text("Bad input", 400);
   }

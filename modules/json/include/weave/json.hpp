@@ -24,6 +24,10 @@ struct ReadPolicy : glz::opts {
   bool validate_utf8 = true;
 };
 
+struct LenientPolicy : ReadPolicy {
+  bool error_on_unknown_keys = false;
+};
+
 class Category final : public std::error_category {
 public:
   const char *name() const noexcept override
@@ -59,6 +63,11 @@ inline Result<void> status(glz::error_ctx error, Failure *failure)
 
 } // namespace detail
 
+/// Pass ignore_unknown to read to skip fields that the target type does not declare, at every depth.
+struct IgnoreUnknown {};
+
+inline constexpr IgnoreUnknown ignore_unknown{};
+
 /// Synchronously decode a complete UTF-8 document into existing storage; failure may leave partial updates.
 /// Unknown keys fail; absent keys retain existing values. Glaze customization is supported without Weave metadata.
 /// Views into input remain borrowed. This does not add protocol-specific duplicate-key or allocation budgets.
@@ -69,12 +78,31 @@ Result<void> read(T &value, std::string_view input, Failure *failure = nullptr)
   return detail::status(glz::read<detail::ReadPolicy{}>(value, input), failure);
 }
 
+/// Decode as above, but skip unknown keys. Skipped values must still be valid JSON.
+template <class T>
+Result<void> read(T &value, std::string_view input, IgnoreUnknown, Failure *failure = nullptr)
+{
+  return detail::status(glz::read<detail::LenientPolicy{}>(value, input), failure);
+}
+
 /// Decode into a new value-initialized object. All work is synchronous; borrowed fields still borrow input.
 template <class T>
 Result<T> read(std::string_view input, Failure *failure = nullptr)
 {
   T value{};
   auto parsed = read(value, input, failure);
+  if (!parsed) {
+    return std::unexpected(parsed.error());
+  }
+  return value;
+}
+
+/// Decode into a new value-initialized object, skipping unknown keys.
+template <class T>
+Result<T> read(std::string_view input, IgnoreUnknown, Failure *failure = nullptr)
+{
+  T value{};
+  auto parsed = read(value, input, ignore_unknown, failure);
   if (!parsed) {
     return std::unexpected(parsed.error());
   }

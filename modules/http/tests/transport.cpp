@@ -1045,3 +1045,125 @@ TEST_CASE("Content builders reject injection and preserve binary fields")
 }
 
 } // namespace
+
+// Accepts one connection at a time, so a client that opens too many is left waiting.
+struct Reconnecting {
+  http::ServerOptions options{.idle_timeout = 0ms};
+  int accepted = 0;
+  int ended = 0;
+
+  Task<void> serve(TcpListener &listener, int connections)
+  {
+    for (int i = 0; i < connections; ++i) {
+      auto stream = co_await listener.accept();
+      ++accepted;
+      static_cast<void>(co_await as_result(http::serve_connection(std::move(stream), Limited::handle, options)));
+      ++ended;
+    }
+  }
+
+  Task<void> lost(int connections) const
+  {
+    while (ended < connections) {
+      co_await sleep_for(5ms);
+    }
+  }
+
+  template <class Peer>
+  void run(http::Version version, int connections, Peer peer)
+  {
+    INFO("version=" << static_cast<int>(version));
+    options.version = version;
+    auto ctx = Context::create();
+    REQUIRE(bool(ctx));
+    if (!ctx) {
+      return;
+    }
+    auto listener = tcp::listen(*ctx, "127.0.0.1", 0);
+    REQUIRE(bool(listener));
+    if (!listener) {
+      return;
+    }
+    http::ClientOptions client;
+    client.base_url = "http://127.0.0.1:" + std::to_string(listener->local_port());
+    client.version = version;
+    auto result = ctx->run(timeout(5s, when_all(serve(*listener, connections), peer(std::move(client)))));
+    if (!result) {
+      FAIL_CHECK(result.error().message());
+    }
+    CHECK(accepted == connections);
+  }
+};
+
+TEST_CASE("A client opens a new connection for the request after a lost one")
+{
+  for (auto version : versions) {
+    Reconnecting server;
+    server.options.idle_timeout = 60ms;
+    server.run(version, 2, [&](http::ClientOptions options) -> Task<void> {
+      options.idle_timeout = 0ms;
+      auto client = co_await http::Client::create(std::move(options));
+      auto first = co_await client.get("/first");
+      CHECK(first.body == "/first");
+      co_await server.lost(1);
+
+      // The loss is only noticed by a request. It must fail rather than being sent twice.
+      auto failed = co_await as_result(client.get("/failed"));
+      CHECK_FALSE(bool(failed));
+      auto second = co_await client.get("/second");
+      CHECK(second.body == "/second");
+      auto third = co_await client.get("/third");
+      CHECK(third.body == "/third");
+      co_await client.close();
+    });
+  }
+}
+
+TEST_CASE("A client replaces an idle connection before the next request")
+{
+  for (auto version : versions) {
+    Reconnecting server;
+    server.run(version, 2, [&](http::ClientOptions options) -> Task<void> {
+      options.idle_timeout = 40ms;
+      auto client = co_await http::Client::create(std::move(options));
+      auto first = co_await client.get("/first");
+      CHECK(first.body == "/first");
+      co_await sleep_for(60ms);
+      CHECK(server.accepted == 1);
+      auto second = co_await client.get("/second");
+      CHECK(second.body == "/second");
+      co_await client.close();
+    });
+  }
+}
+
+TEST_CASE("HTTP/2 calls share one replacement and leave an active stream alone")
+{
+  Reconnecting server;
+  server.run(http::Version::http2, 2, [&](http::ClientOptions options) -> Task<void> {
+    options.idle_timeout = 40ms;
+    auto client = co_await http::Client::create(std::move(options));
+    {
+      // An open stream keeps its connection in use beyond the idle limit.
+      auto quiet = co_await client.open("/quiet");
+      co_await sleep_for(60ms);
+      auto sibling = co_await client.get("/sibling");
+      CHECK(sibling.body == "/sibling");
+      std::array<std::byte, 8> buffer;
+      auto count = co_await quiet.read(buffer);
+      CHECK(count == 1);
+      auto end = co_await quiet.read(buffer);
+      CHECK(end == 0);
+      CHECK(server.accepted == 1);
+    }
+    co_await sleep_for(60ms);
+
+    std::vector<http::Request> requests(8);
+    auto responses = co_await client.batch(std::move(requests));
+    CHECK(responses.size() == 8);
+    for (const auto &response : responses) {
+      CHECK(response.status == 200);
+    }
+    co_await client.close();
+  });
+}

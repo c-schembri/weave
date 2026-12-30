@@ -96,10 +96,10 @@ static weave::Task<void> qualify_scope(weave::mysql::Options options)
     verify(retained["data"].bytes() == payload, "moved pooled row survives packet reuse and result mutation");
   }
   {
-    auto stream = co_await packet_statement.stream_borrowed(packet_parameters);
-    auto retained = co_await stream.next();
+    auto row_stream = co_await packet_statement.stream_borrowed(packet_parameters);
+    auto retained = co_await row_stream.next();
     verify(retained && (*retained)["data"].bytes() == payload, "large streamed row");
-    verify(!(co_await stream.next()), "stream terminal packet");
+    verify(!(co_await row_stream.next()), "stream terminal packet");
     co_await db.execute("SELECT REPEAT('q', 65536) AS data");
     verify((*retained)["data"].bytes() == payload, "streamed row survives packet reuse");
   }

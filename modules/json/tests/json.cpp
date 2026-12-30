@@ -3,6 +3,7 @@
 #include <weave/json.hpp>
 #include <array>
 #include <optional>
+#include <vector>
 
 struct Shipment {
   int id = 0;
@@ -120,5 +121,44 @@ TEST_CASE("JSON in-place decoding retains missing fields and owning decoding ini
   CHECK(empty.has_value());
   if (empty) {
     CHECK(empty->id == 0);
+  }
+}
+
+struct Consignment {
+  Shipment first;
+  std::vector<Shipment> rest;
+};
+
+TEST_CASE("JSON can skip unknown fields without accepting invalid documents")
+{
+  constexpr std::string_view
+    input = R"({"extra":{"deep":[1,"two",null]},"first":{"id":1,"new":true},"rest":[{"new":[],"id":2}],"later":-1.5})";
+  CHECK_FALSE(weave::json::read<Consignment>(input));
+  auto value = weave::json::read<Consignment>(input, weave::json::ignore_unknown);
+  REQUIRE(value);
+  if (!value || value->rest.size() != 1) {
+    FAIL("Known fields were lost");
+    return;
+  }
+  CHECK(value->first.id == 1);
+  CHECK(value->rest[0].id == 2);
+
+  Shipment existing{42, 3.5, true, "recipient"};
+  CHECK(weave::json::read(existing, R"({"unknown":0,"weight":7.5})", weave::json::ignore_unknown));
+  CHECK(existing.id == 42);
+  CHECK(existing.weight == 7.5);
+
+  const std::array malformed{
+    R"({"unknown":01})",
+    R"({"unknown":"\ud800"})",
+    "{\"unknown\":\"\xff\"}",
+    R"({"unknown":[1,]})",
+    R"({"unknown":1} trailing)",
+    R"({"id":"text"})"};
+  for (auto text : malformed) {
+    CAPTURE(text);
+    weave::json::Failure failure;
+    CHECK_FALSE(weave::json::read<Shipment>(text, weave::json::ignore_unknown, &failure));
+    CHECK(failure.error);
   }
 }
