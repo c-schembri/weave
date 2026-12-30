@@ -27,6 +27,8 @@ static_assert(std::same_as<decltype(std::declval<Text>().substr(0)), std::string
 static_assert(std::same_as<decltype(std::declval<Text>() + std::declval<Text>()), std::string>);
 static_assert(!std::convertible_to<const Text &, const std::string &>);
 static_assert(!std::convertible_to<const Text &, std::string>);
+static_assert(!std::convertible_to<const weave::pg::detail::ValueText &, const std::string &>);
+static_assert(!std::convertible_to<const weave::pg::detail::ValueText &, std::string>);
 using List = weave::pg::detail::ResultList<int>;
 static_assert(!std::convertible_to<const List &, const std::vector<int> &>);
 static_assert(!std::convertible_to<const List &, std::vector<int>>);

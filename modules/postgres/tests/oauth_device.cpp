@@ -222,7 +222,7 @@ int main()
     check(bool(fallback), "Provider default");
     options.client_secret = std::move(*fallback);
   }
-  if (mode == "request_basic" || mode == "missing_basic")
+  if (mode == "request_basic")
     options.client_auth = pg::OAuthClientAuth::client_secret_basic;
   if (mode == "request_post" || mode == "missing_post")
     options.client_auth = pg::OAuthClientAuth::client_secret_post;
@@ -268,7 +268,7 @@ int main()
     job->cancel();
     auto result = ctx->run(join(std::move(*job)));
     check(!result && result.error() == std::errc::operation_canceled, "Cancelled polling drains");
-  } else if (mode == "concurrent" || mode == "concurrent_secret") {
+  } else if (mode == "concurrent_secret") {
 #if defined(WEAVE_POSTGRES_TEST_RUNTIME)
     const std::array schedulers{weave::Scheduler::worker_affine, weave::Scheduler::work_stealing};
     for (auto scheduler : schedulers) {
@@ -294,7 +294,7 @@ int main()
   unsigned expected_prompts = 1;
   if (mode == "mismatch" || mode == "stale" || mode == "request_none" || mode.starts_with("missing_"))
     expected_prompts = 0;
-  if (mode == "concurrent" || mode == "concurrent_secret")
+  if (mode == "concurrent_secret")
     expected_prompts = 64;
   check(counts->prompts == expected_prompts, "Prompt count");
   std::cout << "native device provider passed " << mode << " prompts=" << counts->prompts << std::endl;

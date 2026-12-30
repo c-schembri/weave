@@ -616,10 +616,18 @@ TEST_CASE("Captured sessions cannot be offered after their lifetime expires")
 {
   PolicyCertificates certificates;
   const std::array versions{weave::TlsVersion::tls12, weave::TlsVersion::tls13};
+  // Native expiry is in whole seconds; allow capture to cross a second boundary safely.
+  constexpr auto lifetime = std::chrono::seconds{3};
+
+  struct Captured {
+    weave::TlsContext context;
+    weave::TlsSession session;
+  };
+
+  std::vector<Captured> captured;
+
   for (auto version : versions) {
     CAPTURE(version);
-    // Native expiry is in whole seconds; allow capture to cross a second boundary safely.
-    constexpr auto lifetime = std::chrono::seconds{3};
     auto server_context = weave::TlsContext::server(
       {.certificate_file = certificates.leaf,
         .private_key_file = certificates.private_key,
@@ -655,11 +663,15 @@ TEST_CASE("Captured sessions cannot be offered after their lifetime expires")
     if (!session)
       return;
 
-    // OpenSSL session expiry uses wall-clock seconds, not Context's timer clock.
-    std::this_thread::sleep_for(lifetime + std::chrono::milliseconds{100});
-    CHECK_FALSE(session->available());
-    CHECK(session->remaining().count() == 0);
-    auto expired = weave::detail::TlsEngine::create(*client_context, false, "localhost", &*session);
+    captured.push_back({*client_context, std::move(*session)});
+  }
+
+  // OpenSSL session expiry uses wall-clock seconds, not Context's timer clock.
+  std::this_thread::sleep_for(lifetime + std::chrono::milliseconds{100});
+  for (auto &[context, session] : captured) {
+    CHECK_FALSE(session.available());
+    CHECK(session.remaining().count() == 0);
+    auto expired = weave::detail::TlsEngine::create(context, false, "localhost", &session);
     CHECK_FALSE(expired);
     if (!expired)
       CHECK(expired.error() == weave::TlsError::session_rejected);

@@ -153,6 +153,13 @@ Text supports formatting/hash; substring and concatenation produce independent
 std::string values, including embedded NUL bytes. Ordinary views retain source
 lifetime requirements; an arena does not extend them. ResultSet is not an aggregate.
 
+Each decoded Row keeps one packed copy of its message, and `Value::data` refers into
+it. Moving a Row moves that storage. Copying a Row, or copying or moving a Value or its
+text out of one, owns separate bytes, so an extracted value does not retain the
+whole result, and moving a Value out of a decoded Row costs a copy. Text in a
+Value supports assignment and in-place byte edits, but not appending or resizing;
+convert it to `std::string` first.
+
 `memory_size()` reports reachable counted backing requests, including pool objects,
 allocation headers/padding, container/proxy requests and result-local event records.
 It is not capacity, allocator usable size, RSS or exclusive ownership across results.

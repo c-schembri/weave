@@ -174,7 +174,7 @@ static weave::Task<void> wait_pending(Pool &pool)
     co_await weave::sleep_for(1ms);
 }
 
-static weave::Task<void> capacity()
+static weave::Task<void> capacity(bool expire)
 {
   auto listener = co_await weave::tcp::listen("127.0.0.1", 0);
 
@@ -225,11 +225,13 @@ static weave::Task<void> capacity()
 
     auto first = co_await pool.acquire();
     auto second = co_await pool.acquire();
-    auto timed = co_await weave::as_result(pool.acquire());
-    CHECK_FALSE(timed);
-    if (!timed)
-      CHECK(timed.error() == std::errc::timed_out);
-    CHECK(pool.stats().pending == 0);
+    if (expire) {
+      auto timed = co_await weave::as_result(pool.acquire());
+      CHECK_FALSE(timed);
+      if (!timed)
+        CHECK(timed.error() == std::errc::timed_out);
+      CHECK(pool.stats().pending == 0);
+    }
 
     auto cancel = [&](weave::TaskScope &children) -> weave::Task<void> {
       auto job = children.spawn(pool.acquire());
@@ -280,7 +282,7 @@ static weave::Task<void> capacity()
 
 TEST_CASE("Redis pool bounds admission, drains wait cancellation and wakes waiters without revoking current leases")
 {
-  run(capacity());
+  run(capacity(true));
 }
 
 static weave::Task<void> expiry(bool lifetime)
@@ -766,7 +768,7 @@ std::vector<weave::Task<void>> redis_test::pool_scenarios()
 {
   std::vector<weave::Task<void>> tasks;
   tasks.reserve(5);
-  tasks.push_back(capacity());
+  tasks.push_back(capacity(false)); // One Context run waits out the deadline.
   tasks.push_back(reuse(Protocol::resp3));
   tasks.push_back(close_during_setup());
   tasks.push_back(cancellation(1));

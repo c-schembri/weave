@@ -77,7 +77,13 @@ static weave::Task<void> session(weave::Context &ctx, pg::Options options, std::
     check(submitted.has_value());
     job.emplace(std::move(*submitted));
   }
-  auto result = job ? co_await weave::as_result(std::move(*job)) : co_await weave::as_result(std::move(operation));
+  // GCC 15 runs both arms of a conditional expression when each contains co_await.
+  std::optional<weave::Result<pg::Connection>> outcome;
+  if (job)
+    outcome.emplace(co_await weave::as_result(std::move(*job)));
+  else
+    outcome.emplace(co_await weave::as_result(std::move(operation)));
+  auto &result = *outcome;
   if (scenario == "scram_cancel")
     check(!result && result.error() == std::errc::operation_canceled);
   if (scenario.starts_with("reset")) {

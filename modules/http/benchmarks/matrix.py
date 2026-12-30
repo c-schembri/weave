@@ -26,6 +26,12 @@ TRANSFERS = {
     "tls64k": (65536, True, 128, 1024),
     "tcp1m": (1048576, False, 16, 128),
     "tls1m": (1048576, True, 16, 128),
+    "tcp4m": (4194304, False, 16, 128),
+    "tls4m": (4194304, True, 16, 128),
+    "stream-tcp1m": (1048576, False, 16, 128),
+    "stream-tls1m": (1048576, True, 16, 128),
+    "stream-tcp4m": (4194304, False, 16, 128),
+    "stream-tls4m": (4194304, True, 16, 128),
 }
 
 
@@ -68,6 +74,8 @@ def schedule(counts, repetitions, batch=False, variant=None):
                 peers = ["before", "current", "curl", "go", "dotnet"]
                 if variant in TRANSFERS:
                     peers.append("before_pair")
+                    if variant.startswith("stream-"):
+                        peers.append("current_on_before")
                 if version == 1 and not variant:
                     peers.append("python")
             rng.shuffle(peers)
@@ -82,6 +90,7 @@ def sample(exes, masks, clients, version, servers, peer, smoke, batch, variant=N
     if lanes % workers:
         raise ValueError("load cannot be distributed evenly")
     transfer = variant in TRANSFERS
+    streaming = transfer and variant.startswith("stream-")
     size, secure = 32, False
     if transfer:
         size, secure, warm, count = TRANSFERS[variant]
@@ -99,6 +108,8 @@ def sample(exes, masks, clients, version, servers, peer, smoke, batch, variant=N
     client = peer if single else "go"
     if peer == "before_pair":
         client = server = "before"
+    elif peer == "current_on_before":
+        client, server = "current", "before"
     server_env = dict(os.environ, GOMAXPROCS="1")
     client_mask = clients & -clients if single else clients
     client_env = dict(os.environ, GOMAXPROCS=str(client_mask.bit_count()),
@@ -111,6 +122,8 @@ def sample(exes, masks, clients, version, servers, peer, smoke, batch, variant=N
                        str(warm * width), str(count * width)]
             if transfer:
                 command += [str(size), "tls" if secure else "-"]
+                if streaming:
+                    command.append("stream")
             proc = stack.enter_context(launch(command, server_env, mask))
             port = proc.stdout.readline().strip()
             if not port.isdecimal() or not 0 < int(port) <= 65535:
@@ -136,6 +149,8 @@ def sample(exes, masks, clients, version, servers, peer, smoke, batch, variant=N
             command = [exes[client], role, str(version), targets, *timing]
         if transfer:
             command += [str(size), ca]
+            if streaming:
+                command.append("stream")
         with launch(command, client_env, client_mask) as load:
             data, _ = load.communicate(timeout=25)
             if load.returncode:
@@ -150,7 +165,7 @@ def sample(exes, masks, clients, version, servers, peer, smoke, batch, variant=N
         if not all(math.isfinite(v) and v > 0 for v in (rate, median, tail)) or median > tail:
             raise ValueError(f"bad measurement: {data!r}")
         return dict(req_s=rate, p50_us=median, p99_us=tail, warmup=warm, iterations=count,
-                    lanes=lanes, width=width, size=size, tls=secure)
+                    lanes=lanes, width=width, size=size, tls=secure, streaming=streaming)
 
 
 def digest(path):
@@ -177,13 +192,16 @@ def main():
     hashes["dotnet_impl"] = digest(exes["dotnet"].with_suffix(".dll"))
     for name in ("before", "current"):
         hashes[name + "_archive"] = digest(root / (name + "-install/lib/weave_http.lib"))
+        hashes[name + "_tls_archive"] = digest(root / (name + "-install/lib/weave_tls.lib"))
+        hashes[name + "_tls_stream"] = digest(root / (name + "-install/include/weave/tls/stream.hpp"))
     repetitions = 1 if args.smoke else 5
     args.out.parent.mkdir(parents=True, exist_ok=True)
     failures = 0
     with args.out.open("x", encoding="utf-8") as out:
         print(json.dumps(dict(server_masks=masks, client_mask=clients, unavailable=unavailable, seed=SEED,
                               hashes=hashes, smoke=args.smoke, batch=args.batch, variant=args.variant,
-                              before_pair=args.variant in TRANSFERS, repetitions=repetitions)), file=out, flush=True)
+                              before_pair=args.variant in TRANSFERS, repetitions=repetitions,
+                              crossed=(args.variant or "").startswith("stream-"))), file=out, flush=True)
         for rep, version, servers, peer in schedule(masks, repetitions, args.batch, args.variant):
             row = dict(repetition=rep, http=version, server_cores=servers or 1,
                        role=args.variant or ("batch" if args.batch else "server" if servers else "client"), peer=peer)

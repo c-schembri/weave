@@ -88,18 +88,19 @@ int main(int argc, char **argv)
   } else if (scenario == "double-free") {
     auto arena = storage::ResultArena::create(heap.provider());
     auto *data = arena.allocate(16, 8);
-    storage::ResultStorage::deallocate(data);
-    storage::ResultStorage::deallocate(data);
+    storage::ResultStorage::deallocate(data, 16);
+    storage::ResultStorage::deallocate(data, 16);
   } else if (scenario == "valid") {
     {
       auto arena = storage::ResultArena::create(heap.provider());
       auto *data = arena.allocate(511, 256);
       if (reinterpret_cast<std::uintptr_t>(data) % 256 != 0)
         return 1;
-      storage::ResultStorage::deallocate(data);
+      storage::ResultStorage::deallocate(data, 511);
       auto *empty = arena.allocate(0, 8);
-      storage::ResultStorage::deallocate(empty);
+      storage::ResultStorage::deallocate(empty, 0);
     }
+    // Control storage, an exact block for the larger request and the first shared chunk.
     if (heap.live != 0 || heap.calls != 3)
       return 1;
     std::puts("guard valid passed");

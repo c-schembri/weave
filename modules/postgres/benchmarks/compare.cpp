@@ -274,13 +274,15 @@ static weave::Task<void> weave_loop(const Configuration &configuration, Metrics 
       consume(metrics, result.command, false);
     } else {
       weave::pg::ResultSet result;
-      if (borrowed) {
-        result = prepared ? co_await connection.execute_prepared_borrowed("bench", borrowed_parameters, format)
-                          : co_await connection.execute_borrowed(statement, borrowed_parameters, format);
-      } else {
-        result = prepared ? co_await connection.execute_prepared("bench", parameters, format)
-                          : co_await connection.execute(statement, parameters, format);
-      }
+      // GCC 15 runs both arms of a conditional expression when each contains co_await.
+      if (borrowed && prepared)
+        result = co_await connection.execute_prepared_borrowed("bench", borrowed_parameters, format);
+      else if (borrowed)
+        result = co_await connection.execute_borrowed(statement, borrowed_parameters, format);
+      else if (prepared)
+        result = co_await connection.execute_prepared("bench", parameters, format);
+      else
+        result = co_await connection.execute(statement, parameters, format);
       consume(metrics, result);
     }
 

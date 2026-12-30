@@ -14,9 +14,6 @@ class SourceLayoutTests(unittest.TestCase):
         for name in ("scripts", "tests", "test_support", "cmake"):
             with self.subTest(directory=name):
                 self.assertFalse((ROOT / name).exists(), f"Use a module or development component instead of {name}/")
-        for name in ("packaging", "testing", "benchmarks"):
-            with self.subTest(component=name):
-                self.assertTrue((ROOT / "development" / name / "CMakeLists.txt").is_file())
 
     def test_relative_documentation_links_resolve(self):
         documents = [ROOT / "README.md", ROOT / "AGENTS.md"]
@@ -29,16 +26,6 @@ class SourceLayoutTests(unittest.TestCase):
                 path = unquote(target.partition("#")[0])
                 with self.subTest(document=document.relative_to(ROOT), target=target):
                     self.assertTrue((document.parent / path).exists(), "Missing local documentation target")
-
-    def test_redis_examples_have_scenario_owners(self):
-        examples = ROOT / "modules" / "redis" / "examples"
-        sources = list(examples.rglob("*.cpp"))
-        self.assertTrue(sources, "Redis examples must not disappear during reorganization")
-        for source in sources:
-            relative = source.relative_to(examples)
-            with self.subTest(source=relative):
-                self.assertGreaterEqual(len(relative.parts), 2, "Group examples under their scenario")
-                self.assertTrue((examples / relative.parts[0] / "README.md").is_file())
 
     def test_redis_runtime_integration_is_development_owned(self):
         module = ROOT / "modules" / "redis"

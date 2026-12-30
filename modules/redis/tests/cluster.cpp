@@ -542,7 +542,8 @@ TEST_CASE("Redis Cluster bounds redirection loops and rejects slot mismatch or m
   run(redirects({}, ClientError::redirection_limit, 0));
   const auto wrong = (weave::redis::key_slot("key") + 1) % 16384;
   run(redirects("-MOVED " + std::to_string(wrong) + " :6379\r\n", ClientError::protocol));
-  run(redirects("-MOVED 42 host:0\r\n", ClientError::protocol));
+  const auto own = weave::redis::key_slot("key");
+  run(redirects("-MOVED " + std::to_string(own) + " host:0\r\n", ClientError::protocol));
 }
 
 static weave::Task<void> cache_eviction()
@@ -615,8 +616,9 @@ static weave::Task<void> seed_fallback()
   };
 
   auto client = [&]() -> weave::Task<void> {
+    // Windows takes about two seconds to refuse a loopback connect, but rejects this destination at once.
     weave::redis::ClusterOptions options{
-      .seeds = {{"127.0.0.1", refused}, {"127.0.0.1", listener.local_port()}},
+      .seeds = {{"0.0.0.0", refused}, {"127.0.0.1", listener.local_port()}},
       .max_nodes = 2};
     options.connection.plaintext = true;
     auto cluster = co_await weave::redis::Cluster::connect(options);

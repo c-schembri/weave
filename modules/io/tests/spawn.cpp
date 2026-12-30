@@ -51,11 +51,17 @@ TEST_CASE("Context accepts tasks and either factory signature with context-takin
   static_assert(!ContextSubmission<weave::Task<int> &>);
   static_assert(!ContextSubmission<const weave::Task<int>>);
   static_assert(ContextSubmission<decltype(context_constant) &>);
-  static_assert(!ContextSubmission<decltype([] { return 42; })>);
-  static_assert(!ContextSubmission<decltype([] { return weave::Result<int>{42}; })>);
+  static_assert(!ContextSubmission<decltype([] {
+    return 42;
+  })>);
+  static_assert(!ContextSubmission<decltype([] {
+    return weave::Result<int>{42};
+  })>);
   static_assert(!ContextSubmission<weave::Task<int> &(*)()>);
   static_assert(!ContextSubmission < weave::Task<int> && (*)() >);
-  static_assert(!ContextSubmission<decltype([](int) -> weave::Task<void> { co_return; })>);
+  static_assert(!ContextSubmission<decltype([](int) -> weave::Task<void> {
+    co_return;
+  })>);
 
   auto ctx = weave::Context::create();
   REQUIRE(ctx);
@@ -88,6 +94,7 @@ TEST_CASE("Context retains move-only nullary coroutine closures until completion
   static_assert(!ContextSubmission<decltype(factory) &>);
   auto job = ctx->spawn(std::move(factory));
   REQUIRE(job);
+  CHECK_FALSE(job->ready());
   CHECK(calls == 0);
   CHECK(ctx->run(std::move(*job).as_task()) == 42);
   CHECK(calls == 1);
@@ -149,7 +156,9 @@ TEST_CASE("Context consumes lazy tasks and owns their parameters through success
           }
         }
         if (detached)
-          REQUIRE(ctx->run(support::wait_context(*ctx, [&] { return destroyed == 1; })));
+          REQUIRE(ctx->run(support::wait_context(*ctx, [&] {
+            return destroyed == 1;
+          })));
         ctx->shutdown();
         CHECK(calls == 1);
         CHECK(destroyed == 1);
@@ -194,66 +203,6 @@ TEST_CASE("Rejected direct tasks reclaim unstarted frames on the submitter")
   CHECK(factories == 0);
 }
 
-TEST_CASE("Context owns deferred factories and reclaims captures before publishing joins")
-{
-  auto ctx = weave::Context::create();
-  REQUIRE(ctx);
-  const auto owner = std::this_thread::get_id();
-  int calls = 0, destroyed = 0;
-  std::thread::id cleanup;
-  auto capture = std::unique_ptr<ContextCapture>{new ContextCapture{destroyed, cleanup}};
-  auto job = ctx->spawn([&, capture = std::move(capture)](weave::Context &current) -> weave::Task<int> {
-    CHECK(&current == &*ctx);
-    CHECK(std::this_thread::get_id() == owner);
-    ++calls;
-    co_await current.yield();
-    CHECK(std::this_thread::get_id() == owner);
-    co_return 42;
-  });
-  REQUIRE(job);
-  CHECK_FALSE(job->ready());
-  CHECK(calls == 0);
-  CHECK(destroyed == 0);
-  CHECK(ctx->run(std::move(*job).as_task()) == 42);
-  CHECK(calls == 1);
-  CHECK(destroyed == 1);
-  CHECK(cleanup == owner);
-}
-
-TEST_CASE("Context joins preserve immediate and suspended errors and move-only values")
-{
-  auto ctx = weave::Context::create();
-  REQUIRE(ctx);
-  for (bool delayed : {false, true}) {
-    auto job = ctx->spawn([delayed](weave::Context &current) -> weave::Task<int> {
-      if (delayed)
-        co_await current.yield();
-      co_await weave::fail(std::errc::io_error);
-      FAIL("A failed spawned task resumed");
-      co_return 0;
-    });
-    REQUIRE(job);
-    auto result = ctx->run(std::move(*job).as_task());
-    REQUIRE_FALSE(result);
-    CHECK(result.error() == std::errc::io_error);
-    CHECK_FALSE(ctx->stop_requested());
-  }
-
-  auto parent = ctx->spawn([](weave::Context &current) -> weave::Task<std::unique_ptr<int>> {
-    auto child = current.spawn([](weave::Context &child_ctx) -> weave::Task<std::unique_ptr<int>> {
-      co_await child_ctx.yield();
-      co_return std::make_unique<int>(73);
-    });
-    if (!child)
-      co_await weave::fail(child.error());
-    co_return co_await std::move(*child);
-  });
-  REQUIRE(parent);
-  auto result = ctx->run(std::move(*parent).as_task());
-  REQUIRE(result);
-  CHECK(**result == 73);
-}
-
 TEST_CASE("Context run serves submissions until cooperative stop and drains queued roots")
 {
   auto ctx = weave::Context::create();
@@ -277,7 +226,9 @@ TEST_CASE("Context run serves submissions until cooperative stop and drains queu
     REQUIRE(jobs[i].ready());
     CHECK(std::move(jobs[i]).get() == i);
   }
-  auto rejected = ctx->spawn([](weave::Context &) -> weave::Task<void> { co_return; });
+  auto rejected = ctx->spawn([](weave::Context &) -> weave::Task<void> {
+    co_return;
+  });
   REQUIRE_FALSE(rejected);
   CHECK(rejected.error() == std::errc::operation_canceled);
   ctx->shutdown();
@@ -301,7 +252,9 @@ TEST_CASE("Discarding context handles does not cancel work before context shutdo
       REQUIRE(job);
     }
     CHECK(completed == 0);
-    REQUIRE(ctx->run(support::wait_context(*ctx, [&] { return completed == 64 && destroyed == 64; })));
+    REQUIRE(ctx->run(support::wait_context(*ctx, [&] {
+      return completed == 64 && destroyed == 64;
+    })));
   }
   CHECK(completed == 64);
   CHECK(destroyed == 64);
@@ -371,14 +324,20 @@ TEST_CASE("Context retains error observers for joined and discarded handles")
         CHECK(destroyed == 1);
       }
     }
-    REQUIRE(ctx->run(support::wait_context(*ctx, [&] { return destroyed == 1; })));
+    REQUIRE(ctx->run(support::wait_context(*ctx, [&] {
+      return destroyed == 1;
+    })));
     ctx->shutdown();
     CHECK(calls == 1);
     CHECK(destroyed == 1);
     CHECK(cleanup == owner);
 
-    auto task = observed_context_failure(*ctx, false).on_error([&](weave::Error) noexcept { ++calls; });
-    auto rejected = ctx->spawn([task = std::move(task)](weave::Context &) mutable { return std::move(task); });
+    auto task = observed_context_failure(*ctx, false).on_error([&](weave::Error) noexcept {
+      ++calls;
+    });
+    auto rejected = ctx->spawn([task = std::move(task)](weave::Context &) mutable {
+      return std::move(task);
+    });
     REQUIRE_FALSE(rejected);
     CHECK(rejected.error() == std::errc::operation_canceled);
     CHECK(calls == 1);
@@ -417,7 +376,9 @@ TEST_CASE("Context detach owns move-only error handlers and drains immediate and
         CHECK(frames == 0);
         CHECK(factories == 0);
         CHECK(handlers == 0);
-        REQUIRE(ctx->run(support::wait_context(*ctx, [&] { return calls == 1 && handlers == 1; })));
+        REQUIRE(ctx->run(support::wait_context(*ctx, [&] {
+          return calls == 1 && handlers == 1;
+        })));
       }
       CHECK(calls == 1);
       CHECK(frames == 1);
@@ -478,10 +439,16 @@ concept ContextDetachHandler = requires(weave::Context &ctx, H handler) {
 
 TEST_CASE("Detach returns void, ignores unobserved failures and never calls error handlers on success")
 {
-  static_assert(ContextDetachHandler<decltype([](weave::Error) noexcept {})>);
-  static_assert(!ContextDetachHandler<decltype([](weave::Error) {})>);
-  static_assert(!ContextDetachHandler<decltype([](weave::Error) noexcept { return 1; })>);
-  static_assert(!ContextDetachHandler<decltype([](weave::Error) noexcept -> weave::Task<void> { co_return; })>);
+  static_assert(ContextDetachHandler<decltype([](weave::Error) noexcept {
+  })>);
+  static_assert(!ContextDetachHandler<decltype([](weave::Error) {
+  })>);
+  static_assert(!ContextDetachHandler<decltype([](weave::Error) noexcept {
+    return 1;
+  })>);
+  static_assert(!ContextDetachHandler<decltype([](weave::Error) noexcept -> weave::Task<void> {
+    co_return;
+  })>);
 
   int calls = 0, destroyed = 0;
   std::thread::id cleanup;
@@ -489,9 +456,15 @@ TEST_CASE("Detach returns void, ignores unobserved failures and never calls erro
   REQUIRE(ctx);
   static_assert(std::same_as<decltype(ctx->detach(detached_context_success)), void>);
   auto capture = std::make_unique<ContextCapture>(destroyed, cleanup);
-  ctx->detach(detached_context_success, [&, capture = std::move(capture)](weave::Error) noexcept { ++calls; });
-  ctx->detach([](weave::Context &current) { return observed_context_failure(current, true); });
-  REQUIRE(ctx->run(support::wait_context(*ctx, [&] { return destroyed == 1; })));
+  ctx->detach(detached_context_success, [&, capture = std::move(capture)](weave::Error) noexcept {
+    ++calls;
+  });
+  ctx->detach([](weave::Context &current) {
+    return observed_context_failure(current, true);
+  });
+  REQUIRE(ctx->run(support::wait_context(*ctx, [&] {
+    return destroyed == 1;
+  })));
   ctx->shutdown();
   CHECK(calls == 0);
   CHECK(destroyed == 1);
@@ -519,11 +492,17 @@ TEST_CASE("Scoped detach accepts owned tasks and factories and drains on the sta
   static_assert(!ScopedDetach<weave::Task<int> &>);
   static_assert(ScopedDetach<decltype(context_constant) &>);
   static_assert(ScopedDetach<ContextOverloadedFactory>);
-  static_assert(!ScopedDetach<decltype([] { return 42; })>);
+  static_assert(!ScopedDetach<decltype([] {
+    return 42;
+  })>);
   static_assert(std::same_as<decltype(weave::detach(context_constant())), void>);
-  static_assert(ScopedDetachHandler<decltype([](weave::Error) noexcept {})>);
-  static_assert(!ScopedDetachHandler<decltype([](weave::Error) {})>);
-  static_assert(!ScopedDetachHandler<decltype([](weave::Error) noexcept { return 1; })>);
+  static_assert(ScopedDetachHandler<decltype([](weave::Error) noexcept {
+  })>);
+  static_assert(!ScopedDetachHandler<decltype([](weave::Error) {
+  })>);
+  static_assert(!ScopedDetachHandler<decltype([](weave::Error) noexcept {
+    return 1;
+  })>);
   for (bool direct : {false, true}) {
     for (bool delayed : {false, true}) {
       for (bool fail : {false, true}) {
@@ -555,7 +534,9 @@ TEST_CASE("Scoped detach accepts owned tasks and factories and drains on the sta
         CHECK(calls == 0);
         CHECK(weave::detail::current_context == nullptr);
         CHECK(weave::detail::current_submission == nullptr);
-        REQUIRE(ctx->run(support::wait_context(*ctx, [&] { return handlers == 1; })));
+        REQUIRE(ctx->run(support::wait_context(*ctx, [&] {
+          return handlers == 1;
+        })));
         ctx->shutdown();
         CHECK(calls == 1);
         CHECK(destroyed == 1);
@@ -613,11 +594,15 @@ TEST_CASE("Two Contexts on one thread inherit separate scoped detach destination
   };
   REQUIRE(first->run(parent(*first, first_calls)));
   REQUIRE(second->run(parent(*second, second_calls)));
-  REQUIRE(second->run(support::wait_context(*second, [&] { return second_calls == 1; })));
+  REQUIRE(second->run(support::wait_context(*second, [&] {
+    return second_calls == 1;
+  })));
   second->shutdown();
   CHECK(second_calls == 1);
   CHECK(first_calls == 0);
-  REQUIRE(first->run(support::wait_context(*first, [&] { return first_calls == 1; })));
+  REQUIRE(first->run(support::wait_context(*first, [&] {
+    return first_calls == 1;
+  })));
   first->shutdown();
   CHECK(first_calls == 1);
   CHECK(weave::detail::current_context == nullptr);

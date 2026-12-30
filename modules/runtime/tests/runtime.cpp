@@ -267,11 +267,11 @@ static weave::Task<void> runtime_unstarted_task(std::unique_ptr<RuntimeUnstarted
   co_return;
 }
 
-TEST_CASE_TEMPLATE("Runtime destroys rejected prebuilt frames without executing them", Layout, WEAVE_TEST_IO_LAYOUTS)
+TEST_CASE("Runtime destroys rejected prebuilt frames without executing them")
 {
   int destroyed = 0, reported = 0;
   const auto caller = std::this_thread::get_id();
-  auto runtime = support::create_runtime<Layout>({.workers = 1});
+  auto runtime = weave::Runtime::create({.workers = 1});
   REQUIRE(runtime);
   auto invalid = runtime->spawn_on(1, runtime_unstarted_task(std::make_unique<RuntimeUnstartedFrame>(destroyed)));
   REQUIRE_FALSE(invalid);
@@ -378,10 +378,7 @@ TEST_CASE_TEMPLATE(
   }
 }
 
-TEST_CASE_TEMPLATE(
-  "Runtime detach reports invalid targets and closed admission without executing factories",
-  Layout,
-  WEAVE_TEST_IO_LAYOUTS)
+TEST_CASE("Runtime detach reports invalid targets and closed admission without executing factories")
 {
   int invoked = 0, rejected = 0;
   std::atomic<int> nested = 0;
@@ -390,7 +387,7 @@ TEST_CASE_TEMPLATE(
     ++invoked;
     return weave::when_all();
   };
-  auto runtime = support::create_runtime<Layout>({.workers = 1});
+  auto runtime = weave::Runtime::create({.workers = 1});
   REQUIRE(runtime);
   runtime->detach_on(runtime->worker_count(), factory, [&](weave::Error error) noexcept {
     CHECK(error == std::errc::invalid_argument);
@@ -689,13 +686,10 @@ TEST_CASE_TEMPLATE(
   }
 }
 
-TEST_CASE_TEMPLATE(
-  "Scoped detach after runtime stop rejects synchronously and releases unstarted frames",
-  Layout,
-  WEAVE_TEST_IO_LAYOUTS)
+TEST_CASE("Scoped detach after runtime stop rejects synchronously and releases unstarted frames")
 {
   for (auto scheduler : {weave::Scheduler::worker_affine, weave::Scheduler::work_stealing}) {
-    auto runtime = support::create_runtime<Layout>({.workers = 2, .scheduler = scheduler});
+    auto runtime = weave::Runtime::create({.workers = 2, .scheduler = scheduler});
     REQUIRE(runtime);
     int destroyed = 0, reported = 0, invoked = 0;
     auto parent = runtime->spawn_on(0, [&](weave::Context &) -> weave::Task<void> {

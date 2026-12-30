@@ -78,13 +78,7 @@ void copy_fields(ResultSet &destination, const ResultSet &source, ResultCopyOpti
     destination.rows.reserve(source.rows.size());
     for (const auto &row : source.rows) {
       Row copied{detail::ResultAllocator<Value>{arena}};
-      copied.reserve(row.size());
-      for (const auto &value : row) {
-        std::optional<detail::ResultText> data;
-        if (value.data)
-          data.emplace(value.data->data(), value.data->size(), detail::ResultAllocator<char>{arena});
-        copied.push_back({std::move(data), value.format, value.type});
-      }
+      detail::RowAccess::pack(copied, row);
       destination.rows.push_back(std::move(copied));
     }
   }
@@ -374,12 +368,14 @@ std::size_t ResultSet::memory_size() const
 {
   std::unordered_set<const void *> visited;
   std::size_t total = events_ ? sizeof(detail::ResultEvents) : 0;
-  auto add = [&](const detail::ResultArena &arena) {
-    if (arena.identity() && visited.insert(arena.identity()).second) {
-      const auto size = arena.bytes();
+  auto count = [&](const void *identity, std::size_t size) {
+    if (identity && visited.insert(identity).second) {
       weave::detail::require(size <= std::numeric_limits<std::size_t>::max() - total);
       total += size;
     }
+  };
+  auto add = [&](const detail::ResultArena &arena) {
+    count(arena.identity(), arena.bytes());
   };
 
   add(schema_storage_);
@@ -398,8 +394,8 @@ std::size_t ResultSet::memory_size() const
     if (const auto &metadata = detail::RowAccess::schema(row))
       add(metadata->columns.get_allocator().arena());
     for (const auto &value : row) {
-      if (value.data)
-        add(value.data->get_allocator().arena());
+      if (const auto *storage = value.data->storage())
+        count(storage, storage->bytes());
     }
   }
   return total;

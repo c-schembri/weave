@@ -112,7 +112,7 @@ if(WEAVE_BUILD_TESTS)
   endif()
   if(TARGET weave_tcp)
     add_executable(weave_benchmark_fixtures
-      ${PROJECT_SOURCE_DIR}/development/benchmarks/tests/benchmark_fixtures.cpp ${PROJECT_SOURCE_DIR}/development/benchmarks/tests/native_clients.cpp)
+      ${PROJECT_SOURCE_DIR}/development/benchmarks/tests/native_clients.cpp)
     target_link_libraries(weave_benchmark_fixtures PRIVATE weave::tcp doctest::doctest weave_usockets)
     target_include_directories(weave_benchmark_fixtures PRIVATE "${PROJECT_SOURCE_DIR}/development/testing/support")
     target_include_directories(weave_benchmark_fixtures SYSTEM PRIVATE "${asio_SOURCE_DIR}/asio/include")

@@ -19,6 +19,9 @@ MODES = ("disable", "allow", "allow-upgrade", "prefer", "prefer-n", "prefer-brok
          "prefer-ca-untrusted", "require-password", "allow-password")
 FAILED = {"require-n", "verify-ca-untrusted", "verify-full-wrong", "prefer-invalid", "prefer-auth-failure",
           "allow-auth-failure", "prefer-timeout", "prefer-ca-untrusted", "require-password", "allow-password"}
+# These never complete a TLS handshake, so the protocol version cannot matter.
+NO_HANDSHAKE = {"disable", "allow", "prefer-n", "prefer-broken", "require-n", "prefer-invalid", "prefer-timeout",
+                "allow-password", "allow-auth-failure"}
 PLAINTEXT = {"disable", "allow", "prefer-n", "prefer-broken"}
 
 
@@ -45,7 +48,7 @@ def scenario(executable, mode, version, sessions, native=False):
         listener = socket.socket()
         listener.bind(("127.0.0.1", 0))
         listener.listen(128)
-        listener.settimeout(0.05)
+        listener.settimeout(0.01)
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         context.minimum_version = context.maximum_version = version
         paths = [process.stdout.readline().strip() for _ in range(3)]
@@ -76,7 +79,10 @@ def scenario(executable, mode, version, sessions, native=False):
                         return
                     elif mode == "prefer-timeout":
                         raw.sendall(b"S")
-                        while raw.recv(4096):
+                        try:
+                            while raw.recv(4096):
+                                pass
+                        except (ConnectionAbortedError, ConnectionResetError):
                             pass
                         event["timeout"] = True
                         return
@@ -218,6 +224,8 @@ def main():
     modes = MODES[:13] if arguments.native else MODES
     for version in (ssl.TLSVersion.TLSv1_2, ssl.TLSVersion.TLSv1_3):
         for mode in modes:
+            if mode in NO_HANDSHAKE and version != ssl.TLSVersion.TLSv1_3:
+                continue
             scenario(arguments.executable, mode, version, sessions, arguments.native)
 
 

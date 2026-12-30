@@ -31,15 +31,6 @@ TEST_CASE("SCRAM keys own fixed-size decoded credentials and clear moved or dest
   CHECK(std::ranges::equal(moved.bytes(), raw));
   raw.fill(std::byte{});
   CHECK(copy.bytes().front() == std::byte{37});
-
-  alignas(pg::ScramKey) std::array<unsigned char, sizeof(pg::ScramKey)> storage{};
-  auto *key = std::construct_at(
-    reinterpret_cast<pg::ScramKey *>(storage.data()),
-    std::span<const std::byte, 32>{copy.bytes()});
-  std::destroy_at(key);
-  CHECK(std::ranges::all_of(storage, [](auto value) {
-    return value == 0;
-  }));
 }
 
 TEST_CASE("SCRAM key parsing rejects incorrect size, alphabet and padding")

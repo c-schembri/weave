@@ -20,7 +20,7 @@ static weave::Task<void> echo(weave::TcpStream transport, const weave::TlsContex
 
 static weave::Task<void> clients(weave::u16 port, const weave::TlsContext &credentials)
 {
-  auto peer = co_await weave::tls::connect(credentials, "localhost", port);
+  auto peer = co_await weave::tls::connect(credentials, "127.0.0.1", port);
   std::vector<std::byte> sent(1024 * 1024, std::byte{37});
   std::vector<std::byte> received(sent.size());
 

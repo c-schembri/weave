@@ -80,7 +80,7 @@ def scenario(args, mode, policy, version, negotiation):
             listener = socket.socket()
             listener.bind(("127.0.0.1", 0))
             listener.listen(128)
-            listener.settimeout(0.1)
+            listener.settimeout(0.01)
             listeners.append(listener)
         process.stdin.write("".join(str(listener.getsockname()[1]) + "\n" for listener in listeners))
         process.stdin.flush()
@@ -292,11 +292,11 @@ def main():
     args = parser.parse_args()
     modes = (args.mode,) if args.mode else (("positive", "hostname", "untrusted") if args.native else
                                           ("positive", "hostname", "untrusted", "oauth"))
-    for version in ("12", "13"):
-        for negotiation in ("postgres", "direct"):
-            for policy in (False, True):
-                for mode in modes:
-                    scenario(args, mode, policy, version, negotiation)
+    # The TLS module covers SNI for both protocol versions.
+    for negotiation in ("postgres", "direct"):
+        for policy in (False, True):
+            for mode in modes:
+                scenario(args, mode, policy, "13", negotiation)
 
 
 if __name__ == "__main__":

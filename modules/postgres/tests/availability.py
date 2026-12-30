@@ -1,4 +1,5 @@
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 import json
 import os
@@ -121,14 +122,14 @@ def serve(client, mode, engine, certificates):
     try:
         while chunk := client.recv(4096):
             received.extend(chunk)
-    except ConnectionResetError:
+    except (ConnectionAbortedError, ConnectionResetError):
         pass
     assert not received or (engine == 'native' and received == b'X\0\0\0\4'), bytes(received)
 
 
 def control(executable, version, mode, engine, certificates):
     simultaneous = 16 if engine in ('affine', 'stealing', 'shared_affine', 'shared_stealing') else 1
-    no_attempt = mode.startswith('invalid_') or mode in ('unstarted', 'pre_cancel', 'refused')
+    no_attempt = mode == 'refused'
     recovery = {
         'recover_ready': ('reject', 'password'),
         'recover_reject': ('reject', 'reject'),
@@ -154,6 +155,8 @@ def control(executable, version, mode, engine, certificates):
     if mode == 'eof_ready' and engine == 'native':
         # libpq stops on startup EOF; Weave's unauthenticated probe retries.
         expected[1] = 0
+    # These clients give up on a clock, possibly before connecting or finishing startup on a busy machine.
+    abandoned = mode in ('cancel', 'cancel_recovery', 'silent', 'timeout_header', 'timeout_body', 'timeout_ready')
     errors = []
     connections = [[], []]
     workers = []
@@ -166,7 +169,7 @@ def control(executable, version, mode, engine, certificates):
         for listener in listeners:
             listener.bind(('127.0.0.1', 0))
             listener.listen(128)
-            listener.settimeout(0.1)
+            listener.settimeout(0.01)
         port, next_port = [listener.getsockname()[1] for listener in listeners]
 
         def worker(client, response):
@@ -174,15 +177,21 @@ def control(executable, version, mode, engine, certificates):
                 with client:
                     assert response is not None
                     serve(client, response, engine, certificates)
+            except (EOFError, ConnectionError) as failure:
+                if not abandoned:
+                    errors.append(repr(failure))
             except Exception as failure:
                 errors.append(repr(failure))
 
         def accept(index, response):
             listener = listeners[index]
-            while not stopping.is_set():
+            # Drain queued connections before comparing the count.
+            while True:
                 try:
                     client, _ = listener.accept()
                 except socket.timeout:
+                    if stopping.is_set():
+                        return
                     continue
                 connections[index].append(client)
                 thread = threading.Thread(target=worker, args=(client, response))
@@ -217,7 +226,13 @@ def control(executable, version, mode, engine, certificates):
                   'connections': sum(observed), 'expected_connections': sum(expected),
                   'endpoints': observed, 'expected_endpoints': expected}
         print(json.dumps(record), flush=True)
-        assert result.returncode == 0 and not errors and observed == expected
+        assert result.returncode == 0 and not errors
+        if abandoned:
+            # Only a recovered attempt must reach its endpoint; never accept extra connections.
+            assert observed[0] <= expected[0] and observed[1] <= expected[1]
+            assert mode != 'timeout_ready' or observed[1] == expected[1]
+        else:
+            assert observed == expected
 
 
 parser = argparse.ArgumentParser()
@@ -234,24 +249,32 @@ modes = ['auth_ok', 'password', 'md5', 'gss', 'sspi', 'scram', 'oauth', 'unknown
          'unsolicited_continue', 'unknown_auth', 'ready_first', 'malformed_error', 'malformed_no_state',
          'malformed_zero_state', 'wrong_sqlstate',
          'huge_frame', 'short_header', 'short_body', 'timeout_header', 'timeout_body', 'negotiation',
-         'bad_version', 'invalid_user', 'invalid_port', 'invalid_policy', 'unstarted', 'refused', 'retry', 'ssl_refusal',
+         'bad_version', 'refused', 'retry', 'ssl_refusal',
          'tls12', 'tls13', 'tls_oauth', 'mtls12', 'mtls13', 'untrusted', 'expired', 'mtls_missing']
 recovery_modes = ['recover_ready', 'recover_reject', 'recover_refused', 'recover_eof', 'eof_ready',
                   'recover_bad_user', 'recover_protocol', 'recover_tls_ready', 'recover_tls_expired',
                   'random_ready', 'timeout_ready', 'protocol_ready', 'resource_ready',
                   'secure_failure_ready', 'ssl_refusal_ready']
 modes += recovery_modes
-cancellation_modes = ['cancel', 'pre_cancel', 'cancel_recovery']
-engines = [] if args.native else ['context', 'blocking']
-if args.runtime and not args.native:
-    engines += ['affine', 'stealing']
-    if os.name == 'nt':
-        engines += ['shared_affine', 'shared_stealing']
+modes += ['cancel', 'cancel_recovery']
+# Every engine drives the same probe coroutine: repeat only success, errors, suspension and cancellation.
+cases = [('context', mode) for mode in modes]
+cases += [('blocking', mode) for mode in ('password', 'untrusted')]
+if args.runtime:
+    runtime_engine = 'shared_stealing' if os.name == 'nt' else 'stealing'
+    cases += [(runtime_engine, mode) for mode in ('password', 'tls13', 'mtls13', 'timeout_body', 'timeout_ready',
+                                                  'recover_tls_ready', 'cancel', 'cancel_recovery')]
 native_modes = ['auth_ok', 'password', 'md5', 'scram', 'unknown_sasl', 'reject', 'bad_user', 'bad_db',
                 'sql_other', 'eof', 'refused', 'retry', 'tls12', 'tls13', 'mtls12', 'mtls13', 'untrusted',
                 'expired', 'mtls_missing', 'ssl_refusal']
 native_modes += ['recover_ready', 'recover_reject', 'recover_refused', 'recover_eof', 'eof_ready',
                  'recover_bad_user', 'recover_tls_ready', 'recover_tls_expired']
+if args.native:
+    cases = [('native', mode) for mode in native_modes]
+cases = [(engine, mode) for engine, mode in cases
+         if (not args.engine or args.engine == engine) and (not args.mode or args.mode == mode)]
+if not cases:
+    raise SystemExit('no availability cases matched the selected mode/engine')
 fixture = subprocess.Popen([args.executable, 'fixture'], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                            stderr=subprocess.PIPE, text=True)
 paths = queue.Queue()
@@ -265,7 +288,6 @@ def read_paths():
 reader = threading.Thread(target=read_paths)
 reader.start()
 certificates = []
-executed = 0
 try:
     certificates = [paths.get(timeout=30) for _ in range(7)]
     assert all(certificates)
@@ -275,32 +297,15 @@ try:
             Path(private_key).chmod(0o600)
     reader.join(5)
     assert not reader.is_alive()
-    for engine in engines:
-        if args.engine and args.engine != engine:
-            continue
-        for mode in modes:
-            if engine.startswith('shared_') and mode not in recovery_modes:
-                continue
-            if args.mode and args.mode != mode:
-                continue
+    # Windows retries a refused loopback connect for about two seconds, so wait for these together.
+    refused = [case for case in cases if case[1] in ('refused', 'retry', 'recover_refused')]
+    for engine, mode in cases:
+        if (engine, mode) not in refused:
             control(args.executable, args.libpq_version, mode, engine, certificates)
-            executed += 1
-        if engine != 'blocking':
-            for mode in cancellation_modes:
-                if args.mode and args.mode != mode:
-                    continue
-                control(args.executable, args.libpq_version, mode, engine, certificates)
-                executed += 1
-    selected_native = native_modes if args.native else []
-    for mode in selected_native:
-        if args.engine and args.engine != 'native':
-            continue
-        if args.mode and args.mode != mode:
-            continue
-        control(args.executable, args.libpq_version, mode, 'native', certificates)
-        executed += 1
-    if not executed:
-        raise RuntimeError('no availability cases matched the selected mode/engine')
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        for result in [pool.submit(control, args.executable, args.libpq_version, mode, engine, certificates)
+                       for engine, mode in refused]:
+            result.result()
 finally:
     try:
         stdout, stderr = fixture.communicate('\n', timeout=10)

@@ -1,5 +1,6 @@
 """Independent stdlib HTTPS IdP with strict device-flow request/timing oracles."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import base64
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -48,7 +49,7 @@ def run(args):
                 self.end_headers()
                 try:
                     self.wfile.write(data)
-                except (BrokenPipeError, ConnectionResetError, ssl.SSLError):
+                except (BrokenPipeError, ConnectionAbortedError, ConnectionResetError, ssl.SSLError):
                     pass
 
             def do_GET(self):
@@ -133,7 +134,7 @@ def run(args):
         server.socket = context.wrap_socket(server.socket, server_side=True)
         base = "https://127.0.0.1:" + str(server.server_port)
         issuer = base + "/" + args.mode
-        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread = threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True)
         thread.start()
         database = None
         try:
@@ -171,7 +172,7 @@ def run(args):
                 assert len(requests) == 1 and polls == 0
             elif args.mode in ("stale", "handler_error", "prompt_cancel", "shutdown"):
                 assert len(requests) == 2 and polls == 0
-            elif args.mode in ("concurrent", "concurrent_secret"):
+            elif args.mode == "concurrent_secret":
                 assert polls == 64 and len(requests) == 192
             elif args.mode in ("pending", "slow", "timeout_retry"):
                 assert polls == 2
@@ -199,9 +200,9 @@ def run(args):
 
 
 def main():
-    modes = ("none", "basic", "post", "pending", "slow", "timeout_retry", "denied", "expired", "expiry", "cancel",
-             "mismatch", "fragment", "stale", "handler_error", "prompt_cancel", "shutdown", "concurrent",
-             "request_basic", "request_post", "request_override", "request_none", "missing_basic", "missing_post",
+    modes = ("basic", "post", "pending", "slow", "timeout_retry", "denied", "expired", "expiry", "cancel",
+             "mismatch", "fragment", "stale", "handler_error", "prompt_cancel", "shutdown",
+             "request_basic", "request_post", "request_override", "request_none", "missing_post",
              "concurrent_secret")
     parser = argparse.ArgumentParser()
     parser.add_argument("--executable", required=True)
@@ -219,10 +220,14 @@ def main():
         run(args)
     else:
         selected = (args.mode,) if args.mode else modes
-        for mode in selected:
-            if mode in ("concurrent", "concurrent_secret") and not args.runtime:
-                continue
-            args.mode = mode
+        load = "concurrent_secret"
+        # Most modes only wait for protocol intervals, so they can wait together.
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            for result in [pool.submit(run, argparse.Namespace(**vars(args) | {"mode": mode}))
+                           for mode in selected if mode != load]:
+                result.result()
+        if args.runtime and load in selected:
+            args.mode = load
             run(args)
 
 

@@ -86,9 +86,9 @@ def main():
              "parameters", "data", "command", "empty_query", "parse_complete", "bind_complete", "suspended",
              "nodata_body", "bad_columns", "oversized"]
     if args.runtime:
-        modes += ["affine", "stealing"]
+        modes += ["stealing"]
         if os.name == "nt":
-            modes += ["shared_affine", "shared_stealing"]
+            modes += ["shared_stealing"]
     for mode in modes:
         result = base.run(args.executable, mode)
         print(json.dumps(result), flush=True)

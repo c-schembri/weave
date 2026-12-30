@@ -159,14 +159,14 @@ Mappings: [query guide](usage.md), [pipeline guide](advanced.md#pipelines),
 | `PQsendPrepare` | Mapped | Async prepare or Pipeline::prepare queueing |
 | `PQsendQueryPrepared` | Mapped | Async execute_prepared or Pipeline::execute_prepared queueing |
 | `PQsetSingleRowMode` | Mapped | start_rows/read_row; pipeline RowOptions.chunk_rows = 1 for extended-query delivery |
-| `PQsetChunkedRowsMode` | Mapped | Extended pipelines and standalone exchange(sql, RowOptions) yield owning bounded chunks; standalone async/blocking paths have nine-profile permanent/native/real-server/reduced-module/packaging controls; no post-submission setter, native status enum or identical command-tag placement |
+| `PQsetChunkedRowsMode` | Mapped | Extended pipelines and standalone exchange(sql, RowOptions) yield owning bounded chunks; no post-submission setter, native status enum or identical command-tag placement |
 | `PQgetResult` | Mapped | Await query, Exchange::next, Pipeline::next or read_row; owning typed events replace PGresult/null cycles |
 | `PQisBusy` | Different | Task completion and busy admission errors, not a pollable ordinary-session progress flag |
 | `PQconsumeInput` | Different | Await operations drive input; no arbitrary nonblocking consume-only call |
 | `PQenterPipelineMode` | Mapped | Synchronous pipeline() returns an owning exclusive session lease |
 | `PQexitPipelineMode` | Mapped | Pipeline::finish requires synchronization, consumed results and drained borrowing Tasks |
 | `PQpipelineSync` | Mapped | Queue sync then drive flush/send and consume its correlated barrier; queueing alone is not dispatch |
-| `PQsendFlushRequest` | Mapped | Synchronous Pipeline/BlockingPipeline::request_flush queues a bounded marker without I/O, ID or result; nine-profile permanent/native/real-server/mTLS/reduced-module/packaging controls pass; drive transport explicitly using send/receive/flush, not libpq polling |
+| `PQsendFlushRequest` | Mapped | Synchronous Pipeline/BlockingPipeline::request_flush queues a bounded marker without I/O, ID or result; drive transport explicitly using send/receive/flush, not libpq polling |
 | `PQsendPipelineSync` | Mapped | Synchronous Pipeline::sync queueing without implicit transport flush |
 | `PQnotifies` | Mapped | Owning take_notifications, explicit wait_notification or consuming on_notification observer |
 
@@ -255,7 +255,7 @@ actual query results, copies and application-built values.
 | `PQcopyResult` | Mapped | Synchronous ResultSet::copy selects columns/rows/observers; rows imply schema, hooks choose clone/share and can reject their destination registration; Weave preserves actual kind/metadata instead of forcing TUPLES_OK, and notice handlers remain Connection-owned; [contracts](observability.md#results) |
 | `PQsetResultAttrs` | Mapped | Application-owned columns can be populated directly |
 | `PQresultAlloc` | Different | Application-owned C++ allocations; no public result arena allocator |
-| `PQresultMemorySize` | Mapped | Synchronous memory_size reports distinct reachable retained backing requests; nine-profile permanent regression, eight native controls, real-server, reduced-build and packaging gates pass; shared pools are nonexclusive, inspection may allocate scratch, and opaque receiver/application allocations are excluded; not RSS or libpq byte identity; [boundary](observability.md#copies-and-storage) |
+| `PQresultMemorySize` | Mapped | Synchronous memory_size reports distinct reachable retained backing requests; permanent and real-server regressions pass; shared pools are nonexclusive, inspection may allocate scratch, and opaque receiver/application allocations are excluded; not RSS or libpq byte identity; [boundary](observability.md#copies-and-storage) |
 | `PQsetvalue` | Mapped | Application-owned Row/Value storage can be populated directly |
 
 ## Escaping And Display

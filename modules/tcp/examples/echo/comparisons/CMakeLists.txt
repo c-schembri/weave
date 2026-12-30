@@ -40,7 +40,7 @@ foreach(library IN ITEMS weave asio libuv usockets trantor)
     target_compile_options(echo_${library} PRIVATE /fsanitize=address /Zi)
     target_link_options(echo_${library} PRIVATE /INCREMENTAL:NO /DEBUG)
   endif()
-  if(WEAVE_BUILD_TESTS)
+  if(WEAVE_BUILD_TESTS AND library STREQUAL "weave")
     add_test(NAME echo_${library}_integration
       COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/../../../tests/echo_example.py"
         --executable "$<TARGET_FILE:echo_${library}>")

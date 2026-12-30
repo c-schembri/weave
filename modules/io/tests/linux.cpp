@@ -367,8 +367,10 @@ TEST_CASE("Linux resolver handles early and delayed notifications, including loo
   constexpr std::array notification_modes{false, true};
   constexpr std::array errors{0, EAI_NONAME};
   for (bool immediate : notification_modes) {
+    // Only delayed notifications race with another thread.
+    const int repetitions = immediate ? 1 : 20;
     for (int error : errors) {
-      for (int repetition = 0; repetition < 20; ++repetition) {
+      for (int repetition = 0; repetition < repetitions; ++repetition) {
         auto ctx = weave::Context::create();
         REQUIRE(ctx);
         ResolverFixture fixture;

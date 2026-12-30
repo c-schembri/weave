@@ -154,14 +154,42 @@ TEST_CASE("lazy arena bookkeeping shares its first allocation without freeing li
       CHECK(counters.frees == 0);
       if (size)
         CHECK(static_cast<const unsigned char *>(first.data)[size - 1] == 17);
-      storage::ResultStorage::deallocate(first.data);
+      storage::ResultStorage::deallocate(first.data, size);
       CHECK(counters.frees == 0);
       CHECK(static_cast<const unsigned char *>(second)[32] == 43);
-      storage::ResultStorage::deallocate(second);
+      storage::ResultStorage::deallocate(second, 33);
       CHECK(counters.frees == 2);
       CHECK(counters.retained == 0);
     }
   }
+}
+
+TEST_CASE("a growing arena list returns outgrown buffers and packs small text into chunks")
+{
+  namespace storage = weave::db::detail;
+  fixture::HeapCounters counters;
+  {
+    auto arena = storage::ResultArena::create({&counters, fixture::allocate, fixture::deallocate});
+    storage::ResultList<weave::u64> values{storage::ResultAllocator<weave::u64>{arena}};
+    constexpr std::size_t count = 64 * 1024;
+    for (std::size_t index = 0; index < count; ++index)
+      values.push_back(index);
+    CHECK(arena.bytes() == counters.retained);
+    // Only the current buffer and the small early growth steps remain.
+    CHECK(arena.bytes() < values.capacity() * sizeof(weave::u64) + 32 * 1024);
+    CHECK(values.back() == count - 1);
+
+    const auto allocations = counters.allocations;
+    std::vector<storage::ResultText> texts;
+    for (std::size_t index = 0; index < 256; ++index)
+      texts.emplace_back(
+        std::string_view{"a value too long for the small buffer"},
+        storage::ResultAllocator<char>{arena});
+    CHECK(counters.allocations - allocations < 16);
+    CHECK(texts.front() == texts.back());
+  }
+  CHECK(counters.allocations == counters.frees);
+  CHECK(counters.retained == 0);
 }
 
 TEST_CASE("standard arena small copies stay lazy and grow independently of their source")

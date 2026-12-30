@@ -147,12 +147,15 @@ TEST_CASE("Resolver handles immediate, pending and early completion, deduplicati
     ResolverFixture::Mode::empty};
 
   for (auto mode : completion_modes) {
-    for (int repetition = 0; repetition < 20; ++repetition) {
+    // Only the pending modes race with another thread.
+    const bool pending = mode == ResolverFixture::Mode::pending || mode == ResolverFixture::Mode::pending_error;
+    const int repetitions = pending ? 20 : 1;
+    for (int repetition = 0; repetition < repetitions; ++repetition) {
       auto ctx = weave::Context::create();
       REQUIRE(ctx);
       ResolverFixture fixture(mode);
       std::thread callback;
-      if (mode == ResolverFixture::Mode::pending || mode == ResolverFixture::Mode::pending_error) {
+      if (pending) {
         callback = std::thread([&] {
           fixture.submitted.wait(false, std::memory_order_acquire);
           fixture.completion(

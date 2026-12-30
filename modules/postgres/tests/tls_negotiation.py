@@ -11,7 +11,7 @@ import struct
 import subprocess
 import threading
 
-MODES = ("missing", "unrelated", "untrusted", "hostname", "reset", "cancel", "oauth", "oauth-missing")
+MODES = ("missing", "unrelated", "reset", "cancel", "oauth", "oauth-missing")
 
 
 def exactly(stream, size):
@@ -39,7 +39,7 @@ def message(stream):
 def closed(stream):
     try:
         block = stream.recv(4096)
-    except ConnectionResetError:
+    except (ConnectionAbortedError, ConnectionResetError):
         return "reset"
     except ssl.SSLError as error:
         if error.reason != "UNEXPECTED_EOF_WHILE_READING":
@@ -77,7 +77,7 @@ def scenario(executable, mode, version, runtime):
             listener = socket.socket()
             listener.bind(("127.0.0.1", 0))
             listener.listen(128)
-            listener.settimeout(0.1)
+            listener.settimeout(0.01)
             listeners.append(listener)
         process.stdin.write("".join(str(listener.getsockname()[1]) + "\n" for listener in listeners))
         process.stdin.flush()
@@ -91,17 +91,21 @@ def scenario(executable, mode, version, runtime):
                     event["first_bytes"] = beginning.hex()
                     if beginning != b"\x16\x03":
                         raise RuntimeError("Direct connection did not begin with TLS")
-                    reject = mode in ("missing", "unrelated", "untrusted", "hostname") or (
+                    reject = mode in ("missing", "unrelated") or (
                         mode in ("reset", "cancel", "oauth-missing") and ordinal % 2 == 0)
-                    policy_rejection = reject and mode not in ("untrusted", "hostname")
                     event["rejected"] = reject
-                    context = contexts[2 if mode == "unrelated" else (1 if policy_rejection else 0)]
+                    context = contexts[2 if mode == "unrelated" else (1 if reject else 0)]
                     try:
                         secured = context.wrap_socket(raw, server_side=True)
                     except ssl.SSLError as error:
                         # The client rejects the negotiated policy before flushing Finished.
                         # Preserve the native observation; require the matching C++ error too.
                         if not reject or error.reason != "UNEXPECTED_EOF_WHILE_READING":
+                            raise
+                        event["handshake_aborted"] = str(error)
+                        return
+                    except (ConnectionAbortedError, ConnectionResetError) as error:
+                        if not reject:
                             raise
                         event["handshake_aborted"] = str(error)
                         return

@@ -42,7 +42,7 @@ not require libpq or libmysqlclient.
 | Data | Protobuf, Avro, BSON, MessagePack and Schema Registry integration |
 | Storage | S3-compatible storage, Azure Blob Storage and Google Cloud Storage |
 | Execution and tooling | Blocking-work executor, asynchronous files and consistent metrics/tracing |
-| Releases | Linux CI, protocol fuzzing/interoperability, API versioning and a project license |
+| Releases | Protocol fuzzing/interoperability, API versioning and a project license |
 
 The [full feature matrix](docs/features.md#planned) lists individual targets,
 dependencies and minimum versions. Planned features are not available modules.
@@ -82,7 +82,7 @@ Each module exports `weave::<name>`. Installed packages also support
 | [modules/](modules/) | Feature-owned public headers, implementation, guides, tests, examples and benchmarks |
 | [development/](development/README.md) | Shared build, packaging, testing and benchmark infrastructure |
 | [docs/](docs/README.md) | Documentation index, feature matrix, build guide and architecture |
-| [.github/workflows/](.github/workflows/) | Windows correctness CI |
+| [.github/workflows/](.github/workflows/) | Windows and Linux correctness CI |
 
 For changes, start with the [architecture](docs/architecture.md) and
 [development rules](AGENTS.md). Each feature lives under `modules/<name>/`;
@@ -90,9 +90,8 @@ the [documentation index](docs/README.md) is the complete guide directory.
 
 ## Testing And Benchmarks
 
-Windows CI runs Debug, Release and AddressSanitizer correctness checks.
-Linux testing is available locally; Linux CI is planned. Benchmarks are manual,
-hardware-specific measurements, separate from correctness gates.
+Windows and Linux CI run Debug, Release and AddressSanitizer correctness checks.
+Benchmarks are manual, hardware-specific measurements, separate from correctness gates.
 
 [Testing and deployment limits](development/testing/README.md) |
 [Benchmark guide](development/benchmarks/README.md) |

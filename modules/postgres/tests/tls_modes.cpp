@@ -174,7 +174,7 @@ static pg::Options configure(fixture::Certificates &files, weave::u16 port, cons
   auto address = weave::IpAddress::parse("127.0.0.1");
   check(address.has_value());
   options->hosts = {{options->host, port, *address}};
-  options->connect_timeout = mode == "prefer-timeout" ? std::chrono::milliseconds{100} : std::chrono::seconds{3};
+  options->connect_timeout = mode == "prefer-timeout" ? std::chrono::milliseconds{500} : std::chrono::seconds{3};
   if (mode.ends_with("-password")) {
     options->allow_cleartext_password = true;
     options->password = "must-never-be-sent";

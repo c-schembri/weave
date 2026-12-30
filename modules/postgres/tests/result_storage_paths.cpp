@@ -57,12 +57,12 @@ struct Rows {
       memory_test::inspect(result);
     }
 
+    // Text moved out of a row owns its bytes instead of retaining the row's pool.
     auto text = std::move(*values.front().values()[1].data);
-    const auto arena = text.get_allocator().arena().identity();
+    check(text.storage() != nullptr && text.storage() != arenas.front().identity());
     values.clear();
     arenas.clear();
     check(text == std::string(100, 'x'));
-    check(text.get_allocator().arena().identity() == arena);
     row_streams.fetch_add(1, std::memory_order_relaxed);
   }
 };

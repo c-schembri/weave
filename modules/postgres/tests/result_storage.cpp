@@ -209,16 +209,31 @@ static void escaped()
   retained.reset();
   check(heap.live() == 0);
 
-  std::optional<storage::ResultText> text;
+  // Values leaving a row own their bytes and release the result's pool.
+  std::optional<pg::Value> moved;
+  std::optional<pg::Value> copied;
   {
     auto result = storage::ResultAccess::create(heap.provider());
     populate(result);
-    text.emplace(std::move(*result.rows[1].values()[1].data));
+    auto &value = result.rows[1].values()[1];
+    copied.emplace(value);
+    moved.emplace(std::move(value));
+    check(copied->data->data() != value.data->data() && moved->data->data() != value.data->data());
+    value.data->front() = 'y';
   }
-  check(text->size() == 1024 && text->front() == 'x');
-  check(text->get_allocator().arena().bytes() == heap.live());
-  text.reset();
   check(heap.live() == 0);
+  for (const auto *value : {&*moved, &*copied}) {
+    check(value->bytes() == std::string(1024, 'x'));
+    check(value->data->storage() && value->data->storage()->bytes() > 1024);
+  }
+  check(std::format("{}", *copied->data) == copied->bytes() && copied->data->substr(1022) == "xx");
+  check(*copied->data + "!" == std::string(1024, 'x') + "!");
+  check(std::string_view{copied->data->c_str()} == copied->bytes());
+  *copied = *copied;
+  copied->data->assign(copied->bytes().substr(1000));
+  check(copied->bytes() == std::string(24, 'x'));
+  copied->data.reset();
+  check(copied->is_null());
 }
 
 static void foreign()

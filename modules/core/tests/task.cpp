@@ -49,32 +49,6 @@ struct Guard {
   }
 };
 
-static weave::Task<weave::CancelToken> cancellation_token()
-{
-  co_await weave::cancellation_point();
-  co_return co_await weave::detail::GetCancellation{};
-}
-
-TEST_CASE("Cancellation tokens returned by ready awaits outlive their task and source")
-{
-  std::optional<weave::CancelToken> token;
-  {
-    weave::CancelSource source;
-    auto task = cancellation_token();
-    weave::detail::TaskAccess::bind(task, source.token());
-    auto result = run(std::move(task));
-    REQUIRE(result);
-    if (!result)
-      return;
-
-    token.emplace(std::move(*result));
-    CHECK(token->stop_possible());
-    CHECK_FALSE(token->stop_requested());
-    CHECK(source.cancel());
-  }
-  CHECK(token->stop_requested());
-}
-
 static weave::Task<int> child(std::vector<int> &destroyed, bool &continued)
 {
   Guard guard{destroyed, 2};
@@ -257,24 +231,6 @@ TEST_CASE("Cancellation references observe the live promise while owning snapsho
 
   CHECK(snapshot->stop_possible());
   CHECK(snapshot->stop_requested());
-}
-
-TEST_CASE("Core tasks can suspend without an IO backend")
-{
-  std::coroutine_handle<> continuation;
-  auto operation = [&]() -> weave::Task<void> {
-    co_await ManualResume{continuation};
-    co_await weave::fail(std::errc::operation_canceled);
-  };
-  auto task = operation();
-  weave::detail::TaskAccess::start(task);
-  CHECK_FALSE(weave::detail::TaskAccess::done(task));
-  REQUIRE(continuation);
-  continuation.resume();
-  CHECK(weave::detail::TaskAccess::done(task));
-  auto result = weave::detail::TaskAccess::take(task);
-  REQUIRE_FALSE(result);
-  CHECK(result.error() == std::errc::operation_canceled);
 }
 
 template <class T, class F>

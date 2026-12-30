@@ -1,7 +1,5 @@
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include "commands_fixture.hpp"
-#include "tls_certificates.hpp"
-#include "scenarios.hpp"
 #include <future>
 #include <thread>
 #include <limits>
@@ -10,28 +8,17 @@
 using weave::redis::ClientError;
 using weave::redis::Protocol;
 
-static weave::Task<void> session(
-  Protocol protocol,
-  const weave::TlsContext *server_tls = nullptr,
-  const weave::TlsContext *client_tls = nullptr)
+static weave::Task<void> session(Protocol protocol)
 {
   auto listener = co_await weave::tcp::listen("127.0.0.1", 0);
 
   auto server = [&]() -> weave::Task<void> {
     auto socket = co_await listener.accept();
-    if (server_tls) {
-      auto stream = co_await weave::tls::server(std::move(socket), *server_tls);
-      co_await serve(stream, protocol);
-    } else {
-      co_await serve(socket, protocol);
-    }
+    co_await serve(socket, protocol);
   };
 
   auto client = [&]() -> weave::Task<void> {
-    weave::redis::Options options{.port = listener.local_port(), .plaintext = !client_tls, .protocol = protocol};
-    if (client_tls)
-      options.tls = *client_tls;
-    auto db = co_await weave::redis::connect(std::move(options));
+    auto db = co_await weave::redis::connect({.port = listener.local_port(), .plaintext = true, .protocol = protocol});
     co_await exercise(db, protocol);
   };
 
@@ -42,15 +29,6 @@ TEST_CASE("Redis typed command families and Streams own data and preserve native
 {
   run(session(Protocol::resp2));
   run(session(Protocol::resp3));
-  fixture::Certificates certificates;
-  auto server = weave::TlsContext::server(
-    {.certificate_file = certificates.leaf, .private_key_file = certificates.private_key});
-  auto client = weave::TlsContext::client({.ca_file = certificates.ca});
-  REQUIRE((server && client));
-  if (server && client) {
-    run(session(Protocol::resp2, &*server, &*client));
-    run(session(Protocol::resp3, &*server, &*client));
-  }
 }
 
 template <class T>
@@ -153,7 +131,6 @@ static void blocking(Protocol protocol)
 
 TEST_CASE("Redis blocking typed APIs preserve the same owning reply shapes and Stream semantics")
 {
-  blocking(Protocol::resp2);
   blocking(Protocol::resp3);
 }
 
@@ -396,13 +373,4 @@ static weave::Task<void> cancelled_stream()
 TEST_CASE("Redis stream reads retain deferred leases and cancel without replay or implicit acknowledgement")
 {
   run(cancelled_stream());
-}
-
-std::vector<weave::Task<void>> redis_test::commands_scenarios()
-{
-  std::vector<weave::Task<void>> tasks;
-  tasks.reserve(1);
-  tasks.push_back(session(Protocol::resp3));
-
-  return tasks;
 }

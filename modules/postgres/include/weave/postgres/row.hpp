@@ -1,6 +1,6 @@
 #pragma once
 
-#include <weave/postgres/detail/result_storage.hpp>
+#include <weave/postgres/detail/value.hpp>
 #include <bit>
 #include <charconv>
 #include <cmath>
@@ -66,9 +66,10 @@ struct Column {
   Format format = Format::text;
 };
 
-/// Retained wire value. nullopt is SQL NULL; an engaged empty value is not NULL.
+/// Retained wire value. Disengaged data is SQL NULL; an engaged empty value is not NULL.
+/// Bytes decoded with a Row stay in that Row. Copying or moving a Value out of it owns separate bytes.
 struct Value {
-  std::optional<detail::ResultText> data;
+  detail::ValueData data;
   Format format = Format::text;
   u32 type = 0;
 
@@ -321,6 +322,11 @@ class Row : public detail::ResultList<Value> {
 
 public:
   using Base::Base;
+  Row() = default;
+  Row(const Row &other);
+  Row(Row &&) noexcept = default;
+  Row &operator=(const Row &other);
+  Row &operator=(Row &&) noexcept = default;
 
   /// Select a zero-based column; an out-of-range selector reports an error on conversion.
   Field operator[](std::size_t index) const & noexcept;

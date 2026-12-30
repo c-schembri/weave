@@ -1,3 +1,4 @@
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include <weave/tcp.hpp>
 #include <doctest/doctest.h>
 #include "asio_config.hpp"

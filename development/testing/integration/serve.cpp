@@ -197,74 +197,70 @@ TEST_CASE_TEMPLATE(
   WEAVE_TEST_IO_LAYOUTS)
 {
   constexpr unsigned count = 1024;
-  for (bool skip : {false, true}) {
-    CAPTURE(skip);
-    ServeState state;
-    std::atomic<unsigned> warmed = 0;
-    std::atomic<bool> release = false;
-    std::mutex failure_mutex;
-    weave::Error first_failure;
-    auto observe_failure = [&](weave::Error error) noexcept {
-      if (error == std::errc::operation_canceled)
-        return;
-      std::lock_guard lock(failure_mutex);
-      if (!first_failure)
-        first_failure = error;
-    };
-    auto client_status = [&]() -> weave::Result<void> {
-      std::lock_guard lock(failure_mutex);
-      if (first_failure)
-        return std::unexpected(first_failure);
-      return {};
-    };
-    auto runtime = support::create_runtime<Layout>(
-      {.workers = 4, .scheduler = weave::Scheduler::work_stealing, .context = {.skip_successful_completions = skip}});
-    REQUIRE(runtime);
+  ServeState state;
+  std::atomic<unsigned> warmed = 0;
+  std::atomic<bool> release = false;
+  std::mutex failure_mutex;
+  weave::Error first_failure;
+  auto observe_failure = [&](weave::Error error) noexcept {
+    if (error == std::errc::operation_canceled)
+      return;
+    std::lock_guard lock(failure_mutex);
+    if (!first_failure)
+      first_failure = error;
+  };
+  auto client_status = [&]() -> weave::Result<void> {
+    std::lock_guard lock(failure_mutex);
+    if (first_failure)
+      return std::unexpected(first_failure);
+    return {};
+  };
+  auto runtime = support::create_runtime<Layout>({.workers = 4, .scheduler = weave::Scheduler::work_stealing});
+  REQUIRE(runtime);
 
-    auto body = [&](weave::TaskScope &children) -> weave::Task<void> {
-      auto listener = co_await weave::tcp::listen("127.0.0.1", 0, 8192);
-      auto server = children.spawn(serve_until_cancelled(listener, state));
-      if (!server)
-        co_await weave::fail(server.error());
-      std::vector<weave::JoinHandle<void>> clients;
-      clients.reserve(count);
-      for (unsigned i = 0; i < count; ++i) {
-        auto client = children.spawn(
-          burst_client(listener.local_port(), i, warmed, release, state).on_error(observe_failure));
-        if (!client)
-          co_await weave::fail(client.error());
-        clients.push_back(std::move(*client));
-      }
-      while (warmed != count) {
-        if (auto status = client_status(); !status)
-          co_await weave::fail(status.error());
-        if (server->ready())
-          co_await weave::fail(std::errc::io_error);
-        co_await weave::sleep_for(1ms);
-      }
-      CHECK(state.entered == count);
-      CHECK(state.active == count);
-      release = true;
-      for (auto &client : clients)
-        co_await std::move(client);
+  auto body = [&](weave::TaskScope &children) -> weave::Task<void> {
+    auto listener = co_await weave::tcp::listen("127.0.0.1", 0, 8192);
+    auto server = children.spawn(serve_until_cancelled(listener, state));
+    if (!server)
+      co_await weave::fail(server.error());
+    std::vector<weave::JoinHandle<void>> clients;
+    clients.reserve(count);
+    for (unsigned i = 0; i < count; ++i) {
+      auto client = children.spawn(
+        burst_client(listener.local_port(), i, warmed, release, state).on_error(observe_failure));
+      if (!client)
+        co_await weave::fail(client.error());
+      clients.push_back(std::move(*client));
+    }
+    while (warmed != count) {
+      if (auto status = client_status(); !status)
+        co_await weave::fail(status.error());
+      if (server->ready())
+        co_await weave::fail(std::errc::io_error);
+      co_await weave::sleep_for(1ms);
+    }
+    CHECK(state.entered == count);
+    CHECK(state.active == count);
+    release = true;
+    for (auto &client : clients)
+      co_await std::move(client);
 
-      server->cancel();
-      co_await std::move(*server);
-      CHECK(state.completed == count);
-      CHECK(state.destroyed == count);
-      CHECK(state.active == 0);
-      CHECK(state.failed == 0);
-      CHECK(state.cancelled == 0);
-      CHECK(state.handler_destroyed == 1);
-    };
-    auto result = runtime->run(weave::timeout(10s, weave::scope(body)));
-    CAPTURE(warmed.load());
-    CAPTURE(state.completed.load());
-    CAPTURE(state.entered.load());
-    CAPTURE(result ? 0 : result.error().value());
-    REQUIRE(result);
-    REQUIRE(runtime->run(weave::sleep_for(1ms)));
-  }
+    server->cancel();
+    co_await std::move(*server);
+    CHECK(state.completed == count);
+    CHECK(state.destroyed == count);
+    CHECK(state.active == 0);
+    CHECK(state.failed == 0);
+    CHECK(state.cancelled == 0);
+    CHECK(state.handler_destroyed == 1);
+  };
+  auto result = runtime->run(weave::timeout(10s, weave::scope(body)));
+  CAPTURE(warmed.load());
+  CAPTURE(state.completed.load());
+  CAPTURE(state.entered.load());
+  CAPTURE(result ? 0 : result.error().value());
+  REQUIRE(result);
+  REQUIRE(runtime->run(weave::sleep_for(1ms)));
 }
 
 struct ServeDataBorrow {

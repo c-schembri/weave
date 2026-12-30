@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
+#include <cstring>
 #include <string_view>
 #include <charconv>
 #include <vector>
@@ -20,6 +21,19 @@ namespace {
 std::size_t warmup = 32;
 std::size_t iterations = 500;
 std::string payload = "0123456789abcdef0123456789abcdef";
+bool streaming = false;
+
+struct Consumer {
+  std::size_t offset = 0;
+
+  bool accept(const void *data, std::size_t count)
+  {
+    if (count > payload.size() - offset || std::memcmp(data, payload.data() + offset, count) != 0)
+      return false;
+    offset += count;
+    return true;
+  }
+};
 
 struct Measurement {
   using Clock = std::chrono::steady_clock;
@@ -59,6 +73,16 @@ Task<void> handle(TcpStream connection, http::Version version, const std::option
       if (request.method != "GET" || request.target != "/bench" || request.version != version)
         co_await fail(std::errc::protocol_error);
       ++count;
+      if (streaming) {
+        auto response = http::text("");
+        response.source = [offset = std::size_t{}](std::span<std::byte> buffer) mutable -> Task<std::size_t> {
+          auto n = std::min(buffer.size(), payload.size() - offset);
+          std::memcpy(buffer.data(), payload.data() + offset, n);
+          offset += n;
+          co_return n;
+        };
+        co_return response;
+      }
       co_return http::text(std::string(payload));
     },
     options);
@@ -95,8 +119,17 @@ Task<void> measure_weave(std::string url, http::Version version, const std::opti
     http::Request request;
     request.target = "/bench";
     request.headers.push_back({"accept", "*/*"});
+    Consumer consumer;
+    if (streaming) {
+      request.sink = [&](std::span<const std::byte> bytes) -> Task<void> {
+        if (!consumer.accept(bytes.data(), bytes.size()))
+          co_await fail(std::errc::protocol_error);
+        co_return;
+      };
+    }
     auto response = co_await client.request(std::move(request));
-    if (response.status != 200 || response.version != version || response.body != payload)
+    bool valid = streaming ? response.body.empty() && consumer.offset == payload.size() : response.body == payload;
+    if (response.status != 200 || response.version != version || !valid)
       co_await fail(std::errc::protocol_error);
     result.record(i, start);
   }
@@ -136,6 +169,8 @@ Task<void> batch_weave(std::string url)
 std::size_t append(char *data, std::size_t size, std::size_t count, void *opaque)
 {
   auto bytes = size * count;
+  if (streaming)
+    return static_cast<Consumer *>(opaque)->accept(data, bytes) ? bytes : 0;
   static_cast<std::string *>(opaque)->append(data, bytes);
   return bytes;
 }
@@ -158,11 +193,14 @@ int measure_curl(const std::string &url, http::Version version, const char *ca)
   for (std::size_t i = 0; i < warmup + iterations; ++i) {
     auto start = Measurement::Clock::now();
     std::string body;
+    Consumer consumer;
+    void *output = streaming ? static_cast<void *>(&consumer) : static_cast<void *>(&body);
     long status = 0;
     long actual = 0;
-    if (curl_easy_setopt(easy, CURLOPT_WRITEDATA, &body) || curl_easy_perform(easy) ||
+    if (curl_easy_setopt(easy, CURLOPT_WRITEDATA, output) || curl_easy_perform(easy) ||
       curl_easy_getinfo(easy, CURLINFO_RESPONSE_CODE, &status) ||
-      curl_easy_getinfo(easy, CURLINFO_HTTP_VERSION, &actual) || status != 200 || actual != expected || body != payload)
+      curl_easy_getinfo(easy, CURLINFO_HTTP_VERSION, &actual) || status != 200 || actual != expected ||
+      (streaming ? consumer.offset != payload.size() : body != payload))
       return 1;
     result.record(i, start);
   }
@@ -270,6 +308,10 @@ int main(int argc, char **argv)
     return 1;
   auto version = std::string_view(argv[2]) == "2" ? http::Version::http2 : http::Version::http1;
   std::size_t connections = 1;
+  if (argc == 9 && std::string_view(argv[8]) == "stream") {
+    streaming = true;
+    --argc;
+  }
   if (argc == 6 || argc == 8) {
     if (!number(argv[4], warmup) || !number(argv[5], iterations) || iterations < 100 ||
       (role == "server" && (!number(argv[3], connections) || connections > 256)))

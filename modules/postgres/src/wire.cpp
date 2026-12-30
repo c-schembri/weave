@@ -1,6 +1,7 @@
 #include "wire.hpp"
 #include "row_schema.hpp"
 #include <array>
+#include <cstring>
 
 namespace weave::pg {
 
@@ -511,10 +512,16 @@ Result<Row> row(std::span<const std::byte> body, std::size_t columns, ResultAren
   if (!arena.identity())
     arena = ResultArena::create();
   Row result{ResultAllocator<Value>{arena}};
+  // Every field carries a four-byte length, so the message itself bounds this reservation.
+  result.reserve((std::min)(columns, body.size() / sizeof(u32)));
+  // Keep one copy of the message. Each field terminates in the slot of the next length.
+  auto *copy = columns ? arena.allocate_pooled(body.size() + 1) : nullptr;
+  if (copy)
+    std::memcpy(copy, body.data(), body.size());
   for (std::size_t index = 0; index < columns && reader.valid(); ++index) {
     auto size = reader.integer();
     if (size == std::numeric_limits<u32>::max()) {
-      result.push_back({std::nullopt});
+      RowAccess::append(result, nullptr, 0);
       continue;
     }
 
@@ -522,8 +529,9 @@ Result<Row> row(std::span<const std::byte> body, std::size_t columns, ResultAren
     if (!reader.valid())
       break;
 
-    auto *data = bytes.empty() ? "" : reinterpret_cast<const char *>(bytes.data());
-    result.push_back({ResultText{data, bytes.size(), ResultAllocator<char>{arena}}});
+    auto *data = copy + (body.size() - reader.remaining() - bytes.size());
+    data[bytes.size()] = '\0';
+    RowAccess::append(result, data, bytes.size());
   }
 
   if (!reader.empty())

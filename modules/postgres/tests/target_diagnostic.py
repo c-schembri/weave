@@ -89,7 +89,7 @@ def run(executable, mode, engine):
     with socket.socket() as listener:
         listener.bind(('127.0.0.1', 0))
         listener.listen(128)
-        listener.settimeout(0.1)
+        listener.settimeout(0.01)
 
         def accept():
             while not stop.is_set():
@@ -145,13 +145,15 @@ def main():
     args = parser.parse_args()
     engines = ['native'] if args.native else ['context', 'blocking']
     if args.runtime and not args.native:
-        engines += ['affine', 'stealing']
+        engines += ['stealing']
     for engine in engines:
-        modes = ['sql', 'protocol_after_sql', 'malformed', 'eof', 'success', 'reject', 'any']
-        if engine in ['context', 'affine', 'stealing']:
-            modes += ['cancel', 'cancel_after_sql']
-        if engine == 'native':
-            modes = ['sql', 'success', 'reject', 'any']
+        modes = {
+            'context': ['sql', 'protocol_after_sql', 'malformed', 'eof', 'success', 'reject', 'any', 'cancel',
+                'cancel_after_sql'],
+            'blocking': ['sql', 'success'],
+            'stealing': ['sql', 'cancel', 'cancel_after_sql'],
+            'native': ['sql', 'success', 'reject', 'any'],
+        }[engine]
         for mode in modes:
             run(args.executable, mode, engine)
 

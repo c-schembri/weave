@@ -74,7 +74,7 @@ def session(stream, events):
     while True:
         try:
             kind = exact(stream, 1)
-        except (EOFError, ConnectionResetError):
+        except (EOFError, ConnectionAbortedError, ConnectionResetError):
             events.append('closed')
             return
         size = struct.unpack('!I', exact(stream, 4))[0]
@@ -134,7 +134,7 @@ def session(stream, events):
 
 
 def run(executable, engine, mode):
-    roots = 1 if engine in ('context', 'blocking', 'native') else 16
+    roots = 1 if engine in ('context', 'blocking') else 16
     connections = roots * (2 if mode == 'normal' else 1)
     workers, errors, events = [], [], []
     with socket.socket() as listener:
@@ -162,8 +162,6 @@ def run(executable, engine, mode):
         acceptor = threading.Thread(target=accept)
         acceptor.start()
         environment = {key: value for key, value in os.environ.items() if not key.startswith('PG')}
-        if engine == 'native':
-            environment.pop('ASAN_OPTIONS', None)
         try:
             result = subprocess.run([str(executable), str(listener.getsockname()[1]), engine, mode],
                 env=environment, capture_output=True, text=True, timeout=60)
@@ -179,14 +177,13 @@ def run(executable, engine, mode):
     assert result.returncode == 0 and not result.stderr and not errors and len(workers) == connections
     assert 'transaction controls passed:' in result.stdout.lower()
     expected = {name: roots for name in ('BEGIN', 'ERROR', 'ROLLBACK', 'NOTICE', 'NOOP', 'ROWS', 'COPY', 'EXCHANGE')}
-    pipeline_commands = 1 if engine in ('blocking', 'native') else 3
+    pipeline_commands = 1 if engine == 'blocking' else 3
     expected['NOOP'] += roots * pipeline_commands
-    expected['flush'] = roots * (1 if engine == 'native' else 2 if engine == 'blocking' else 3)
-    expected['sync'] = roots * (1 if engine in ('blocking', 'native') else 3)
+    expected['flush'] = roots * (2 if engine == 'blocking' else 3)
+    expected['sync'] = roots * (1 if engine == 'blocking' else 3)
     if mode == 'normal':
-        expected['terminate'] = roots * (2 if engine == 'native' else 1)
-        if engine != 'native':
-            expected['closed'] = roots
+        expected['terminate'] = roots
+        expected['closed'] = roots
     elif mode in ('eof', 'bad'):
         expected[mode.upper()] = roots
         if mode == 'bad':
@@ -198,27 +195,19 @@ def run(executable, engine, mode):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--executable', type=Path)
-    parser.add_argument('--native', type=Path)
+    parser.add_argument('--executable', type=Path, required=True)
     parser.add_argument('--runtime', action='store_true')
-    parser.add_argument('--native-only', action='store_true')
     args = parser.parse_args()
-    if args.native_only and not args.native:
-        parser.error('--native-only requires --native')
-    if not args.native_only and not args.executable:
-        parser.error('provide --executable or --native-only with --native')
     engines = ['context', 'blocking']
     if args.runtime:
         engines += ['affine', 'stealing']
         if os.name == 'nt':
             engines += ['shared_affine', 'shared_stealing']
-    modes = ('normal', 'eof', 'bad', 'cancel')
-    for engine in ([] if args.native_only else engines):
+    for engine in engines:
+        # Closed-session snapshots do not depend on the facade or scheduler.
+        modes = ('normal', 'eof', 'bad', 'cancel') if engine == 'context' else ('normal',)
         for mode in modes:
             run(args.executable, engine, mode)
-    if args.native:
-        for mode in ('normal', 'eof'):
-            run(args.native, 'native', mode)
 
 
 if __name__ == '__main__':

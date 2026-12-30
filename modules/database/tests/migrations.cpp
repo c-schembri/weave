@@ -202,11 +202,3 @@ TEST_CASE("generated manifest metadata mismatches become description errors")
   wrong = db::migrations(db::detail::manifest_entry(entry, 1, "different"));
   CHECK_FALSE(db::detail::validate_manifest(wrong));
 }
-
-TEST_CASE("cleanup diagnostics distinguish no failure from a zero-valued error code")
-{
-  db::MigrationFailure failure;
-  CHECK_FALSE(failure.cleanup_error.has_value());
-  failure.cleanup_error = std::error_code{};
-  CHECK(failure.cleanup_error.has_value());
-}

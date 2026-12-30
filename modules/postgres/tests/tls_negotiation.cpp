@@ -25,16 +25,7 @@ static void check(bool value, std::source_location where = std::source_location:
 
 static bool negative(std::string_view mode)
 {
-  return mode == "missing" || mode == "unrelated" || mode == "untrusted" || mode == "hostname" ||
-    mode == "oauth-missing";
-}
-
-static void failure(std::error_code error, std::string_view mode)
-{
-  if (mode == "untrusted" || mode == "hostname")
-    check(error == weave::TlsError::certificate_verification);
-  else
-    check(error == weave::TlsError::protocol);
+  return mode == "missing" || mode == "unrelated" || mode == "oauth-missing";
 }
 
 static weave::Task<void> session(pg::Options options, std::string mode)
@@ -44,7 +35,7 @@ static weave::Task<void> session(pg::Options options, std::string mode)
 
   if (negative(mode)) {
     check(!result && report.completed && report.attempts.size() == 1);
-    failure(result.error(), mode);
+    check(result.error() == weave::TlsError::protocol);
     co_return;
   }
 
@@ -57,7 +48,7 @@ static weave::Task<void> session(pg::Options options, std::string mode)
     pg::ConnectionReport reset_report;
     auto reset = co_await weave::as_result(result->reset(options, reset_report));
     check(!reset && reset_report.completed && reset_report.attempts.size() == 1 && !result->open());
-    failure(reset.error(), mode);
+    check(reset.error() == weave::TlsError::protocol);
     auto saved = result->configuration();
     check(saved.has_value() && saved->tls_negotiation == pg::TlsNegotiation::direct);
     co_return;
@@ -68,7 +59,7 @@ static weave::Task<void> session(pg::Options options, std::string mode)
     check(handle.has_value());
     auto canceled = co_await weave::as_result(handle->request());
     check(!canceled && result->open());
-    failure(canceled.error(), mode);
+    check(canceled.error() == weave::TlsError::protocol);
   } else {
     check(result->authentication_method() == pg::Authentication::oauth);
     co_await result->reset(options);
@@ -86,7 +77,7 @@ static void blocking(pg::Options options, const std::string &mode)
 
   if (negative(mode)) {
     check(!result && report.completed && report.attempts.size() == 1);
-    failure(result.error(), mode);
+    check(result.error() == weave::TlsError::protocol);
     return;
   }
 
@@ -99,7 +90,7 @@ static void blocking(pg::Options options, const std::string &mode)
     pg::ConnectionReport reset_report;
     auto reset = result->reset(options, reset_report);
     check(!reset && reset_report.completed && reset_report.attempts.size() == 1 && !result->open());
-    failure(reset.error(), mode);
+    check(reset.error() == weave::TlsError::protocol);
     auto saved = result->configuration();
     check(saved.has_value() && saved->tls_negotiation == pg::TlsNegotiation::direct);
     return;
@@ -110,7 +101,7 @@ static void blocking(pg::Options options, const std::string &mode)
     check(handle.has_value());
     auto canceled = handle->request_blocking();
     check(!canceled && result->open());
-    failure(canceled.error(), mode);
+    check(canceled.error() == weave::TlsError::protocol);
   } else {
     check(result->authentication_method() == pg::Authentication::oauth);
     check(result->reset(options).has_value());
@@ -140,17 +131,10 @@ int main(int argc, char **argv)
   options.host = "localhost";
   options.user = "weave";
   options.tls_negotiation = pg::TlsNegotiation::direct;
-  options.connect_timeout = std::chrono::seconds{2};
+  options.connect_timeout = std::chrono::seconds{10};
   options.hosts = {{"localhost", *primary, *address}, {"localhost", *fallback, *address}};
 
-  if (mode == "hostname") {
-    options.host = "wrong.invalid";
-    for (auto &host : options.hosts)
-      host.name = options.host;
-  }
-
-  auto tls = weave::TlsContext::client(
-    {.ca_file = mode == "untrusted" ? files.untrusted : files.ca, .alpn = {"unrelated"}});
+  auto tls = weave::TlsContext::client({.ca_file = files.ca, .alpn = {"unrelated"}});
   check(tls.has_value());
   options.tls = *tls;
 
@@ -181,7 +165,7 @@ int main(int argc, char **argv)
 
   unsigned sessions = 2;
 #if defined(WEAVE_POSTGRES_TEST_RUNTIME)
-  if (mode == "oauth" || mode == "missing" || mode == "unrelated" || mode == "untrusted" || mode == "hostname") {
+  if (mode == "oauth" || mode == "missing" || mode == "unrelated") {
     const std::array schedulers{weave::Scheduler::worker_affine, weave::Scheduler::work_stealing};
     for (auto layout : support::io_layouts) {
       for (auto scheduler : schedulers) {

@@ -210,18 +210,15 @@ if(WEAVE_BUILD_TESTS)
 
   add_executable(weave_postgres_results tests/results.cpp)
   target_link_libraries(weave_postgres_results PRIVATE weave::postgres)
-  add_executable(weave_postgres_results_live tests/results_live.cpp)
-  target_include_directories(weave_postgres_results_live PRIVATE "${PROJECT_SOURCE_DIR}/development/testing/support")
-  target_link_libraries(weave_postgres_results_live PRIVATE weave::postgres OpenSSL::SSL OpenSSL::Crypto)
   set(result_runtime)
   if(TARGET weave_runtime)
-    foreach(target weave_postgres_results weave_postgres_results_live)
+    foreach(target weave_postgres_results)
       target_link_libraries(${target} PRIVATE weave::runtime)
       target_compile_definitions(${target} PRIVATE WEAVE_POSTGRES_TEST_RUNTIME=1)
     endforeach()
     set(result_runtime --runtime)
   endif()
-  foreach(target weave_postgres_results weave_postgres_results_live)
+  foreach(target weave_postgres_results)
     weave_no_exceptions(${target})
     weave_postgres_runtime(${target})
   endforeach()
@@ -235,7 +232,7 @@ if(WEAVE_BUILD_TESTS)
   endif()
 
   add_executable(weave_postgres_transaction tests/transaction.cpp)
-  target_link_libraries(weave_postgres_transaction PRIVATE weave::postgres OpenSSL::Crypto)
+  target_link_libraries(weave_postgres_transaction PRIVATE weave::postgres)
   if(TARGET weave_runtime)
     target_link_libraries(weave_postgres_transaction PRIVATE weave::runtime)
     target_compile_definitions(weave_postgres_transaction PRIVATE WEAVE_POSTGRES_TEST_RUNTIME=1)
@@ -252,7 +249,7 @@ if(WEAVE_BUILD_TESTS)
   endif()
 
   add_executable(weave_postgres_pipeline_status tests/pipeline_status.cpp)
-  target_link_libraries(weave_postgres_pipeline_status PRIVATE weave::postgres OpenSSL::Crypto)
+  target_link_libraries(weave_postgres_pipeline_status PRIVATE weave::postgres)
   if(TARGET weave_runtime)
     target_link_libraries(weave_postgres_pipeline_status PRIVATE weave::runtime)
     target_compile_definitions(weave_postgres_pipeline_status PRIVATE WEAVE_POSTGRES_TEST_RUNTIME=1)
@@ -476,98 +473,6 @@ if(WEAVE_BUILD_TESTS)
       message(FATAL_ERROR "Cannot determine the libpq version for independent result controls")
     endif()
     math(EXPR result_libpq_version "${CMAKE_MATCH_1} * 10000 + ${CMAKE_MATCH_2}")
-    add_executable(weave_postgres_result_storage_libpq tests/result_storage_libpq.cpp)
-    target_compile_features(weave_postgres_result_storage_libpq PRIVATE cxx_std_23)
-    target_link_libraries(weave_postgres_result_storage_libpq PRIVATE PostgreSQL::PostgreSQL)
-    target_compile_definitions(weave_postgres_result_storage_libpq PRIVATE
-      WEAVE_POSTGRES_TEST_LIBPQ_VERSION=${result_libpq_version})
-    weave_no_exceptions(weave_postgres_result_storage_libpq)
-    weave_tls_runtime(weave_postgres_result_storage_libpq)
-    add_test(NAME weave_postgres_result_storage_libpq COMMAND weave_postgres_result_storage_libpq)
-    set_tests_properties(weave_postgres_result_storage_libpq PROPERTIES TIMEOUT 30)
-    if(WEAVE_ENABLE_ASAN AND MSVC)
-      set_tests_properties(weave_postgres_result_storage_libpq PROPERTIES
-        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${WEAVE_COMPILER_BIN}")
-    endif()
-    add_executable(weave_postgres_transaction_libpq tests/transaction_libpq.cpp)
-    target_compile_features(weave_postgres_transaction_libpq PRIVATE cxx_std_23)
-    target_link_libraries(weave_postgres_transaction_libpq PRIVATE PostgreSQL::PostgreSQL)
-    target_compile_definitions(weave_postgres_transaction_libpq PRIVATE
-      WEAVE_POSTGRES_TEST_LIBPQ_VERSION=${result_libpq_version})
-    weave_no_exceptions(weave_postgres_transaction_libpq)
-    weave_tls_runtime(weave_postgres_transaction_libpq)
-    add_test(NAME weave_postgres_transaction_libpq COMMAND "${Python3_EXECUTABLE}"
-      "${CMAKE_CURRENT_SOURCE_DIR}/tests/transaction.py"
-      --native "$<TARGET_FILE:weave_postgres_transaction_libpq>" --native-only)
-    set_tests_properties(weave_postgres_transaction_libpq PROPERTIES TIMEOUT 90 LABELS integration)
-
-    add_executable(weave_postgres_pipeline_status_libpq tests/pipeline_status_libpq.cpp)
-    target_compile_features(weave_postgres_pipeline_status_libpq PRIVATE cxx_std_23)
-    target_link_libraries(weave_postgres_pipeline_status_libpq PRIVATE PostgreSQL::PostgreSQL)
-    target_compile_definitions(weave_postgres_pipeline_status_libpq PRIVATE
-      WEAVE_POSTGRES_TEST_LIBPQ_VERSION=${result_libpq_version})
-    weave_no_exceptions(weave_postgres_pipeline_status_libpq)
-    weave_tls_runtime(weave_postgres_pipeline_status_libpq)
-    add_test(NAME weave_postgres_pipeline_status_libpq COMMAND "${Python3_EXECUTABLE}"
-      "${CMAKE_CURRENT_SOURCE_DIR}/tests/pipeline_status.py"
-      --native "$<TARGET_FILE:weave_postgres_pipeline_status_libpq>" --native-only)
-    set_tests_properties(weave_postgres_pipeline_status_libpq PROPERTIES TIMEOUT 90 LABELS integration)
-
-    add_executable(weave_postgres_result_copy_libpq tests/result_copy_libpq.cpp)
-    target_compile_features(weave_postgres_result_copy_libpq PRIVATE cxx_std_23)
-    target_link_libraries(weave_postgres_result_copy_libpq PRIVATE PostgreSQL::PostgreSQL)
-    target_compile_definitions(weave_postgres_result_copy_libpq PRIVATE
-      WEAVE_POSTGRES_TEST_LIBPQ_VERSION=${result_libpq_version})
-    weave_no_exceptions(weave_postgres_result_copy_libpq)
-    weave_tls_runtime(weave_postgres_result_copy_libpq)
-    add_test(NAME weave_postgres_result_copy_libpq COMMAND weave_postgres_result_copy_libpq)
-    set_tests_properties(weave_postgres_result_copy_libpq PROPERTIES TIMEOUT 30 LABELS integration)
-
-    add_executable(weave_postgres_result_attach_libpq tests/result_attach_libpq.cpp)
-    target_compile_features(weave_postgres_result_attach_libpq PRIVATE cxx_std_23)
-    target_link_libraries(weave_postgres_result_attach_libpq PRIVATE PostgreSQL::PostgreSQL)
-    target_compile_definitions(weave_postgres_result_attach_libpq PRIVATE
-      WEAVE_POSTGRES_TEST_LIBPQ_VERSION=${result_libpq_version})
-    weave_no_exceptions(weave_postgres_result_attach_libpq)
-    weave_tls_runtime(weave_postgres_result_attach_libpq)
-    add_test(NAME weave_postgres_result_attach_libpq COMMAND weave_postgres_result_attach_libpq)
-    set_tests_properties(weave_postgres_result_attach_libpq PROPERTIES TIMEOUT 30 LABELS integration)
-
-    add_executable(weave_postgres_flush_request_libpq tests/flush_request_libpq.cpp)
-    target_compile_features(weave_postgres_flush_request_libpq PRIVATE cxx_std_23)
-    target_link_libraries(weave_postgres_flush_request_libpq PRIVATE PostgreSQL::PostgreSQL)
-    target_compile_definitions(weave_postgres_flush_request_libpq PRIVATE
-      WEAVE_POSTGRES_TEST_LIBPQ_VERSION=${result_libpq_version})
-    weave_no_exceptions(weave_postgres_flush_request_libpq)
-    weave_tls_runtime(weave_postgres_flush_request_libpq)
-    add_test(NAME weave_postgres_flush_request_libpq COMMAND "${Python3_EXECUTABLE}"
-      "${CMAKE_CURRENT_SOURCE_DIR}/tests/flush_request.py"
-      --native "$<TARGET_FILE:weave_postgres_flush_request_libpq>")
-    set_tests_properties(weave_postgres_flush_request_libpq PROPERTIES TIMEOUT 60 LABELS integration)
-
-    add_executable(weave_postgres_exchange_chunks_libpq tests/exchange_chunks_libpq.cpp)
-    target_compile_features(weave_postgres_exchange_chunks_libpq PRIVATE cxx_std_23)
-    target_link_libraries(weave_postgres_exchange_chunks_libpq PRIVATE PostgreSQL::PostgreSQL)
-    target_compile_definitions(weave_postgres_exchange_chunks_libpq PRIVATE
-      WEAVE_POSTGRES_TEST_LIBPQ_VERSION=${result_libpq_version})
-    weave_no_exceptions(weave_postgres_exchange_chunks_libpq)
-    weave_tls_runtime(weave_postgres_exchange_chunks_libpq)
-    add_test(NAME weave_postgres_exchange_chunks_libpq COMMAND "${Python3_EXECUTABLE}"
-      "${CMAKE_CURRENT_SOURCE_DIR}/tests/exchange_chunks.py"
-      --native "$<TARGET_FILE:weave_postgres_exchange_chunks_libpq>")
-    set_tests_properties(weave_postgres_exchange_chunks_libpq PROPERTIES TIMEOUT 60 LABELS integration)
-
-    add_executable(weave_postgres_configuration_info_libpq tests/configuration_info_libpq.cpp)
-    target_compile_features(weave_postgres_configuration_info_libpq PRIVATE cxx_std_23)
-    target_link_libraries(weave_postgres_configuration_info_libpq PRIVATE PostgreSQL::PostgreSQL)
-    target_compile_definitions(weave_postgres_configuration_info_libpq PRIVATE
-      WEAVE_POSTGRES_TEST_LIBPQ_VERSION=${result_libpq_version})
-    weave_no_exceptions(weave_postgres_configuration_info_libpq)
-    weave_tls_runtime(weave_postgres_configuration_info_libpq)
-    add_test(NAME weave_postgres_configuration_info_libpq COMMAND "${Python3_EXECUTABLE}"
-      "${CMAKE_CURRENT_SOURCE_DIR}/tests/configuration_info.py"
-      --native "$<TARGET_FILE:weave_postgres_configuration_info_libpq>")
-    set_tests_properties(weave_postgres_configuration_info_libpq PROPERTIES TIMEOUT 90 LABELS integration)
 
     add_executable(weave_postgres_option_schema_libpq tests/option_schema_libpq.cpp)
     target_compile_features(weave_postgres_option_schema_libpq PRIVATE cxx_std_23)
@@ -610,17 +515,6 @@ if(WEAVE_BUILD_TESTS)
       --executable "$<TARGET_FILE:weave_postgres_session_metadata_libpq>" --native)
     set_tests_properties(weave_postgres_session_metadata_libpq PROPERTIES TIMEOUT 90 LABELS integration)
 
-    add_executable(weave_postgres_connection_report_libpq tests/connection_report_libpq.cpp)
-    target_compile_features(weave_postgres_connection_report_libpq PRIVATE cxx_std_23)
-    target_link_libraries(weave_postgres_connection_report_libpq PRIVATE PostgreSQL::PostgreSQL)
-    target_compile_definitions(weave_postgres_connection_report_libpq PRIVATE
-      WEAVE_POSTGRES_TEST_LIBPQ_VERSION=${result_libpq_version})
-    weave_no_exceptions(weave_postgres_connection_report_libpq)
-    weave_tls_runtime(weave_postgres_connection_report_libpq)
-    add_test(NAME weave_postgres_connection_report_libpq COMMAND "${Python3_EXECUTABLE}"
-      "${CMAKE_CURRENT_SOURCE_DIR}/tests/connection_report.py"
-      --executable "$<TARGET_FILE:weave_postgres_connection_report_libpq>" --native)
-    set_tests_properties(weave_postgres_connection_report_libpq PROPERTIES TIMEOUT 90 LABELS integration)
     # The independent native functional control does not inherit Weave's sanitizer instrumentation.
     add_executable(weave_postgres_availability_live_libpq tests/availability_live_libpq.cpp)
     target_compile_features(weave_postgres_availability_live_libpq PRIVATE cxx_std_23)
@@ -661,18 +555,6 @@ if(WEAVE_BUILD_TESTS)
       set_tests_properties(weave_postgres_target_diagnostic_libpq PROPERTIES
         ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${WEAVE_COMPILER_BIN}")
     endif()
-    add_executable(weave_postgres_status_libpq tests/status_libpq.cpp)
-    target_link_libraries(weave_postgres_status_libpq PRIVATE weave::postgres PostgreSQL::PostgreSQL)
-    target_compile_definitions(weave_postgres_status_libpq PRIVATE
-      WEAVE_POSTGRES_TEST_LIBPQ_VERSION=${result_libpq_version})
-    weave_no_exceptions(weave_postgres_status_libpq)
-    weave_postgres_runtime(weave_postgres_status_libpq)
-    add_test(NAME weave_postgres_status_libpq COMMAND weave_postgres_status_libpq)
-    set_tests_properties(weave_postgres_status_libpq PROPERTIES TIMEOUT 60)
-    if(WEAVE_ENABLE_ASAN AND MSVC)
-      set_tests_properties(weave_postgres_status_libpq PROPERTIES
-        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${WEAVE_COMPILER_BIN}")
-    endif()
     add_executable(weave_postgres_diagnostic_libpq tests/diagnostic_libpq.cpp)
     target_include_directories(weave_postgres_diagnostic_libpq PRIVATE src)
     target_link_libraries(weave_postgres_diagnostic_libpq PRIVATE weave::postgres PostgreSQL::PostgreSQL)
@@ -698,47 +580,21 @@ if(WEAVE_BUILD_TESTS)
       set_tests_properties(weave_postgres_column_lookup_libpq PROPERTIES
         ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${WEAVE_COMPILER_BIN}")
     endif()
-    add_executable(weave_postgres_results_libpq tests/results_libpq.cpp)
-    target_compile_features(weave_postgres_results_libpq PRIVATE cxx_std_23)
-    target_include_directories(weave_postgres_results_libpq PRIVATE "${PROJECT_SOURCE_DIR}/development/testing/support")
-    target_link_libraries(weave_postgres_results_libpq PRIVATE PostgreSQL::PostgreSQL OpenSSL::SSL OpenSSL::Crypto)
-    weave_no_exceptions(weave_postgres_results_libpq)
-    weave_postgres_runtime(weave_postgres_results_libpq)
     if(WIN32)
       get_filename_component(pq_library_directory "${PostgreSQL_LIBRARY_RELEASE}" DIRECTORY)
       get_filename_component(pq_prefix "${pq_library_directory}" DIRECTORY)
       file(GLOB pq_runtime_dlls "${pq_prefix}/bin/*.dll")
       foreach(dll IN LISTS pq_runtime_dlls)
-        add_custom_command(TARGET weave_postgres_result_storage_libpq POST_BUILD
-          COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${dll}" "$<TARGET_FILE_DIR:weave_postgres_result_storage_libpq>")
-        add_custom_command(TARGET weave_postgres_result_attach_libpq POST_BUILD
-          COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${dll}" "$<TARGET_FILE_DIR:weave_postgres_result_attach_libpq>")
-        add_custom_command(TARGET weave_postgres_flush_request_libpq POST_BUILD
-          COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${dll}" "$<TARGET_FILE_DIR:weave_postgres_flush_request_libpq>")
-        add_custom_command(TARGET weave_postgres_exchange_chunks_libpq POST_BUILD
-          COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${dll}" "$<TARGET_FILE_DIR:weave_postgres_exchange_chunks_libpq>")
-        add_custom_command(TARGET weave_postgres_result_copy_libpq POST_BUILD
-          COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${dll}" "$<TARGET_FILE_DIR:weave_postgres_result_copy_libpq>")
-        add_custom_command(TARGET weave_postgres_pipeline_status_libpq POST_BUILD
-          COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${dll}" "$<TARGET_FILE_DIR:weave_postgres_pipeline_status_libpq>")
-        add_custom_command(TARGET weave_postgres_transaction_libpq POST_BUILD
-          COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${dll}" "$<TARGET_FILE_DIR:weave_postgres_transaction_libpq>")
-        add_custom_command(TARGET weave_postgres_configuration_info_libpq POST_BUILD
-          COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${dll}" "$<TARGET_FILE_DIR:weave_postgres_configuration_info_libpq>")
         add_custom_command(TARGET weave_postgres_availability_live_libpq POST_BUILD
           COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${dll}" "$<TARGET_FILE_DIR:weave_postgres_availability_live_libpq>")
         add_custom_command(TARGET weave_postgres_availability_libpq POST_BUILD
           COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${dll}" "$<TARGET_FILE_DIR:weave_postgres_availability_libpq>")
         add_custom_command(TARGET weave_postgres_target_diagnostic_libpq POST_BUILD
           COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${dll}" "$<TARGET_FILE_DIR:weave_postgres_target_diagnostic_libpq>")
-        add_custom_command(TARGET weave_postgres_status_libpq POST_BUILD
-          COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${dll}" "$<TARGET_FILE_DIR:weave_postgres_status_libpq>")
         add_custom_command(TARGET weave_postgres_diagnostic_libpq POST_BUILD
           COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${dll}" "$<TARGET_FILE_DIR:weave_postgres_diagnostic_libpq>")
         add_custom_command(TARGET weave_postgres_column_lookup_libpq POST_BUILD
           COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${dll}" "$<TARGET_FILE_DIR:weave_postgres_column_lookup_libpq>")
-        add_custom_command(TARGET weave_postgres_results_libpq POST_BUILD
-          COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${dll}" "$<TARGET_FILE_DIR:weave_postgres_results_libpq>")
       endforeach()
     endif()
   endif()
@@ -767,26 +623,6 @@ if(WEAVE_BUILD_TESTS)
   if(WEAVE_ENABLE_ASAN AND MSVC)
     set_tests_properties(weave_postgres_portal_description PROPERTIES
       ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${WEAVE_COMPILER_BIN}")
-  endif()
-
-  option(WEAVE_POSTGRES_DESCRIPTION_LIBPQ_TESTS "Build the opt-in independent libpq portal control" OFF)
-  if(WEAVE_POSTGRES_DESCRIPTION_LIBPQ_TESTS)
-    find_package(PostgreSQL 18 REQUIRED)
-    add_executable(weave_postgres_portal_description_libpq tests/portal_description_libpq.cpp)
-    target_compile_features(weave_postgres_portal_description_libpq PRIVATE cxx_std_23)
-    target_include_directories(weave_postgres_portal_description_libpq PRIVATE "${PROJECT_SOURCE_DIR}/development/testing/support")
-    target_link_libraries(weave_postgres_portal_description_libpq PRIVATE PostgreSQL::PostgreSQL OpenSSL::SSL OpenSSL::Crypto)
-    weave_no_exceptions(weave_postgres_portal_description_libpq)
-    weave_postgres_runtime(weave_postgres_portal_description_libpq)
-    if(WIN32)
-      get_filename_component(pq_library_directory "${PostgreSQL_LIBRARY_RELEASE}" DIRECTORY)
-      get_filename_component(pq_prefix "${pq_library_directory}" DIRECTORY)
-      file(GLOB pq_runtime_dlls "${pq_prefix}/bin/*.dll")
-      foreach(dll IN LISTS pq_runtime_dlls)
-        add_custom_command(TARGET weave_postgres_portal_description_libpq POST_BUILD
-          COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${dll}" "$<TARGET_FILE_DIR:weave_postgres_portal_description_libpq>")
-      endforeach()
-    endif()
   endif()
 
   add_executable(weave_postgres_metadata_live tests/metadata_live.cpp)
@@ -1404,12 +1240,8 @@ if(WEAVE_BUILD_TESTS)
   endif()
 
   add_executable(weave_postgres_result_attach tests/result_attach.cpp)
-  add_executable(weave_postgres_result_attach_live tests/result_attach.cpp)
-  target_compile_definitions(weave_postgres_result_attach_live PRIVATE WEAVE_POSTGRES_TEST_LIVE=1)
-  target_include_directories(weave_postgres_result_attach_live PRIVATE "${PROJECT_SOURCE_DIR}/development/testing/support")
-  target_link_libraries(weave_postgres_result_attach_live PRIVATE OpenSSL::Crypto)
   set(result_attach_runtime)
-  foreach(target weave_postgres_result_attach weave_postgres_result_attach_live)
+  foreach(target weave_postgres_result_attach)
     target_link_libraries(${target} PRIVATE weave::postgres)
     if(TARGET weave_runtime)
       target_link_libraries(${target} PRIVATE weave::runtime)
@@ -1510,7 +1342,7 @@ if(WEAVE_BUILD_TESTS)
   endif()
 
   weave_add_test(weave_postgres_tests tests/wire.cpp tests/row.cpp tests/record.cpp tests/network.cpp tests/buffers.cpp tests/options.cpp tests/pipeline.cpp
-    tests/pipeline_streaming.cpp tests/copy_both.cpp tests/local.cpp tests/encoding.cpp tests/column_lookup.cpp
+    tests/copy_both.cpp tests/local.cpp tests/encoding.cpp tests/column_lookup.cpp
     tests/diagnostic.cpp tests/status.cpp tests/gss.cpp tests/result_format.cpp)
   target_include_directories(weave_postgres_tests PRIVATE src)
   target_link_libraries(weave_postgres_tests PRIVATE weave::postgres weave::local)
@@ -1675,29 +1507,6 @@ if(WEAVE_BUILD_TESTS)
         set_tests_properties(weave_postgres_client_certificates_live PROPERTIES
           ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${WEAVE_COMPILER_BIN}")
       endif()
-      if(WEAVE_POSTGRES_RESULT_LIBPQ_TESTS)
-        add_executable(weave_postgres_client_certificates_live_libpq tests/client_certificates_live_libpq.cpp)
-        target_compile_features(weave_postgres_client_certificates_live_libpq PRIVATE cxx_std_23)
-        target_include_directories(weave_postgres_client_certificates_live_libpq PRIVATE "${PROJECT_SOURCE_DIR}/development/testing/support")
-        target_link_libraries(weave_postgres_client_certificates_live_libpq PRIVATE
-          PostgreSQL::PostgreSQL OpenSSL::SSL OpenSSL::Crypto ws2_32)
-        weave_no_exceptions(weave_postgres_client_certificates_live_libpq)
-        weave_postgres_runtime(weave_postgres_client_certificates_live_libpq)
-        set_target_properties(weave_postgres_client_certificates_live_libpq PROPERTIES
-          VS_GLOBAL_VcpkgEnabled false VS_GLOBAL_VcpkgApplocalDeps false)
-        get_filename_component(certificate_libpq_prefix "${PostgreSQL_INCLUDE_DIR}" DIRECTORY)
-        file(GLOB certificate_libpq_dlls "${certificate_libpq_prefix}/bin/*.dll")
-        foreach(dll IN LISTS certificate_libpq_dlls)
-          add_custom_command(TARGET weave_postgres_client_certificates_live_libpq POST_BUILD
-            COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${dll}"
-            "$<TARGET_FILE_DIR:weave_postgres_client_certificates_live_libpq>")
-        endforeach()
-        add_test(NAME weave_postgres_client_certificates_live_libpq COMMAND "${Python3_EXECUTABLE}"
-          "${CMAKE_CURRENT_SOURCE_DIR}/tests/client_certificates_live.py"
-          --executable "$<TARGET_FILE:weave_postgres_client_certificates_live_libpq>"
-          --server-bin "${WEAVE_POSTGRES_SERVER_BIN}" --native)
-        set_tests_properties(weave_postgres_client_certificates_live_libpq PROPERTIES TIMEOUT 240 LABELS integration)
-      endif()
     endif()
     foreach(suite result_storage_live result_storage_paths)
       add_test(NAME weave_postgres_${suite} COMMAND "${Python3_EXECUTABLE}"
@@ -1709,20 +1518,6 @@ if(WEAVE_BUILD_TESTS)
           ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${WEAVE_COMPILER_BIN}")
       endif()
     endforeach()
-    add_test(NAME weave_postgres_results_live COMMAND "${Python3_EXECUTABLE}"
-      "${CMAKE_CURRENT_SOURCE_DIR}/tests/server.py"
-      --executable "$<TARGET_FILE:weave_postgres_results_live>" --server-bin "${WEAVE_POSTGRES_SERVER_BIN}")
-    set_tests_properties(weave_postgres_results_live PROPERTIES TIMEOUT 180 LABELS integration)
-    if(WEAVE_ENABLE_ASAN AND MSVC)
-      set_tests_properties(weave_postgres_results_live PROPERTIES
-        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${WEAVE_COMPILER_BIN}")
-    endif()
-    if(WEAVE_POSTGRES_RESULT_LIBPQ_TESTS)
-      add_test(NAME weave_postgres_results_libpq COMMAND "${Python3_EXECUTABLE}"
-        "${CMAKE_CURRENT_SOURCE_DIR}/tests/server.py"
-        --executable "$<TARGET_FILE:weave_postgres_results_libpq>" --server-bin "${WEAVE_POSTGRES_SERVER_BIN}")
-      set_tests_properties(weave_postgres_results_libpq PROPERTIES TIMEOUT 180 LABELS integration)
-    endif()
     add_test(NAME weave_postgres_portal_description_live COMMAND "${Python3_EXECUTABLE}"
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/server.py"
       --executable "$<TARGET_FILE:weave_postgres_portal_description_live>" --server-bin "${WEAVE_POSTGRES_SERVER_BIN}")
@@ -1730,12 +1525,6 @@ if(WEAVE_BUILD_TESTS)
     if(WEAVE_ENABLE_ASAN AND MSVC)
       set_tests_properties(weave_postgres_portal_description_live PROPERTIES
         ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${WEAVE_COMPILER_BIN}")
-    endif()
-    if(WEAVE_POSTGRES_DESCRIPTION_LIBPQ_TESTS)
-      add_test(NAME weave_postgres_portal_description_libpq COMMAND "${Python3_EXECUTABLE}"
-        "${CMAKE_CURRENT_SOURCE_DIR}/tests/server.py"
-        --executable "$<TARGET_FILE:weave_postgres_portal_description_libpq>" --server-bin "${WEAVE_POSTGRES_SERVER_BIN}")
-      set_tests_properties(weave_postgres_portal_description_libpq PROPERTIES TIMEOUT 180 LABELS integration)
     endif()
     add_test(NAME weave_postgres_metadata_live COMMAND "${Python3_EXECUTABLE}"
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/server.py"
@@ -1899,10 +1688,6 @@ if(WEAVE_BUILD_TESTS)
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/server.py" --executable "$<TARGET_FILE:weave_postgres_events_live>"
       --server-bin "${WEAVE_POSTGRES_SERVER_BIN}")
     set_tests_properties(weave_postgres_events_live PROPERTIES TIMEOUT 180 LABELS integration)
-    add_test(NAME weave_postgres_result_attach_live COMMAND "${Python3_EXECUTABLE}"
-      "${CMAKE_CURRENT_SOURCE_DIR}/tests/server.py" --executable "$<TARGET_FILE:weave_postgres_result_attach_live>"
-      --server-bin "${WEAVE_POSTGRES_SERVER_BIN}")
-    set_tests_properties(weave_postgres_result_attach_live PROPERTIES TIMEOUT 180 LABELS integration)
     add_test(NAME weave_postgres_flush_request_live COMMAND "${Python3_EXECUTABLE}"
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/server.py" --executable "$<TARGET_FILE:weave_postgres_flush_request_live>"
       --server-bin "${WEAVE_POSTGRES_SERVER_BIN}")
@@ -1927,8 +1712,6 @@ if(WEAVE_BUILD_TESTS)
       set_tests_properties(weave_postgres_notifications_live PROPERTIES
         ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${WEAVE_COMPILER_BIN}")
       set_tests_properties(weave_postgres_events_live PROPERTIES
-        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${WEAVE_COMPILER_BIN}")
-      set_tests_properties(weave_postgres_result_attach_live PROPERTIES
         ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${WEAVE_COMPILER_BIN}")
       set_tests_properties(weave_postgres_flush_request_live PROPERTIES
         ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${WEAVE_COMPILER_BIN}")

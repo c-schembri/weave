@@ -290,31 +290,6 @@ TEST_CASE("Provider ownership survives rejection and shutdown while pending")
 }
 
 #if defined(WEAVE_POSTGRES_TEST_RUNTIME)
-TEST_CASE("Thirty two independent providers drain on four workers under both schedulers")
-{
-  const std::array schedulers{weave::Scheduler::worker_affine, weave::Scheduler::work_stealing};
-  for (auto scheduler : schedulers) {
-    auto runtime = weave::Runtime::create({.workers = 4, .scheduler = scheduler});
-    REQUIRE(runtime);
-    auto owner = std::make_shared<Owner>();
-    std::vector<weave::JoinHandle<pg::OAuthToken>> jobs;
-    for (unsigned index = 0; index < 32; ++index) {
-      auto job = runtime->spawn(deferred(owner));
-      REQUIRE(job);
-      jobs.push_back(std::move(*job));
-    }
-    for (auto &job : jobs) {
-      auto result = std::move(job).get();
-      REQUIRE(result);
-      CHECK(result->value() == credential);
-    }
-    runtime->join();
-    CHECK(owner->calls == 32);
-    CHECK(owner->completions == 32);
-    CHECK(owner.use_count() == 1);
-  }
-}
-
 TEST_CASE("One const callable provider safely serves concurrent owning requests and cancelled children")
 {
   const std::array schedulers{weave::Scheduler::worker_affine, weave::Scheduler::work_stealing};

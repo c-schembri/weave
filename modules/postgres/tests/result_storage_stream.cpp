@@ -53,7 +53,7 @@ struct Observations {
       check(row[0].bytes() == std::to_string(++rows));
       check(row[1].bytes() == std::string(120, 'x'));
       check(row.get_allocator().arena().identity() == arena.identity());
-      check(row.values()[1].data->get_allocator().arena().identity() == arena.identity());
+      check(row.values()[1].data->storage() == nullptr);
     }
     auto copy = result.copy();
     check(copy.rows.size() == result.rows.size() && copy.memory_size() > 0);

@@ -84,6 +84,29 @@
       "cacheVariables": {"WEAVE_ENABLE_ASAN": "ON"}
     },
     {
+      "name": "linux-full-debug",
+      "displayName": "Linux correctness tests for every module",
+      "inherits": "linux-debug",
+      "binaryDir": "${sourceDir}/build/linux-full-debug",
+      "cacheVariables": {
+        "WEAVE_MODULES": "core;io;runtime;tcp;udp;local;sync;tls;postgres;mysql;redis;http;json",
+        "WEAVE_POSTGRES_BENCHMARKS": "OFF",
+        "WEAVE_MYSQL_BENCHMARKS": "OFF"
+      }
+    },
+    {
+      "name": "linux-full-release",
+      "inherits": "linux-full-debug",
+      "binaryDir": "${sourceDir}/build/linux-full-release",
+      "cacheVariables": {"CMAKE_BUILD_TYPE": "Release"}
+    },
+    {
+      "name": "linux-full-asan",
+      "inherits": "linux-full-debug",
+      "binaryDir": "${sourceDir}/build/linux-full-asan",
+      "cacheVariables": {"WEAVE_ENABLE_ASAN": "ON"}
+    },
+    {
       "name": "windows-runtime-bench",
       "displayName": "Windows local runtime scaling comparison",
       "inherits": "windows",
@@ -112,6 +135,9 @@
     {"name": "linux-debug", "configurePreset": "linux-debug"},
     {"name": "linux-release", "configurePreset": "linux-release"},
     {"name": "linux-asan", "configurePreset": "linux-asan"},
+    {"name": "linux-full-debug", "configurePreset": "linux-full-debug"},
+    {"name": "linux-full-release", "configurePreset": "linux-full-release"},
+    {"name": "linux-full-asan", "configurePreset": "linux-full-asan"},
     {"name": "debug", "configurePreset": "windows", "configuration": "Debug"},
     {"name": "release", "configurePreset": "windows", "configuration": "Release"},
     {"name": "ci-debug", "configurePreset": "windows-ci", "configuration": "Debug"},
@@ -129,6 +155,9 @@
     {"name": "linux-debug", "configurePreset": "linux-debug", "output": {"outputOnFailure": true}},
     {"name": "linux-release", "configurePreset": "linux-release", "output": {"outputOnFailure": true}},
     {"name": "linux-asan", "configurePreset": "linux-asan", "output": {"outputOnFailure": true}},
+    {"name": "linux-full-debug", "configurePreset": "linux-full-debug", "output": {"outputOnFailure": true}},
+    {"name": "linux-full-release", "configurePreset": "linux-full-release", "output": {"outputOnFailure": true}},
+    {"name": "linux-full-asan", "configurePreset": "linux-full-asan", "output": {"outputOnFailure": true}},
     {"name": "debug", "configurePreset": "windows", "configuration": "Debug", "output": {"outputOnFailure": true}},
     {"name": "release", "configurePreset": "windows", "configuration": "Release", "output": {"outputOnFailure": true}},
     {"name": "ci-debug", "configurePreset": "windows-ci", "configuration": "Debug", "output": {"outputOnFailure": true}, "filter": {"exclude": {"label": "benchmark"}}},

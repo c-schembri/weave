@@ -204,9 +204,9 @@ TEST_CASE("Redis dedicated subscriptions preserve binary messages and every ackn
   for (auto mode : modes) {
     for (auto protocol : protocols) {
       run(session(protocol, mode));
-      run(session(protocol, mode, &*server, &*client));
     }
   }
+  run(session(Protocol::resp3, SubscriptionMode::channels, &*server, &*client));
 }
 
 static weave::Task<void> invalid_inputs(bool bytes)

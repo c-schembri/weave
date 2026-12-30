@@ -90,19 +90,40 @@ func ticks(proc *syscall.LazyProc) int64 {
 	return value
 }
 
-func get(client *http.Client, url string, version int) {
+func get(client *http.Client, url string, version int, buffer []byte) {
 	req, err := http.NewRequest("GET", url, nil)
 	check(err)
 	req.Header.Set("User-Agent", "")
 	req.Header.Set("Accept", "*/*")
 	res, err := client.Do(req)
 	check(err)
-	body, err := io.ReadAll(res.Body)
-	check(err)
-	check(res.Body.Close())
-	if res.StatusCode != 200 || res.ProtoMajor != version || string(body) != payload {
+	if res.StatusCode != 200 || res.ProtoMajor != version {
 		log.Fatal("bad response")
 	}
+	if buffer != nil {
+		offset := 0
+		for {
+			n, err := res.Body.Read(buffer)
+			if n > len(payload)-offset || string(buffer[:n]) != payload[offset:offset+n] {
+				log.Fatal("bad streamed bytes")
+			}
+			offset += n
+			if err == io.EOF {
+				break
+			}
+			check(err)
+		}
+		if offset != len(payload) {
+			log.Fatal("short stream")
+		}
+	} else {
+		body, err := io.ReadAll(res.Body)
+		check(err)
+		if string(body) != payload {
+			log.Fatal("bad body")
+		}
+	}
+	check(res.Body.Close())
 }
 
 func batch(port string, warmup, count int) {
@@ -123,7 +144,7 @@ func batch(port string, warmup, count int) {
 		for range width {
 			go func() {
 				defer wave.Done()
-				get(client, url, 2)
+				get(client, url, 2, nil)
 			}()
 		}
 		wave.Wait()
@@ -140,7 +161,8 @@ func load(version, warmup, count int, ports []string) {
 	scheme := "http://"
 	var secure *tls.Config
 	wire := protocols(version)
-	if len(os.Args) == 8 {
+	streaming := len(os.Args) == 9 && os.Args[8] == "stream"
+	if len(os.Args) == 8 || streaming {
 		payload = strings.Repeat(payload, number(os.Args[6])/len(payload))
 		if os.Args[7] != "-" {
 			ca, err := os.ReadFile(os.Args[7])
@@ -168,13 +190,17 @@ func load(version, warmup, count int, ports []string) {
 			client := &http.Client{Transport: &http.Transport{Protocols: wire, TLSClientConfig: secure, DisableCompression: true}}
 			defer client.CloseIdleConnections()
 			url := scheme + "127.0.0.1:" + port + "/bench"
+			var buffer []byte
+			if streaming {
+				buffer = make([]byte, 64*1024)
+			}
 			for i := -warmup; i < count; i++ {
 				if i == 0 {
 					ready.Done()
 					<-start
 				}
 				before := ticks(counter)
-				get(client, url, version)
+				get(client, url, version, buffer)
 				if i >= 0 {
 					samples[lane*count+i] = ticks(counter) - before
 				}

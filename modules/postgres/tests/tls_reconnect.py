@@ -87,7 +87,7 @@ def main():
         if not header.startswith("sessions "):
             raise RuntimeError("Probe did not publish its session count: " + header)
         count = int(header.split()[1])
-        assert count in {4, 20, 36}
+        assert count in {2, 10}
         second = listener()
         sockets.append(second)
         inputs = [str(second.getsockname()[1])]

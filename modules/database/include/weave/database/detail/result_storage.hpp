@@ -49,21 +49,31 @@ struct ResultHeap {
 
 using weave::detail::require;
 
+// Backing storage for one result. Small requests share growing chunks; larger ones own a heap block.
 class ResultStorage {
   struct Block {
     Block *next = nullptr;
+    Block *previous = nullptr;
     ResultStorage *owner = nullptr;
     std::size_t size = 0;
     std::size_t alignment = 0;
-    bool active = true;
+    bool dedicated = false;
     bool embedded = false;
   };
+
+  static constexpr std::size_t first_chunk = 256;
+  static constexpr std::size_t largest_chunk = 32 * 1024;
+  static constexpr std::size_t largest_shared = 4 * 1024;
 
   ResultHeap heap_;
   std::atomic<std::size_t> references_{1};
   std::atomic<std::size_t> bytes_{sizeof(ResultStorage)};
   std::mutex mutex_;
   Block *blocks_ = nullptr;
+  Block *chunk_ = nullptr;
+  std::uintptr_t cursor_ = 0;
+  std::uintptr_t limit_ = 0;
+  std::size_t next_chunk_ = first_chunk;
 
   explicit ResultStorage(ResultHeap heap) noexcept : heap_(heap)
   {
@@ -73,6 +83,114 @@ class ResultStorage {
   {
     require(size <= std::numeric_limits<std::size_t>::max() - (alignment - 1));
     return (size + alignment - 1) & ~(alignment - 1);
+  }
+
+  // Sanitizers see each shared allocation separately, with its prefix acting as a redzone.
+  static void poison(const void *data, std::size_t size) noexcept
+  {
+#if defined(WEAVE_DETAIL_ASAN)
+    ASAN_POISON_MEMORY_REGION(data, size);
+#else
+    (void)data;
+    (void)size;
+#endif
+  }
+
+  static void unpoison(const void *data, std::size_t size) noexcept
+  {
+#if defined(WEAVE_DETAIL_ASAN)
+    ASAN_UNPOISON_MEMORY_REGION(data, size);
+#else
+    (void)data;
+    (void)size;
+#endif
+  }
+
+  static void *prefix(void *data) noexcept
+  {
+    return static_cast<std::byte *>(data) - sizeof(Block *);
+  }
+
+  static void publish(void *data, Block *block) noexcept
+  {
+    std::memcpy(prefix(data), &block, sizeof(block));
+  }
+
+  void link(Block *block) noexcept
+  {
+    block->owner = this;
+    block->next = blocks_;
+    if (blocks_)
+      blocks_->previous = block;
+    blocks_ = block;
+  }
+
+  void unlink(Block *block) noexcept
+  {
+    if (block->previous)
+      block->previous->next = block->next;
+    else
+      blocks_ = block->next;
+    if (block->next)
+      block->next->previous = block->previous;
+  }
+
+  Block *reserve_block(std::size_t size, std::size_t alignment)
+  {
+    require(size <= std::numeric_limits<std::size_t>::max() - bytes_.load(std::memory_order_relaxed));
+    auto *memory = heap_.allocate(heap_.state, size, alignment);
+    require(memory != nullptr);
+    auto *block = ::new (memory) Block;
+    block->size = size;
+    block->alignment = alignment;
+    link(block);
+    bytes_.fetch_add(size, std::memory_order_relaxed);
+    return block;
+  }
+
+  void *allocate_dedicated(std::size_t size, std::size_t alignment)
+  {
+    const auto offset = aligned_size(sizeof(Block) + sizeof(Block *), alignment);
+    require(size <= std::numeric_limits<std::size_t>::max() - offset);
+    auto *block = reserve_block(offset + size, alignment);
+    block->dedicated = true;
+    auto *data = reinterpret_cast<std::byte *>(block) + offset;
+    publish(data, block);
+    return data;
+  }
+
+  // While a pool is small, a larger request gets an exact block instead of leaving a new chunk mostly empty.
+  bool shareable(std::size_t size, std::size_t alignment) const noexcept
+  {
+    if (size > largest_shared || alignment > largest_shared)
+      return false;
+    if (size <= next_chunk_ / 4)
+      return true;
+    const auto start = aligned_size(cursor_ + sizeof(Block *), alignment);
+    return chunk_ && start <= limit_ && size <= limit_ - start;
+  }
+
+  // Only called for bounded sizes and alignments, so address arithmetic cannot wrap.
+  void *allocate_shared(std::size_t size, std::size_t alignment)
+  {
+    auto start = aligned_size(cursor_ + sizeof(Block *), alignment);
+    if (!chunk_ || start > limit_ || size > limit_ - start) {
+      const auto needed = sizeof(Block) + sizeof(Block *) + alignment + size;
+      const auto capacity = (std::max)(next_chunk_, needed);
+      chunk_ = reserve_block(capacity, alignof(std::max_align_t));
+      next_chunk_ = (std::min)(largest_chunk, next_chunk_ * 2);
+      cursor_ = reinterpret_cast<std::uintptr_t>(chunk_) + sizeof(Block);
+      limit_ = reinterpret_cast<std::uintptr_t>(chunk_) + capacity;
+      poison(chunk_ + 1, capacity - sizeof(Block));
+      start = aligned_size(cursor_ + sizeof(Block *), alignment);
+    }
+
+    cursor_ = start + size;
+    auto *data = reinterpret_cast<std::byte *>(chunk_) + (start - reinterpret_cast<std::uintptr_t>(chunk_));
+    unpoison(prefix(data), sizeof(Block *) + size);
+    publish(data, chunk_);
+    poison(prefix(data), sizeof(Block *));
+    return data;
   }
 
   ~ResultStorage() = default;
@@ -97,25 +215,24 @@ public:
     require(alignment && (alignment & (alignment - 1)) == 0);
     alignment = std::max({alignment, alignof(ResultStorage), alignof(Block)});
     const auto control = aligned_size(sizeof(ResultStorage), alignment);
-    const auto prefix = aligned_size(sizeof(Block) + sizeof(Block *), alignment);
+    const auto offset = aligned_size(sizeof(Block) + sizeof(Block *), alignment);
     const auto maximum = std::numeric_limits<std::size_t>::max();
-    require(prefix <= maximum - control && size <= maximum - control - prefix);
-    const auto requested = control + prefix + size;
+    require(offset <= maximum - control && size <= maximum - control - offset);
+    const auto requested = control + offset + size;
 
     auto *memory = heap.allocate(heap.state, requested, alignment);
     require(memory != nullptr);
     auto *storage = ::new (memory) ResultStorage(heap);
     auto *block = ::new (static_cast<std::byte *>(memory) + control) Block;
-    block->owner = storage;
     block->size = requested;
     block->alignment = alignment;
     block->embedded = true;
-    storage->blocks_ = block;
+    storage->link(block);
     storage->references_.store(2, std::memory_order_relaxed);
     storage->bytes_.store(requested, std::memory_order_relaxed);
 
-    auto *data = static_cast<std::byte *>(memory) + control + prefix;
-    std::memcpy(data - sizeof(Block *), &block, sizeof(block));
+    auto *data = static_cast<std::byte *>(memory) + control + offset;
+    publish(data, block);
     return {storage, data};
   }
 
@@ -137,7 +254,6 @@ public:
     auto alignment = alignof(ResultStorage);
     while (blocks_) {
       auto *block = std::exchange(blocks_, blocks_->next);
-      require(!block->active);
       const auto block_size = block->size;
       const auto block_alignment = block->alignment;
       const auto embedded = block->embedded;
@@ -146,10 +262,12 @@ public:
         size = block_size;
         alignment = block_alignment;
       } else {
+        unpoison(block, block_size);
         heap.deallocate(heap.state, block, block_size, block_alignment);
       }
     }
     this->~ResultStorage();
+    unpoison(this, size);
     heap.deallocate(heap.state, this, size, alignment);
   }
 
@@ -167,40 +285,54 @@ public:
   {
     require(alignment && (alignment & (alignment - 1)) == 0);
     alignment = std::max(alignment, alignof(Block));
-    const auto maximum = std::numeric_limits<std::size_t>::max();
-    const auto prefix = aligned_size(sizeof(Block) + sizeof(Block *), alignment);
-    require(size <= maximum - prefix);
-    const auto requested = prefix + size;
-
-    auto *memory = heap_.allocate(heap_.state, requested, alignment);
-    require(memory != nullptr);
-    auto *block = ::new (memory) Block;
-    block->owner = this;
-    block->size = requested;
-    block->alignment = alignment;
-    auto *data = static_cast<std::byte *>(memory) + prefix;
-    std::memcpy(data - sizeof(Block *), &block, sizeof(block));
-
     retain();
-    {
-      std::lock_guard lock{mutex_};
-      const auto current = bytes_.load(std::memory_order_relaxed);
-      require(requested <= maximum - current);
-      bytes_.store(current + requested, std::memory_order_relaxed);
-      block->next = std::exchange(blocks_, block);
-    }
-    return data;
+    std::lock_guard lock{mutex_};
+    return shareable(size, alignment) ? allocate_shared(size, alignment) : allocate_dedicated(size, alignment);
   }
 
-  static void deallocate(void *data) noexcept
+  // Bytes released only with the whole pool. Their user must already keep this storage alive.
+  char *allocate_pooled(std::size_t size)
+  {
+    std::lock_guard lock{mutex_};
+    if (shareable(size, 1))
+      return static_cast<char *>(allocate_shared(size, 1));
+    return static_cast<char *>(allocate_dedicated(size, alignof(Block)));
+  }
+
+  // The pool behind a live allocation from this class.
+  static const ResultStorage &owner(const void *data) noexcept
+  {
+    const Block *block = nullptr;
+    const auto *address = static_cast<const std::byte *>(data) - sizeof(Block *);
+    unpoison(address, sizeof(Block *));
+    std::memcpy(&block, address, sizeof(block));
+    require(block != nullptr);
+    return *block->owner;
+  }
+
+  static void deallocate(void *data, std::size_t size) noexcept
   {
     Block *block = nullptr;
-    std::memcpy(&block, static_cast<std::byte *>(data) - sizeof(Block *), sizeof(block));
-    require(block && block->active);
-    block->active = false;
-    // Keep actual blocks until the arena's last owner dies, as a result pool.
+    unpoison(prefix(data), sizeof(Block *));
+    std::memcpy(&block, prefix(data), sizeof(block));
+    require(block != nullptr);
+    publish(data, nullptr);
+    auto *owner = block->owner;
+    if (block->dedicated) {
+      // Outgrown container storage returns immediately instead of accumulating with each growth step.
+      const auto block_size = block->size;
+      const auto block_alignment = block->alignment;
+      std::lock_guard lock{owner->mutex_};
+      owner->unlink(block);
+      owner->bytes_.fetch_sub(block_size, std::memory_order_relaxed);
+      std::destroy_at(block);
+      owner->heap_.deallocate(owner->heap_.state, block, block_size, block_alignment);
+    } else {
+      poison(prefix(data), sizeof(Block *) + size);
+    }
+    // Shared chunks live until the arena's last owner dies, as a result pool.
     // An allocation also owns the arena so rebound/debug-proxy frees are safe.
-    block->owner->release();
+    owner->release();
   }
 };
 
@@ -293,6 +425,12 @@ public:
     }
     return storage_->allocate(size, alignment);
   }
+
+  char *allocate_pooled(std::size_t size)
+  {
+    require(storage_ != nullptr);
+    return storage_->allocate_pooled(size);
+  }
 };
 
 template <class T>
@@ -347,9 +485,9 @@ public:
     return static_cast<T *>(arena_.allocate(count * sizeof(T), alignof(T)));
   }
 
-  void deallocate(T *data, std::size_t) noexcept
+  void deallocate(T *data, std::size_t count) noexcept
   {
-    ResultStorage::deallocate(data);
+    ResultStorage::deallocate(data, count * sizeof(T));
   }
 
   const ResultArena &arena() const noexcept

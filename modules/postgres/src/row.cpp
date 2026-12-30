@@ -1,6 +1,8 @@
 #include <weave/postgres/connection.hpp>
 #include "row_schema.hpp"
 #include <weave/database/selection.hpp>
+#include <algorithm>
+#include <cstring>
 
 namespace weave::pg {
 
@@ -60,6 +62,127 @@ std::error_code make_error_code(DecodeError error) noexcept
 {
   static DecodeCategory category;
   return {static_cast<int>(error), category};
+}
+
+void detail::ValueText::release() noexcept
+{
+  if (owned_)
+    ResultStorage::deallocate(data_, std::size_t{size_} + 1);
+  data_ = nullptr;
+  size_ = 0;
+  owned_ = false;
+}
+
+void detail::ValueText::own(std::string_view text) noexcept
+{
+  weave::detail::require(text.size() <= std::numeric_limits<u32>::max());
+  auto allocation = ResultStorage::allocate_first(ResultHeap::standard(), text.size() + 1, 1);
+  // Only the bytes own this pool, so releasing them frees it.
+  allocation.storage->release();
+  data_ = static_cast<char *>(allocation.data);
+  size_ = static_cast<u32>(text.size());
+  owned_ = true;
+  if (!text.empty())
+    std::memcpy(data_, text.data(), text.size());
+  data_[text.size()] = '\0';
+}
+
+detail::ValueText::ValueText(std::string_view text) noexcept
+{
+  own(text);
+}
+
+detail::ValueText::ValueText(const ValueText &other) noexcept
+{
+  if (other.data_)
+    own(other);
+}
+
+detail::ValueText::ValueText(ValueText &&other) noexcept
+{
+  if (other.owned_) {
+    data_ = std::exchange(other.data_, nullptr);
+    size_ = std::exchange(other.size_, 0);
+    owned_ = std::exchange(other.owned_, false);
+  } else if (other.data_) {
+    own(other);
+  }
+}
+
+detail::ValueText &detail::ValueText::operator=(const ValueText &other) noexcept
+{
+  if (this != &other) {
+    ValueText copy{other};
+    *this = std::move(copy);
+  }
+  return *this;
+}
+
+detail::ValueText &detail::ValueText::operator=(ValueText &&other) noexcept
+{
+  if (this != &other) {
+    ValueText moved{std::move(other)};
+    release();
+    data_ = std::exchange(moved.data_, nullptr);
+    size_ = std::exchange(moved.size_, 0);
+    owned_ = std::exchange(moved.owned_, false);
+  }
+  return *this;
+}
+
+detail::ValueText::~ValueText()
+{
+  release();
+}
+
+void detail::ValueText::assign(std::string_view text) noexcept
+{
+  *this = ValueText{text};
+}
+
+const detail::ResultStorage *detail::ValueText::storage() const noexcept
+{
+  return owned_ ? &ResultStorage::owner(data_) : nullptr;
+}
+
+void detail::RowAccess::pack(Row &destination, const Row &source)
+{
+  if (source.empty())
+    return;
+
+  std::size_t size = 0;
+  for (const auto &value : source)
+    size += value.is_null() ? 0 : value.bytes().size() + 1;
+
+  auto arena = destination.get_allocator().arena();
+  auto *output = arena.allocate_pooled(size);
+  destination.reserve(source.size());
+  for (const auto &value : source) {
+    if (value.is_null()) {
+      append(destination, nullptr, 0, value.format, value.type);
+      continue;
+    }
+    const auto bytes = value.bytes();
+    append(destination, output, bytes.size(), value.format, value.type);
+    output = std::copy(bytes.begin(), bytes.end(), output);
+    *output++ = '\0';
+  }
+}
+
+Row::Row(const Row &other) : Base(), schema_(other.schema_)
+{
+  if (other.empty())
+    return;
+  const auto heap = other.get_allocator().arena().heap();
+  Base::operator=(Base{detail::ResultAllocator<Value>{detail::ResultArena::create(heap)}});
+  detail::RowAccess::pack(*this, other);
+}
+
+Row &Row::operator=(const Row &other)
+{
+  if (this != &other)
+    *this = Row{other};
+  return *this;
 }
 
 Result<bool> Value::boolean_value() const noexcept

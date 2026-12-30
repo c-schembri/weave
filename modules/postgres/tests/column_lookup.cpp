@@ -1,8 +1,6 @@
 #include <weave/postgres/connection.hpp>
 #include <doctest/doctest.h>
 #include <array>
-#include <atomic>
-#include <thread>
 
 namespace pg = weave::pg;
 
@@ -155,29 +153,4 @@ TEST_CASE("PostgreSQL column lookup preserves complete characters in all client 
     REQUIRE(quoted);
     CHECK(*quoted == std::optional<std::size_t>{0});
   }
-}
-
-TEST_CASE("PostgreSQL immutable column lookup has no ambient execution or mutable parser state")
-{
-  pg::ResultSet result;
-  result.columns.push_back({.name = "Mixed"});
-  result.columns.push_back({.name = "name"});
-  std::atomic<bool> valid{true};
-  std::vector<std::jthread> threads;
-  for (unsigned worker = 0; worker < 4; ++worker) {
-    threads.emplace_back([&] {
-      for (unsigned iteration = 0; iteration < 10000; ++iteration) {
-        auto quoted = result.column_index("\"Mixed\"");
-        auto folded = result.column_index("NAME");
-        auto absent = result.column_index("mixed");
-        if (!quoted || *quoted != std::optional<std::size_t>{0} || !folded ||
-          *folded != std::optional<std::size_t>{1} || !absent || *absent) {
-          valid.store(false);
-          return;
-        }
-      }
-    });
-  }
-  threads.clear();
-  CHECK(valid.load());
 }

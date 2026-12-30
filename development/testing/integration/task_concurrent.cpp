@@ -147,54 +147,51 @@ TEST_CASE_TEMPLATE("1024 live connections recover nested failures under both sch
 {
   constexpr unsigned count = 1024;
   for (auto scheduler : {weave::Scheduler::worker_affine, weave::Scheduler::work_stealing}) {
-    for (bool skip : {false, true}) {
-      support::AsyncEchoPeer peer(4);
-      REQUIRE_FALSE(peer.error());
-      std::vector<Session> sessions(count);
-      Gate gate;
-      auto runtime = support::create_runtime<Layout>(
-        {.workers = 4, .scheduler = scheduler, .context = {.skip_successful_completions = skip}});
-      REQUIRE(runtime);
-      std::vector<weave::JoinHandle<void>> jobs;
-      for (unsigned i = 0; i < count; ++i) {
-        auto job = runtime->spawn([&, i](weave::Context &ctx) {
-          return observe(echo_session(ctx, peer.port(i), i, sessions[i], gate), sessions[i], gate);
-        });
-        REQUIRE(job);
-        jobs.push_back(std::move(*job));
-      }
-      const bool ready = wait_for([&] {
-        return gate.ready == count || gate.finished != 0;
-      }) &&
-        gate.ready == count;
-      gate.open = true;
-      if (!ready)
-        runtime->request_stop();
-      const bool exchanged = ready && wait_for([&] {
-        return gate.exchanged == count || gate.finished != 0;
-      }) &&
-        gate.exchanged == count;
-      peer.stop();
-      for (auto &job : jobs)
-        REQUIRE(std::move(job).get());
-      runtime->join();
-      REQUIRE(ready);
-      REQUIRE(exchanged);
-      CHECK(gate.finished == count);
-      for (const auto &session : sessions) {
-        CHECK(session.observed);
-        // The fixture closes with an outstanding receive, so Windows may reset
-        // instead of delivering a graceful FIN. Both must cleanly end the Task.
-        CHECK((!session.error || session.error.value() == support::native_reset));
-        CHECK(session.exchanges == 8);
-        CHECK(session.recovered == 3);
-        CHECK(session.live == 0);
-        CHECK(session.destroyed == 33);
-        CHECK_FALSE(session.resumed_after_failure);
-      }
-      CHECK(peer.wait_idle());
-      CHECK_FALSE(peer.error());
+    support::AsyncEchoPeer peer(4);
+    REQUIRE_FALSE(peer.error());
+    std::vector<Session> sessions(count);
+    Gate gate;
+    auto runtime = support::create_runtime<Layout>({.workers = 4, .scheduler = scheduler});
+    REQUIRE(runtime);
+    std::vector<weave::JoinHandle<void>> jobs;
+    for (unsigned i = 0; i < count; ++i) {
+      auto job = runtime->spawn([&, i](weave::Context &ctx) {
+        return observe(echo_session(ctx, peer.port(i), i, sessions[i], gate), sessions[i], gate);
+      });
+      REQUIRE(job);
+      jobs.push_back(std::move(*job));
     }
+    const bool ready = wait_for([&] {
+      return gate.ready == count || gate.finished != 0;
+    }) &&
+      gate.ready == count;
+    gate.open = true;
+    if (!ready)
+      runtime->request_stop();
+    const bool exchanged = ready && wait_for([&] {
+      return gate.exchanged == count || gate.finished != 0;
+    }) &&
+      gate.exchanged == count;
+    peer.stop();
+    for (auto &job : jobs)
+      REQUIRE(std::move(job).get());
+    runtime->join();
+    REQUIRE(ready);
+    REQUIRE(exchanged);
+    CHECK(gate.finished == count);
+    for (const auto &session : sessions) {
+      CHECK(session.observed);
+      // The fixture closes with an outstanding receive, so Windows may reset
+      // instead of delivering a graceful FIN. Both must cleanly end the Task.
+      CHECK((!session.error || session.error.value() == support::native_reset));
+      CHECK(session.exchanges == 8);
+      CHECK(session.recovered == 3);
+      CHECK(session.live == 0);
+      CHECK(session.destroyed == 33);
+      CHECK_FALSE(session.resumed_after_failure);
+    }
+    CHECK(peer.wait_idle());
+    CHECK_FALSE(peer.error());
   }
 }
 

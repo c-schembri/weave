@@ -50,8 +50,10 @@ inline void inspect(const pg::ResultSet &original)
   for (const auto &row : copy.rows) {
     count(row);
     for (const auto &value : row) {
-      if (value.data)
-        count(*value.data);
+      if (const auto *owned = value.data->storage()) {
+        seen.push_back(owned);
+        bytes += owned->bytes();
+      }
     }
   }
   check(copy.memory_size() == bytes);
@@ -85,8 +87,7 @@ inline void own_row(const pg::Row &row)
   const auto arena = row.get_allocator().arena();
   check(arena.identity() != nullptr && arena.bytes() != 0);
   for (const auto &value : row) {
-    if (value.data)
-      check(value.data->get_allocator().arena().identity() == arena.identity());
+    check(value.data->storage() == nullptr);
   }
 }
 

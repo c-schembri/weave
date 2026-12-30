@@ -17,9 +17,9 @@ def main():
     args = parser.parse_args()
     modes = ['context', 'blocking']
     if args.runtime:
-        modes += ['affine', 'stealing']
+        modes += ['stealing']
         if os.name == 'nt':
-            modes += ['shared_affine', 'shared_stealing']
+            modes += ['shared_stealing']
     for mode in modes:
         result = peer.run(args.executable, mode)
         print(json.dumps(result), flush=True)

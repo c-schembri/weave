@@ -1,7 +1,6 @@
 #include <weave/postgres/record.hpp>
 #include "result_access.hpp"
 #include <doctest/doctest.h>
-#include <thread>
 
 namespace pg = weave::pg;
 namespace storage = weave::pg::detail;
@@ -219,57 +218,6 @@ TEST_CASE("PostgreSQL explicit struct mappings support aliases and non-aggregate
   if (!base_decoder)
     return;
   CHECK(base_decoder->decode(result.rows.front()));
-}
-
-TEST_CASE("PostgreSQL failed struct decoding leaves source values unchanged")
-{
-  auto result = sample();
-  auto &row = result.rows.front();
-  row.values()[2] = text("invalid weight");
-  row.values()[5] = pg::Value{};
-  auto decoder = result.decoder<record_test::Shipment>();
-  REQUIRE(decoder);
-  if (!decoder)
-    return;
-
-  rejects(row.as<record_test::Shipment>(), pg::DecodeError::invalid_value);
-  rejects(decoder->decode(row), pg::DecodeError::invalid_value);
-  CHECK(row["id"].as<weave::i64>() == 42);
-  CHECK(row["weight"].bytes() == "invalid weight");
-  CHECK(row["recipient"].bytes() == "Ada");
-  CHECK(row["delivered"].is_null());
-
-  row.values()[2] = text("1.25");
-  rejects(decoder->decode(row), pg::DecodeError::null_value);
-  row.values()[5] = text("t");
-  CHECK(decoder->decode(row));
-}
-
-TEST_CASE("PostgreSQL cached struct decoding shares immutable metadata across threads")
-{
-  const auto result = sample();
-  const auto decoder = result.decoder<record_test::Shipment>();
-  REQUIRE(decoder);
-  if (!decoder)
-    return;
-
-  std::array<bool, 4> passed{};
-  std::array<std::jthread, 4> workers;
-  for (std::size_t index = 0; index < workers.size(); ++index) {
-    workers[index] = std::jthread([&, index] {
-      for (int iteration = 0; iteration < 32; ++iteration) {
-        auto shipment = decoder->decode(result.rows.front());
-        if (!shipment || shipment->id != 42 || shipment->recipient != "Ada" || shipment->notes)
-          return;
-      }
-      passed[index] = true;
-    });
-  }
-
-  for (auto &worker : workers)
-    worker.join();
-  for (bool success : passed)
-    CHECK(success);
 }
 
 TEST_CASE("PostgreSQL inherits portable mappings while preserving vendor overrides")

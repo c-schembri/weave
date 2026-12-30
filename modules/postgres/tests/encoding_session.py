@@ -89,7 +89,7 @@ def run(executable, mode):
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         listener.listen()
-        listener.settimeout(0.2)
+        listener.settimeout(0.01)
 
         def server():
             while not stop.is_set():
@@ -102,7 +102,7 @@ def run(executable, mode):
                     try:
                         with connection:
                             session(connection, mode)
-                    except (BrokenPipeError, ConnectionResetError):
+                    except (BrokenPipeError, ConnectionAbortedError, ConnectionResetError):
                         pass
                     except Exception as error:
                         errors.append(repr(error))
@@ -134,9 +134,9 @@ def main():
     args = parser.parse_args()
     modes = ["normal", "missing", "wrong", "unknown", "absent", "sql_error", "cancel", "blocking"]
     if args.runtime:
-        modes += ["affine", "stealing"]
+        modes += ["stealing"]
         if os.name == "nt":
-            modes += ["shared_affine", "shared_stealing"]
+            modes += ["shared_stealing"]
     for mode in modes:
         result = run(args.executable, mode)
         print(json.dumps(result), flush=True)

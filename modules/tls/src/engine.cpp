@@ -1043,6 +1043,12 @@ detail::TlsStep detail::TlsEngine::read(std::span<std::byte> buffer) noexcept
   return impl_->step(result, count);
 }
 
+std::size_t detail::TlsEngine::output_limit() const noexcept
+{
+  std::lock_guard lock(impl_->mutex);
+  return impl_->credentials->limits.buffered_output;
+}
+
 detail::TlsStep detail::TlsEngine::write(std::span<const std::byte> buffer) noexcept
 {
   std::lock_guard lock(impl_->mutex);

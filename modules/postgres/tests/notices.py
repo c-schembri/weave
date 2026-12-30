@@ -73,7 +73,7 @@ def run(executable, mode):
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         listener.listen()
-        listener.settimeout(0.2)
+        listener.settimeout(0.01)
 
         def server():
             while not stop.is_set():
@@ -85,7 +85,7 @@ def run(executable, mode):
                     try:
                         with connection:
                             session(connection)
-                    except (BrokenPipeError, ConnectionResetError):
+                    except (BrokenPipeError, ConnectionAbortedError, ConnectionResetError):
                         pass
                     except Exception as error:
                         errors.append(repr(error))

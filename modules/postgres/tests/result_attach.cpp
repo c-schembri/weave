@@ -4,11 +4,6 @@
 #endif
 #include <weave/port.hpp>
 #include <weave/log.hpp>
-#if defined(WEAVE_POSTGRES_TEST_LIVE)
-#include <weave/timer.hpp>
-#include "tls_certificates.hpp"
-#include <iostream>
-#endif
 #include <array>
 #include <atomic>
 #include <cstdlib>
@@ -25,11 +20,7 @@ static void check(bool value, std::source_location location = std::source_locati
   ++checks;
   if (!value) {
     std::fprintf(stderr, "Attachment check failed: %u\n", location.line());
-#if defined(WEAVE_POSTGRES_TEST_LIVE)
-    std::exit(1);
-#else
     std::abort();
-#endif
   }
 }
 
@@ -291,82 +282,6 @@ static void blocking(pg::Options options)
   check(state->owners == 0 && state->data == 0 && state->closed[0] == 1);
 }
 
-#if defined(WEAVE_POSTGRES_TEST_LIVE)
-int main()
-{
-  using namespace std::chrono_literals;
-  static fixture::Certificates certificates;
-  std::printf("%s\n%s\n%s\n", certificates.ca.c_str(), certificates.leaf.c_str(), certificates.private_key.c_str());
-  std::fflush(stdout);
-
-  std::array<std::string, 5> input;
-  for (auto &line : input)
-    std::getline(std::cin, line);
-  std::printf("Owned certificate fixture: %s\n", certificates.directory.string().c_str());
-  auto port = weave::parse_port(input[0]);
-  auto address = weave::IpAddress::parse(input[3]);
-  check(port && address);
-  auto credentials = weave::TlsContext::client(
-    {.ca_file = certificates.ca, .certificate_file = certificates.client, .private_key_file = certificates.client_key});
-  check(bool(credentials));
-
-  pg::Options plain{.host = "localhost", .port = *port, .user = "weave", .database = "postgres", .plaintext = true};
-  plain.password = input[1];
-  plain.hosts = {{"localhost", *port, *address}};
-  auto secured = plain;
-  secured.plaintext = false;
-  secured.tls = *credentials;
-  secured.channel_binding = pg::ChannelBinding::require;
-  const std::array profiles{plain, secured};
-
-  auto ctx = weave::Context::create();
-  check(bool(ctx));
-  for (const auto &profile : profiles) {
-    auto state = std::make_shared<State>();
-    auto result = ctx->run(weave::timeout(15s, attach(profile, state)));
-    check(bool(result));
-    remaining(std::move(*result), state);
-    check(state->owners == 0 && state->data == 0);
-    blocking(profile);
-  }
-
-#if defined(WEAVE_POSTGRES_TEST_RUNTIME)
-  constexpr unsigned workers = 4;
-  constexpr unsigned roots = 32;
-  constexpr unsigned scheduler_count = 2;
-  const std::array schedulers{weave::Scheduler::worker_affine, weave::Scheduler::work_stealing};
-  for (auto scheduler : schedulers) {
-    auto runtime = weave::Runtime::create({.workers = workers, .scheduler = scheduler});
-    check(bool(runtime));
-    std::vector<std::shared_ptr<State>> states;
-    std::vector<weave::JoinHandle<pg::ResultSet>> jobs;
-    for (unsigned index = 0; index < roots; ++index) {
-      auto state = std::make_shared<State>();
-      auto job = runtime->spawn(weave::timeout(15s, attach(profiles[index % profiles.size()], state)));
-      check(bool(job));
-      states.push_back(std::move(state));
-      jobs.push_back(std::move(*job));
-    }
-    for (std::size_t index = 0; index < jobs.size(); ++index) {
-      auto result = std::move(jobs[index]).get();
-      check(bool(result));
-      remaining(std::move(*result), states[index]);
-      check(states[index]->owners == 0 && states[index]->data == 0);
-    }
-  }
-#else
-  constexpr unsigned workers = 0;
-  constexpr unsigned roots = 0;
-  constexpr unsigned scheduler_count = 0;
-#endif
-  std::printf(
-    "Application-result live controls passed: %u checks; workers=%u roots=%u schedulers=%u profiles=plain,mtls\n",
-    checks.load(),
-    workers,
-    roots,
-    scheduler_count);
-}
-#else
 int main(int argc, char **argv)
 {
 #if defined(_MSC_VER)
@@ -415,4 +330,3 @@ int main(int argc, char **argv)
   }
   std::printf("Application-result attachment controls passed: %u checks\n", checks.load());
 }
-#endif

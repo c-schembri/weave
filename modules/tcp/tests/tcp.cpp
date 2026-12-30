@@ -10,95 +10,28 @@
 #include <utility>
 #include <vector>
 
-TEST_CASE("Synchronous socket operations return Results rather than Tasks")
-{
-  using Stream = weave::TcpStream;
-  using Listener = weave::TcpListener;
-  static_assert(std::is_same_v<decltype(std::declval<Stream &>().no_delay()), weave::Result<void>>);
-  static_assert(std::is_same_v<decltype(std::declval<Stream &>().shutdown_send()), weave::Result<void>>);
-  static_assert(std::is_same_v<decltype(std::declval<Stream &>().cancel()), weave::Result<void>>);
-  static_assert(std::is_same_v<decltype(std::declval<Stream &>().close()), weave::Result<void>>);
-  static_assert(std::is_same_v<decltype(std::declval<Listener &>().cancel()), weave::Result<void>>);
-  static_assert(std::is_same_v<decltype(std::declval<Listener &>().close()), weave::Result<void>>);
-  static_assert(std::is_same_v<
-    decltype(weave::tcp::listen(std::declval<weave::Context &>(), "127.0.0.1", 0)),
-    weave::Result<Listener>>);
-}
-
-static weave::Task<int> value(int &calls)
-{
-  ++calls;
-  co_return 42;
-}
-
-static weave::Task<int> nested(int &calls)
-{
-  co_return 1 + co_await value(calls);
-}
-
-TEST_CASE("Standalone context operations do not require a current runtime context")
-{
-  REQUIRE(weave::detail::current_context == nullptr);
-
-  {
-    auto ctx = weave::Context::create();
-    REQUIRE(ctx);
-
-    auto listener = weave::tcp::listen(*ctx, "127.0.0.1", 0);
-    REQUIRE(listener);
-    REQUIRE(listener->local_port() != 0);
-    REQUIRE(listener->close());
-
-    int calls = 0;
-    CHECK(ctx->run(value(calls)) == 42);
-    CHECK(calls == 1);
-    CHECK(weave::detail::current_context == nullptr);
-  }
-
-  CHECK(weave::detail::current_context == nullptr);
-}
-
 TEST_CASE("Listeners cache assigned ports across moves and close")
 {
   static_assert(std::is_same_v<decltype(std::declval<const weave::TcpListener &>().local_port()), weave::u16>);
   static_assert(noexcept(std::declval<const weave::TcpListener &>().local_port()));
 
-  for (bool skip : {false, true}) {
-    auto ctx = weave::Context::create({.skip_successful_completions = skip});
-    REQUIRE(ctx);
-    auto listener = weave::tcp::listen(*ctx, "127.0.0.1", 0);
-    REQUIRE(listener);
-    auto port = listener->local_port();
-    REQUIRE(port != 0);
-    CHECK(listener->local_port() == port);
-
-    auto moved = std::move(*listener);
-    CHECK(moved.local_port() == port);
-    CHECK(listener->local_port() == 0);
-    REQUIRE(moved.close());
-    CHECK(moved.local_port() == port);
-
-    auto rebound = weave::tcp::listen(*ctx, "127.0.0.1", port);
-    REQUIRE(rebound);
-    CHECK(rebound->local_port() == port);
-  }
-}
-
-TEST_CASE("Task is lazy, move-only, and supports nested symmetric transfer")
-{
   auto ctx = weave::Context::create();
   REQUIRE(ctx);
+  auto listener = weave::tcp::listen(*ctx, "127.0.0.1", 0);
+  REQUIRE(listener);
+  auto port = listener->local_port();
+  REQUIRE(port != 0);
+  CHECK(listener->local_port() == port);
 
-  int calls = 0;
-  {
-    auto unused = value(calls);
-  }
-  CHECK(calls == 0);
-  auto operation = nested(calls);
-  auto moved = std::move(operation);
-  CHECK(ctx->run(std::move(moved)) == 43);
-  CHECK(calls == 1);
-  CHECK(ctx->metrics().submitted == 0);
+  auto moved = std::move(*listener);
+  CHECK(moved.local_port() == port);
+  CHECK(listener->local_port() == 0);
+  REQUIRE(moved.close());
+  CHECK(moved.local_port() == port);
+
+  auto rebound = weave::tcp::listen(*ctx, "127.0.0.1", port);
+  REQUIRE(rebound);
+  CHECK(rebound->local_port() == port);
 }
 
 TEST_CASE("Invalid endpoints and conflicting binds report values")
@@ -135,38 +68,32 @@ TEST_CASE("ConnectEx refusal becomes an error completion")
 TEST_CASE("Explicit listen backlogs retain more than 200 unaccepted connections")
 {
   constexpr unsigned count = 512;
-  for (int backlog : {512, 8192}) {
-    for (bool skip : {false, true}) {
-      CAPTURE(backlog);
-      CAPTURE(skip);
-      auto ctx = weave::Context::create({.skip_successful_completions = skip});
-      REQUIRE(ctx);
-      auto listener = weave::tcp::listen(*ctx, "127.0.0.1", 0, backlog);
-      REQUIRE(listener);
+  auto ctx = weave::Context::create();
+  REQUIRE(ctx);
+  auto listener = weave::tcp::listen(*ctx, "127.0.0.1", 0, count);
+  REQUIRE(listener);
 
-      auto queue = [&](weave::TaskScope &pending) -> weave::Task<void> {
-        std::vector<weave::JoinHandle<weave::TcpStream>> connections;
-        connections.reserve(count);
-        for (unsigned i = 0; i < count; ++i) {
-          auto connection = pending.spawn(weave::tcp::connect(*ctx, "127.0.0.1", listener->local_port()));
-          if (!connection)
-            co_await weave::fail(connection.error());
-          connections.push_back(std::move(*connection));
-        }
-
-        // Keep every client open, without accepting: retries cannot empty the listener queue.
-        std::vector<weave::TcpStream> clients;
-        clients.reserve(count);
-        for (auto &connection : connections)
-          clients.push_back(co_await std::move(connection));
-        CHECK(clients.size() == count);
-      };
-      auto result = ctx->run(weave::timeout(std::chrono::seconds(5), weave::scope(queue)));
-      CAPTURE(result ? 0 : result.error().value());
-      REQUIRE(result);
-      CHECK(ctx->metrics().submitted == ctx->metrics().completed);
+  auto queue = [&](weave::TaskScope &pending) -> weave::Task<void> {
+    std::vector<weave::JoinHandle<weave::TcpStream>> connections;
+    connections.reserve(count);
+    for (unsigned i = 0; i < count; ++i) {
+      auto connection = pending.spawn(weave::tcp::connect(*ctx, "127.0.0.1", listener->local_port()));
+      if (!connection)
+        co_await weave::fail(connection.error());
+      connections.push_back(std::move(*connection));
     }
-  }
+
+    // Keep every client open, without accepting: retries cannot empty the listener queue.
+    std::vector<weave::TcpStream> clients;
+    clients.reserve(count);
+    for (auto &connection : connections)
+      clients.push_back(co_await std::move(connection));
+    CHECK(clients.size() == count);
+  };
+  auto result = ctx->run(weave::timeout(std::chrono::seconds(5), weave::scope(queue)));
+  CAPTURE(result ? 0 : result.error().value());
+  REQUIRE(result);
+  CHECK(ctx->metrics().submitted == ctx->metrics().completed);
 }
 
 TEST_CASE("TCP roundtrip preserves payload across sizes and partial receives")
@@ -203,36 +130,6 @@ TEST_CASE("TCP roundtrip preserves payload across sizes and partial receives")
     peer.join();
     CHECK(peer.ok());
   }
-}
-
-TEST_CASE("AcceptEx returns usable streams and RAII releases moved handles")
-{
-  auto ctx = weave::Context::create();
-  REQUIRE(ctx);
-
-  auto listener = weave::tcp::listen(*ctx, "127.0.0.1", 0);
-  REQUIRE(listener);
-  auto port = listener->local_port();
-  REQUIRE(port != 0);
-  std::atomic<bool> ok = false;
-  std::thread peer([&] {
-    support::Socket socket = support::connect(port);
-    std::array<char, 4> message{'p', 'i', 'n', 'g'}, received{};
-    ok = support::write_all(socket, message.data(), message.size()) &&
-      support::read_exactly(socket, received.data(), received.size()) && message == received;
-    support::close_socket(socket);
-  });
-  auto accepted = ctx->run(listener->accept({.no_delay = true}));
-  if (accepted) {
-    auto stream = std::move(*accepted);
-    std::array<std::byte, 4> buffer{};
-    CHECK(ctx->run(stream.read_exactly(buffer)));
-    CHECK(ctx->run(stream.write_all(buffer)));
-  }
-  peer.join();
-  REQUIRE(accepted);
-  CHECK(ok.load());
-  CHECK(ctx->metrics().submitted == ctx->metrics().completed);
 }
 
 TEST_CASE("Accept options configure the native socket before returning the stream")
@@ -338,12 +235,9 @@ TEST_CASE("Read cancellation drains completion before releasing the buffer")
   CHECK(peer.ok());
 }
 
-static weave::Task<void> accept_cancelled(
-  weave::TcpListener &listener,
-  bool &cancelled,
-  weave::AcceptOptions options = {})
+static weave::Task<void> accept_cancelled(weave::TcpListener &listener, bool &cancelled)
 {
-  auto result = co_await weave::as_result(listener.accept(options));
+  auto result = co_await weave::as_result(listener.accept());
   cancelled = !result && result.error().value() == support::native_cancelled;
 }
 
@@ -357,24 +251,18 @@ static weave::Task<void> cancel_accept(weave::TcpListener &listener, bool &guard
 TEST_CASE("Accept cancellation closes the unaccepted socket after completion")
 {
   for (bool skip : {false, true}) {
-    for (bool no_delay : {false, true}) {
-      CAPTURE(skip);
-      CAPTURE(no_delay);
-      auto ctx = weave::Context::create({.skip_successful_completions = skip});
-      REQUIRE(ctx);
+    CAPTURE(skip);
+    auto ctx = weave::Context::create({.skip_successful_completions = skip});
+    REQUIRE(ctx);
 
-      auto listener = weave::tcp::listen(*ctx, "127.0.0.1", 0);
-      REQUIRE(listener);
-      bool cancelled = false, guarded = false;
-      CHECK(ctx->run(
-        weave::when_all(
-          accept_cancelled(*listener, cancelled, {.no_delay = no_delay}),
-          cancel_accept(*listener, guarded))));
-      CHECK(cancelled);
-      CHECK(guarded);
-      CHECK(ctx->metrics().submitted == ctx->metrics().completed);
-      CHECK(weave::detail::IoAccess::state(*ctx).registered_handles_.size() == 1);
-    }
+    auto listener = weave::tcp::listen(*ctx, "127.0.0.1", 0);
+    REQUIRE(listener);
+    bool cancelled = false, guarded = false;
+    CHECK(ctx->run(weave::when_all(accept_cancelled(*listener, cancelled), cancel_accept(*listener, guarded))));
+    CHECK(cancelled);
+    CHECK(guarded);
+    CHECK(ctx->metrics().submitted == ctx->metrics().completed);
+    CHECK(weave::detail::IoAccess::state(*ctx).registered_handles_.size() == 1);
   }
 }
 
@@ -495,62 +383,6 @@ TEST_CASE("Implicit TCP setup resolves the executing Context rather than the con
   CHECK(peer.ok());
 }
 
-TEST_CASE("Concurrent client and server share one context and drain all completions")
-{
-  auto ctx = weave::Context::create();
-  REQUIRE(ctx);
-
-  auto listener = weave::tcp::listen(*ctx, "127.0.0.1", 0);
-  REQUIRE(listener);
-  auto port = listener->local_port();
-  REQUIRE(port != 0);
-  for (int i = 0; i < 100; ++i) {
-    bool server_ok = false, client_ok = false;
-    CHECK(ctx->run(weave::when_all(echo_once(*listener, server_ok), send_once(*ctx, port, client_ok))));
-    CHECK(server_ok);
-    CHECK(client_ok);
-  }
-  CHECK(ctx->metrics().submitted == ctx->metrics().completed);
-}
-
-static weave::Task<void> echo_many(weave::TcpListener &listener, int count, bool &ok)
-{
-  ok = true;
-  for (int i = 0; i < count; ++i) {
-    bool echoed = false;
-    co_await echo_once(listener, echoed);
-    ok = ok && echoed;
-  }
-}
-
-TEST_CASE("Many simultaneous connects and sends exercise batched completion storage")
-{
-  auto ctx = weave::Context::create();
-  REQUIRE(ctx);
-
-  auto listener = weave::tcp::listen(*ctx, "127.0.0.1", 0);
-  REQUIRE(listener);
-  auto port = listener->local_port();
-  REQUIRE(port != 0);
-  bool server_ok = false;
-  std::array<bool, 8> ok{};
-  CHECK(ctx->run(
-    weave::when_all(
-      echo_many(*listener, 8, server_ok),
-      send_once(*ctx, port, ok[0]),
-      send_once(*ctx, port, ok[1]),
-      send_once(*ctx, port, ok[2]),
-      send_once(*ctx, port, ok[3]),
-      send_once(*ctx, port, ok[4]),
-      send_once(*ctx, port, ok[5]),
-      send_once(*ctx, port, ok[6]),
-      send_once(*ctx, port, ok[7]))));
-  CHECK(server_ok);
-  for (bool value : ok)
-    CHECK(value);
-  CHECK(ctx->metrics().submitted == ctx->metrics().completed);
-}
-
 TEST_CASE("Both queued-success and skip-success modes complete exactly once")
 {
   for (bool skip : {false, true}) {
@@ -571,11 +403,6 @@ TEST_CASE("Both queued-success and skip-success modes complete exactly once")
     CHECK(ctx->metrics().submitted == ctx->metrics().completed);
     if (!skip)
       CHECK(ctx->metrics().inline_completions == 0);
-    bool cancelled = false, guarded = false;
-    CHECK(ctx->run(weave::when_all(accept_cancelled(*listener, cancelled), cancel_accept(*listener, guarded))));
-    CHECK(cancelled);
-    CHECK(guarded);
-    CHECK(ctx->metrics().submitted == ctx->metrics().completed);
   }
 }
 

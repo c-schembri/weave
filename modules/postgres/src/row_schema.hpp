@@ -40,6 +40,18 @@ struct RowAccess {
   {
     return row.schema_;
   }
+
+  // Point a new field into bytes already held by the row's arena.
+  static void append(Row &row, char *data, std::size_t size, Format format = Format::text, u32 type = 0)
+  {
+    auto &value = row.emplace_back();
+    value.data.text_.data_ = data;
+    value.data.text_.size_ = static_cast<u32>(size);
+    value.format = format;
+    value.type = type;
+  }
+
+  static void pack(Row &destination, const Row &source);
 };
 
 } // namespace weave::pg::detail

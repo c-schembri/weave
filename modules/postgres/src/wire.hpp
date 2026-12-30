@@ -66,6 +66,11 @@ public:
     return valid_;
   }
 
+  std::size_t remaining() const noexcept
+  {
+    return bytes_.size();
+  }
+
   std::span<const std::byte> rest() noexcept
   {
     return take(bytes_.size());

@@ -1,6 +1,7 @@
 #include <weave/http.hpp>
 #include <weave/timer.hpp>
 #include "tls_certificates.hpp"
+#include <algorithm>
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include <doctest/doctest.h>
 
@@ -57,8 +58,8 @@ static Task<void> round_trip(http::ClientOptions options, Version expected)
   CHECK(replies[2].body == std::string(175000, 'b'));
   CHECK(replies[3].body.empty());
 
-  // Straddle the default HTTP/2 window, the initial credit and the bulk cap.
-  for (std::size_t size : {65535, 65536, 262145, 1048593}) {
+  // Cross the HTTP/2 credit boundaries and fill the default buffered body budget.
+  for (std::size_t size : {65535, 65536, 262145, 1048593, 4 * 1024 * 1024}) {
     std::string payload(size, '\0');
     for (std::size_t i = 0; i < size; ++i)
       payload[i] = static_cast<char>((i ^ (i >> 11)) & 255);
@@ -70,6 +71,37 @@ static Task<void> round_trip(http::ClientOptions options, Version expected)
     if (response.body != payload)
       co_await fail(std::errc::protocol_error);
   }
+
+  // Exercise short chunks on both sides of each hexadecimal width change,
+  // then fill the producer buffer repeatedly. The echo has a known length.
+  http::Request upload;
+  upload.method = "POST";
+  std::string sent;
+  upload.source = [&, i = std::size_t{}](std::span<std::byte> buffer) mutable -> Task<std::size_t> {
+    constexpr std::size_t sizes[] = {1, 15, 16, 255, 256, 4095, 4096};
+    if (i == std::size(sizes) + 5)
+      co_return std::size_t{};
+    auto n = i < std::size(sizes) ? sizes[i] : buffer.size();
+    if (n > buffer.size())
+      co_await fail(std::errc::message_size);
+    auto value = static_cast<unsigned char>(i++);
+    std::fill_n(buffer.begin(), n, static_cast<std::byte>(value));
+    sent.append(n, static_cast<char>(value));
+    co_return n;
+  };
+  std::size_t consumed = 0;
+  upload.sink = [&](std::span<const std::byte> bytes) -> Task<void> {
+    if (!consumed)
+      co_await sleep_for(1ms);
+    std::string_view data(reinterpret_cast<const char *>(bytes.data()), bytes.size());
+    if (data != std::string_view(sent).substr(consumed, bytes.size()))
+      co_await fail(std::errc::protocol_error);
+    consumed += bytes.size();
+  };
+  auto streamed = co_await client.request(std::move(upload));
+  CHECK(streamed.body.empty());
+  CHECK(consumed == sent.size());
+  CHECK(consumed > 65536);
 
   auto last = co_await client.get("/last");
   CHECK(last.body == "/last");
@@ -126,6 +158,50 @@ TEST_CASE("HTTP/1.1 and HTTP/2 reuse a connection, transfer binary bodies and ne
       if (!result)
         FAIL_CHECK(result.error().message());
     }
+  }
+}
+
+static Task<void> expire_unused(TcpListener &listener, http::ServerOptions options, bool &finished)
+{
+  auto stream = co_await listener.accept();
+  auto served = co_await as_result(http::serve_connection(std::move(stream), echo, std::move(options)));
+  finished = true;
+  if (!served)
+    FAIL_CHECK(served.error().message());
+}
+
+static Task<void> leave_unused(http::ClientOptions options, const bool &finished)
+{
+  auto client = co_await http::Client::create(std::move(options));
+  auto response = co_await client.get("/only");
+  CHECK(response.body == "/only");
+  while (!finished)
+    co_await sleep_for(5ms);
+}
+
+TEST_CASE("An unused TLS connection expires without reporting its cancelled read")
+{
+  auto ctx = Context::create();
+  REQUIRE(bool(ctx));
+  if (!ctx)
+    return;
+  fixture::Certificates files;
+  for (std::string protocol : {"http/1.1", "h2"}) {
+    INFO("protocol=" << protocol);
+    auto listener = tcp::listen(*ctx, "127.0.0.1", 0);
+    auto identity = TlsContext::server(
+      {.certificate_file = files.leaf, .private_key_file = files.private_key, .alpn = {protocol}});
+    auto trust = TlsContext::client({.ca_file = files.ca, .alpn = {protocol}});
+    REQUIRE(bool(listener && identity && trust));
+    if (!listener || !identity || !trust)
+      return;
+    http::ServerOptions server{.tls = *identity, .idle_timeout = 60ms};
+    http::ClientOptions client{.base_url = origin(*listener, true), .tls = *trust};
+    bool finished = false;
+    auto pair = when_all(expire_unused(*listener, server, finished), leave_unused(client, finished));
+    auto result = ctx->run(timeout(5s, std::move(pair)));
+    if (!result)
+      FAIL_CHECK(result.error().message());
   }
 }
 

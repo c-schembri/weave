@@ -1,0 +1,66 @@
+name: Linux
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: GCC / ${{ matrix.configuration }}
+    # The distribution OpenSSL must be 3.5 or newer, which older hosted images do not provide.
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - configuration: Debug
+            preset: linux-full-debug
+          - configuration: Release
+            preset: linux-full-release
+          - configuration: AddressSanitizer
+            preset: linux-full-asan
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends \
+            cmake g++ libicu-dev libkrb5-dev libssl-dev liburing-dev ninja-build pkg-config python3 zlib1g-dev
+
+      - name: Configure without benchmarks
+        run: cmake --preset ${{ matrix.preset }}
+
+      - name: Build tests and examples
+        run: cmake --build --preset ${{ matrix.preset }} --parallel 4
+
+      - name: Test
+        # Sanitized GCC frames need the larger stack documented in development/testing/README.md.
+        run: |
+          ulimit -s 65536
+          ctest --preset ${{ matrix.preset }} --label-exclude benchmark --no-tests=error --output-junit "$GITHUB_WORKSPACE/build/${{ matrix.preset }}/test-results.xml"
+
+      - name: Upload test reports
+        if: always() && !cancelled()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: ${{ matrix.preset }}-tests
+          path: |
+            build/${{ matrix.preset }}/test-results.xml
+            build/${{ matrix.preset }}/Testing/Temporary/LastTest.log
+          if-no-files-found: ignore
+          retention-days: 7

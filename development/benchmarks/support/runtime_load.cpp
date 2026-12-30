@@ -28,7 +28,9 @@ struct CpuTime {
     if (!GetProcessTimes(GetCurrentProcess(), &created, &exited, &kernel, &user) ||
       !QueryProcessCycleTime(GetCurrentProcess(), &cycles))
       std::abort();
-    auto ticks = [](FILETIME time) { return (std::uint64_t{time.dwHighDateTime} << 32) | time.dwLowDateTime; };
+    auto ticks = [](FILETIME time) {
+      return (std::uint64_t{time.dwHighDateTime} << 32) | time.dwLowDateTime;
+    };
     return {ticks(kernel) + ticks(user), cycles};
   }
 };
@@ -255,8 +257,8 @@ int main(int argc, char **argv)
       static_cast<std::size_t>(available));
     return 0;
   }
-  if (argc == 2 && (std::string_view{argv[1]} == "--cpu-masks" || std::string_view{argv[1]} == "--ci-cpu-masks")) {
-    const auto masks = experiment::isolated_cpus(std::string_view{argv[1]} == "--ci-cpu-masks");
+  if (argc == 2 && std::string_view{argv[1]} == "--cpu-masks") {
+    const auto masks = experiment::isolated_cpus();
     if (!masks.client || !masks.peer)
       return 1;
     std::printf(
@@ -352,8 +354,9 @@ int main(int argc, char **argv)
   for (const auto &connection : connections)
     latency.insert(latency.end(), connection->latency.begin(), connection->latency.end());
   std::sort(latency.begin(), latency.end());
-  auto percentile = [&](
-                      double quantile) { return latency[static_cast<std::size_t>(std::ceil(quantile * samples)) - 1]; };
+  auto percentile = [&](double quantile) {
+    return latency[static_cast<std::size_t>(std::ceil(quantile * samples)) - 1];
+  };
   const auto cpu = static_cast<double>(after.ticks - before.ticks) * 1e-7;
   std::printf(
     "{\"samples\":%zu,\"min_connection_samples\":%zu,\"max_connection_samples\":%zu,"

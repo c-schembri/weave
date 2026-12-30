@@ -50,10 +50,8 @@ static void memory(const pg::ResultSet &result)
     add(column.name.get_allocator().arena());
   for (const auto &row : copied.rows) {
     add(row.get_allocator().arena());
-    for (const auto &value : row) {
-      if (value.data)
-        add(value.data->get_allocator().arena());
-    }
+    for (const auto &value : row)
+      check(value.data->storage() == nullptr);
   }
   check(copied.memory_size() == expected);
   check(copied.command == result.command && copied.columns.size() == result.columns.size());

@@ -12,6 +12,7 @@ namespace {
 
 constexpr http::Version versions[] = {http::Version::http1, http::Version::http2};
 constexpr std::size_t pattern_size = 1024 * 1024 + 37;
+constexpr std::size_t credit_prefix = 128 * 1024;
 
 std::byte pattern_byte(std::size_t offset)
 {
@@ -86,6 +87,22 @@ struct Test {
       co_return http::text(std::string(http::header(request.headers, "cookie").value_or("")));
     if (request.target == "/limit")
       co_return http::text(std::string(256 * 1024 + 1, 'x'));
+    if (request.target == "/credit") {
+      http::Response response;
+      response.source = [this, sent = std::size_t{}](std::span<std::byte> data) mutable -> Task<std::size_t> {
+        // Force a callback boundary, independent of TCP fragmentation.
+        if (sent == credit_prefix)
+          co_await release.receive();
+        auto end = sent < credit_prefix ? credit_prefix : pattern_size;
+        auto count = std::min(data.size(), end - sent);
+        std::memset(data.data(), 42, count);
+        if (sent < 512 * 1024 && sent + count >= 512 * 1024)
+          co_await entered.send(1);
+        sent += count;
+        co_return count;
+      };
+      co_return response;
+    }
     if (request.target == "/pattern") {
       http::Response response;
       response.source = [offset = std::size_t{}](std::span<std::byte> data) mutable -> Task<std::size_t> {
@@ -300,6 +317,110 @@ struct Test {
       offset += count;
     }
     CHECK(offset == pattern_size);
+    offset = 0;
+    auto response = co_await connection.stream("/pattern", [&](std::span<const std::byte> bytes) -> Task<void> {
+      // Neither the preceding pull nor this sink should trigger bulk reads.
+      if (client.version == http::Version::http1)
+        CHECK(bytes.size() <= 16 * 1024);
+      if (!offset)
+        co_await sleep_for(2ms);
+      for (auto byte : bytes) {
+        if (byte != pattern_byte(offset++))
+          co_await fail(std::errc::protocol_error);
+      }
+    });
+    CHECK(response.body.empty());
+    CHECK(offset == pattern_size);
+    if (client.version == http::Version::http1) {
+      // Buffered reads can still grow the connection's storage. Switch back
+      // to a sink on that same connection and check the whole payload.
+      auto buffered = co_await connection.get("/limit");
+      CHECK(buffered.body == std::string(256 * 1024 + 1, 'x'));
+      std::size_t count = 0;
+      auto streamed = co_await connection.stream("/limit", [&](std::span<const std::byte> bytes) -> Task<void> {
+        std::string_view data(reinterpret_cast<const char *>(bytes.data()), bytes.size());
+        if (data != std::string_view(buffered.body).substr(count, data.size()))
+          co_await fail(std::errc::protocol_error);
+        count += bytes.size();
+      });
+      CHECK(streamed.body.empty());
+      CHECK(count == buffered.body.size());
+    }
+    auto last = co_await connection.get("/last");
+    CHECK(last.body == "/last");
+    co_await connection.close();
+    stop.cancel();
+  }
+
+  Task<void> sink_credit()
+  {
+    auto connection = co_await http::Client::create(client);
+    for (bool reject : {true, false}) {
+      std::size_t consumed = 0;
+      auto result = co_await as_result(connection.stream("/credit", [&](std::span<const std::byte> data) -> Task<void> {
+        if (consumed == credit_prefix) {
+          // The initial window plus the consumed prefix and one staged
+          // producer chunk cannot reach 512 KiB without extra credit.
+          co_await entered.receive();
+          auto sibling = co_await connection.get("/fast");
+          CHECK(sibling.body == "/fast");
+          if (reject)
+            co_await fail(std::errc::io_error);
+        }
+        for (auto byte : data) {
+          if (byte != std::byte{42})
+            co_await fail(std::errc::protocol_error);
+        }
+        consumed += data.size();
+        if (consumed == credit_prefix)
+          co_await release.send(1);
+      }));
+      if (reject) {
+        CHECK((!result && result.error() == std::errc::io_error));
+      } else {
+        CHECK(bool(result));
+        CHECK(consumed == pattern_size);
+      }
+    }
+    co_await connection.close();
+    stop.cancel();
+  }
+
+  Task<void> nested_sinks()
+  {
+    auto connection = co_await http::Client::create(client);
+    std::size_t offset = 0;
+    auto outer = co_await connection.stream("/pattern", [&](std::span<const std::byte> held) -> Task<void> {
+      if (!offset) {
+        // Keep the first span borrowed across multiple window updates and
+        // reuse of the sibling's storage on the same HTTP/2 connection.
+        for (int i = 0; i < 8; ++i) {
+          std::size_t received = 0;
+          auto sibling = co_await connection.stream("/download", [&](std::span<const std::byte> bytes) -> Task<void> {
+            for (auto byte : bytes) {
+              if (byte != std::byte{42})
+                co_await fail(std::errc::protocol_error);
+            }
+            received += bytes.size();
+          });
+          CHECK(sibling.status == 200);
+          CHECK(received == 307203);
+        }
+      }
+      for (auto byte : held) {
+        if (byte != pattern_byte(offset++))
+          co_await fail(std::errc::protocol_error);
+      }
+    });
+    CHECK(outer.status == 200);
+    CHECK(offset == pattern_size);
+
+    auto rejected = co_await as_result(connection.stream("/pattern", [](std::span<const std::byte>) -> Task<void> {
+      co_await fail(std::errc::io_error);
+    }));
+    CHECK(!rejected);
+    if (!rejected)
+      CHECK(rejected.error() == std::errc::io_error);
     auto last = co_await connection.get("/last");
     CHECK(last.body == "/last");
     co_await connection.close();
@@ -437,6 +558,23 @@ TEST_CASE("Small pulls across multiple receive windows preserve binary data and 
   }
 }
 
+TEST_CASE("HTTP/2 returns bulk credit to the next sink after callback failure")
+{
+  Test test;
+  test.client.max_connections = test.server.max_connections = 1;
+  test.client.limits.streams = test.server.limits.streams = 2;
+  test.client.limits.body_bytes = 512 * 1024;
+  test.run(http::Version::http2, &Test::sink_credit);
+}
+
+TEST_CASE("HTTP/2 preserves a suspended sink's bytes while a sibling reuses buffers and returns credit")
+{
+  Test test;
+  test.client.max_connections = test.server.max_connections = 1;
+  test.client.limits.streams = test.server.limits.streams = 2;
+  test.run(http::Version::http2, &Test::nested_sinks);
+}
+
 TEST_CASE("Single-origin cookies honor redirects, path boundaries, expiry and explicit overrides")
 {
   for (auto version : versions) {
@@ -527,6 +665,214 @@ TEST_CASE("A stalled peer cannot hold a header read indefinitely")
     if (!stream)
       return;
     CHECK(bool(ctx->run(timeout(2s, incomplete_header(*listener, version)))));
+  }
+}
+
+// One accepted connection, with the handler and limits under test, against a scripted peer.
+struct Limited {
+  http::ServerOptions options{.idle_timeout = 0ms, .header_timeout = 0ms, .body_timeout = 0ms};
+  Result<void> served;
+  bool finished = false;
+
+  static Task<http::Response> handle(http::Request &request)
+  {
+    if (request.source) {
+      std::array<std::byte, 64> buffer;
+      while (co_await request.source(buffer))
+        continue;
+    }
+    if (request.target == "/slow")
+      co_await sleep_for(300ms);
+    if (request.target == "/quiet") {
+      http::Response response;
+      response.source = [sent = false](std::span<std::byte> buffer) mutable -> Task<std::size_t> {
+        co_await sleep_for(300ms);
+        if (std::exchange(sent, true))
+          co_return std::size_t{};
+        buffer[0] = std::byte{'x'};
+        co_return std::size_t{1};
+      };
+      co_return response;
+    }
+    if (request.target == "/endless") {
+      http::Response response;
+      response.source = [](std::span<std::byte> buffer) -> Task<std::size_t> {
+        std::ranges::fill(buffer, std::byte{'x'});
+        co_return buffer.size();
+      };
+      co_return response;
+    }
+    co_return http::text(request.target);
+  }
+
+  Task<void> serve(TcpListener &listener)
+  {
+    auto stream = co_await listener.accept();
+    served = co_await as_result(http::serve_connection(std::move(stream), handle, options));
+    finished = true;
+  }
+
+  // Lets a peer keep its connection open for as long as the server does.
+  Task<void> drained() const
+  {
+    while (!finished)
+      co_await sleep_for(5ms);
+  }
+
+  template <class Peer>
+  void run(Peer peer)
+  {
+    auto ctx = Context::create();
+    REQUIRE(bool(ctx));
+    if (!ctx)
+      return;
+    auto listener = tcp::listen(*ctx, "127.0.0.1", 0);
+    REQUIRE(bool(listener));
+    if (!listener)
+      return;
+    auto result = ctx->run(timeout(3s, when_all(serve(*listener), peer(listener->local_port()))));
+    if (!result)
+      FAIL_CHECK(result.error().message());
+  }
+
+  void timed_out() const
+  {
+    CHECK(!served);
+    if (!served)
+      CHECK(served.error() == std::errc::timed_out);
+  }
+
+  static Task<http::Client> connect(u16 port, http::Version version)
+  {
+    http::ClientOptions client;
+    client.base_url = "http://127.0.0.1:" + std::to_string(port);
+    client.version = version;
+    return http::Client::create(std::move(client));
+  }
+
+  static Task<void> write(TcpStream &stream, std::string_view text)
+  {
+    co_await stream.write_all(std::as_bytes(std::span(text)));
+  }
+
+  static Task<void> closed(TcpStream &stream)
+  {
+    std::array<std::byte, 1024> buffer;
+    for (;;) {
+      auto count = co_await as_result(stream.read(buffer));
+      if (!count || !*count)
+        co_return;
+    }
+  }
+};
+
+TEST_CASE("Server connections are bounded by default and clients retire idle connections first")
+{
+  http::ServerOptions server;
+  CHECK(server.idle_timeout > 0ms);
+  CHECK(server.header_timeout > 0ms);
+  CHECK(server.body_timeout > 0ms);
+  http::ClientOptions client;
+  CHECK(client.idle_timeout > 0ms);
+  CHECK(client.idle_timeout < server.idle_timeout);
+}
+
+TEST_CASE("Idle time excludes slow handlers and quiet response streams")
+{
+  for (auto version : versions) {
+    INFO("version=" << static_cast<int>(version));
+    Limited server;
+    server.options.version = version;
+    server.options.idle_timeout = 100ms;
+    server.run([&](u16 port) -> Task<void> {
+      auto client = co_await Limited::connect(port, version);
+      auto slow = co_await client.get("/slow");
+      CHECK(slow.body == "/slow");
+      auto quiet = co_await client.get("/quiet");
+      CHECK(quiet.body == "x");
+      co_await client.close();
+    });
+    CHECK(bool(server.served));
+  }
+}
+
+TEST_CASE("An unused keep-alive connection expires without an error")
+{
+  for (auto version : versions) {
+    INFO("version=" << static_cast<int>(version));
+    Limited server;
+    server.options.version = version;
+    server.options.idle_timeout = 60ms;
+    server.options.header_timeout = 2s;
+    server.run([&](u16 port) -> Task<void> {
+      auto client = co_await Limited::connect(port, version);
+      auto response = co_await client.get("/first");
+      CHECK(response.body == "/first");
+      co_await server.drained();
+    });
+    CHECK(bool(server.served));
+  }
+}
+
+TEST_CASE("Later headers are timed from their first byte, not from the previous response")
+{
+  Limited server;
+  server.options.header_timeout = 100ms;
+  server.run([](u16 port) -> Task<void> {
+    auto stream = co_await tcp::connect("127.0.0.1", port);
+    std::array<std::byte, 1024> buffer;
+    for (int message = 0; message < 2; ++message) {
+      co_await Limited::write(stream, "GET / HTTP/1.1\r\nHost: test\r\n\r\n");
+      auto count = co_await stream.read(buffer);
+      CHECK(count > 0);
+      co_await sleep_for(250ms);
+    }
+    co_await Limited::write(stream, "GET");
+    co_await Limited::closed(stream);
+  });
+  server.timed_out();
+}
+
+TEST_CASE("A stalled or trickled upload cannot hold a connection")
+{
+  for (bool streaming : {false, true}) {
+    for (bool idle : {false, true}) {
+      INFO("streaming=" << streaming << " idle=" << idle);
+      Limited server;
+      server.options.stream_requests = streaming;
+      if (idle)
+        server.options.idle_timeout = 100ms;
+      else
+        server.options.body_timeout = 100ms;
+      server.run([&](u16 port) -> Task<void> {
+        auto stream = co_await tcp::connect("127.0.0.1", port);
+        co_await Limited::write(stream, "POST / HTTP/1.1\r\nHost: test\r\nContent-Length: 100\r\n\r\n");
+        // Progress resets the idle limit but never the body limit.
+        for (int part = 0; !idle && part < 20; ++part) {
+          if (!co_await as_result(Limited::write(stream, "x")))
+            break;
+          co_await sleep_for(20ms);
+        }
+        co_await Limited::closed(stream);
+      });
+      server.timed_out();
+    }
+  }
+}
+
+TEST_CASE("A peer that stops reading cannot hold a response")
+{
+  for (auto version : versions) {
+    INFO("version=" << static_cast<int>(version));
+    Limited server;
+    server.options.version = version;
+    server.options.idle_timeout = 100ms;
+    server.run([&](u16 port) -> Task<void> {
+      auto client = co_await Limited::connect(port, version);
+      auto response = co_await client.open("/endless");
+      co_await server.drained();
+    });
+    server.timed_out();
   }
 }
 

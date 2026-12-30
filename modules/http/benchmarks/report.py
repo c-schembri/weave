@@ -6,6 +6,8 @@ import math
 from pathlib import Path
 from statistics import median
 
+from matrix import TRANSFERS
+
 
 def read_report(lines):
     rows = map(json.loads, lines)
@@ -33,11 +35,17 @@ def read_report(lines):
                 expected.add(("server", version, count, server))
     batch = meta.get("batch", False)
     variant = meta.get("variant")
-    mib = variant in ("tcp1m", "tls1m")
+    transfer = TRANSFERS.get(variant)
     paired = meta.get("before_pair", False)
-    if (variant not in (None, "wide", "tcp32", "tls32", "tls64k", "tcp64k") and not mib or (batch and variant)
-            or ((mib or variant == "tcp32") and not paired) or (paired and variant in (None, "wide"))):
+    crossed = meta.get("crossed", False)
+    # Only the original transfer cases predate the two-endpoint baseline.
+    legacy = variant in ("tls32", "tcp64k", "tls64k")
+    if ((variant not in (None, "wide") and not transfer) or (batch and variant)
+            or (transfer and not legacy and not paired) or (paired and not transfer)):
         raise ValueError("invalid workload selection")
+    if (not isinstance(crossed, bool) or (crossed and not (variant or "").startswith("stream-"))
+            or (variant in ("stream-tcp4m", "stream-tls4m") and not crossed)):
+        raise ValueError("invalid streaming endpoint comparison")
     if batch:
         expected = {("batch", 2, 1, name) for name in ("before", "current", "curl", "go", "dotnet")}
     elif variant == "wide":
@@ -47,6 +55,8 @@ def read_report(lines):
                     if role == "client" and name != "python"}
         if paired:
             expected.update((variant, v, 1, "before_pair") for v in (1, 2))
+        if crossed:
+            expected.update((variant, v, 1, "current_on_before") for v in (1, 2))
     groups = defaultdict(dict)
     for row in rows:
         key = row["role"], row["http"], row["server_cores"], row["peer"]
@@ -56,14 +66,16 @@ def read_report(lines):
         if key not in expected or rep in groups[key] or rep not in range(1, 6):
             raise ValueError(f"unexpected or duplicate sample {key} #{rep}")
         workload = (512, 4096, 1) if key[0] == "client" else (128, 1024, 16)
+        size, secure = 32, False
         if batch:
             workload = (32, 512, 1)
-        elif mib:
-            workload = (16, 128, 1)
-        elif variant:
-            workload = (32, 256, 64) if variant == "wide" else (128, 1024, 1)
-        secure = variant in ("tls32", "tls64k", "tls1m")
-        size = 1048576 if mib else 65536 if variant in ("tcp64k", "tls64k") else 32
+        elif transfer:
+            size, secure, warmup, iterations = transfer
+            workload = (warmup, iterations, 1)
+        elif variant == "wide":
+            workload = (32, 256, 64)
+        if row.get("streaming", False) != key[0].startswith("stream-"):
+            raise ValueError("wrong body delivery mode")
         if row.get("tls", False) != secure or row.get("size", 32) != size:
             raise ValueError("wrong transport or response size")
         if row.get("width", 1) != (16 if batch else 1):
@@ -80,6 +92,13 @@ def read_report(lines):
     return groups
 
 
+def compare(current, baseline):
+    changes = [100 * (current[i]["req_s"] / baseline[i]["req_s"] - 1) for i in baseline]
+    rate = median(v["req_s"] for v in current.values())
+    previous = median(v["req_s"] for v in baseline.values())
+    return round(100 * (rate / previous - 1), 2), [round(f(changes), 2) for f in (min, max)]
+
+
 def summarize(groups):
     for key in sorted(groups):
         role, http, cores, peer = key
@@ -89,10 +108,14 @@ def summarize(groups):
         for metric in ("req_s", "p50_us", "p99_us"):
             values = [sample[metric] for sample in samples.values()]
             row[metric] = [round(f(values), 2) for f in (median, min, max)]
-        delta = [100 * (ref[i]["req_s"] / samples[i]["req_s"] - 1) for i in samples]
-        rate = median(v["req_s"] for v in samples.values())
-        row["current_vs_peer_pct"] = round(100 * (median(v["req_s"] for v in ref.values()) / rate - 1), 2)
-        row["paired_range_pct"] = [round(f(delta), 2) for f in (min, max)]
+        if role in TRANSFERS:
+            factor = TRANSFERS[role][0] / (1024 * 1024)
+            row["mib_s"] = [round(rate * factor, 2) for rate in row["req_s"]]
+        row["current_vs_peer_pct"], row["paired_range_pct"] = compare(ref, samples)
+        # Mixed pairs change just one endpoint relative to the old pair.
+        if peer in ("before", "current_on_before") and (role, http, cores, "current_on_before") in groups:
+            baseline = groups[role, http, cores, "before_pair"]
+            row["vs_before_pair_pct"], row["vs_before_pair_range_pct"] = compare(samples, baseline)
         yield row
 
 

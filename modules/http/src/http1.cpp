@@ -25,6 +25,7 @@ struct Parser {
   std::size_t overhead = 0;
   std::size_t offset = 0;
   std::string incoming;
+  std::chrono::milliseconds header_timeout{};
   std::chrono::milliseconds body_timeout{};
   int interim = 0;
   std::string name;
@@ -171,7 +172,9 @@ Task<bool> receive(Stream &stream, Parser &parser)
 {
   while (!parser.complete) {
     if (stream.pending.empty()) {
+      stream.await_read();
       auto size = co_await stream.read();
+      stream.ready();
       if (!size) {
         if (!parser.started && parser.request)
           co_return false;
@@ -181,10 +184,17 @@ Task<bool> receive(Stream &stream, Parser &parser)
         parser.keep_alive = false;
         break;
       }
-      stream.pending = stream.received(size);
+      // A streaming reader drains each block before reading again. Don't
+      // promote the connection to bulk storage just to stage larger chunks.
+      stream.pending = stream.received(size, !parser.streaming);
     }
 
-    parser.started = true;
+    if (!parser.started) {
+      parser.started = true;
+      if (stream.unused)
+        stream.bound(parser.header_timeout);
+      stream.unused = false;
+    }
     bool had_headers = parser.got_headers;
     auto before = parser.body().size();
     auto first = reinterpret_cast<const char *>(stream.pending.data());
@@ -230,23 +240,54 @@ Task<std::size_t> read_body(Stream &stream, Parser &parser, std::span<std::byte>
   co_return count;
 }
 
+// A large body can take longer than the idle limit, provided that each part makes progress.
+Task<void> write_bounded(Stream &stream, std::span<const std::byte> bytes)
+{
+  // A common multiple of the full TCP write and TLS record batch sizes.
+  constexpr std::size_t part = 12 * Stream::block;
+  while (!bytes.empty()) {
+    auto next = stream.idle.count() ? bytes.first(std::min(bytes.size(), part)) : bytes;
+    stream.await_write();
+    co_await stream.write(next);
+    stream.ready();
+    bytes = bytes.subspan(next.size());
+  }
+}
+
 Task<void> send_chunks(Stream &stream, BodySource &source)
 {
-  std::array<std::byte, 16384> buffer;
+  // Fill the payload in place, leaving room for the size and both CRLFs
+  // so a full chunk fills exactly one or three TLS plaintext records.
+  constexpr std::size_t max_digits = 4;
+  constexpr std::size_t prefix = max_digits + 2;
+  constexpr std::size_t max_chunk = 4 * Stream::block;
+  static_assert(max_chunk - prefix - 2 <= 0xffff);
+  auto bulk = stream.tls ? 3 * Stream::block : max_chunk;
+  auto capacity = Stream::block;
+  auto storage = std::make_unique_for_overwrite<char[]>(capacity);
   for (;;) {
+    auto frame = std::span(storage.get(), capacity);
+    auto buffer = std::as_writable_bytes(frame.subspan(prefix, capacity - prefix - 2));
     auto count = co_await source(buffer);
     if (count > buffer.size())
       co_await fail(std::errc::message_size);
 
-    char hex[16];
+    char hex[max_digits];
     auto converted = std::to_chars(hex, hex + sizeof(hex), count, 16);
-    std::string frame(hex, converted.ptr);
-    frame += "\r\n";
-    frame.append(reinterpret_cast<const char *>(buffer.data()), count);
-    frame += "\r\n";
-    co_await stream.write(std::as_bytes(std::span(frame)));
+    auto digits = static_cast<std::size_t>(converted.ptr - hex);
+    auto start = max_digits - digits;
+    std::memcpy(frame.data() + start, hex, digits);
+    std::memcpy(frame.data() + max_digits, "\r\n", 2);
+    std::memcpy(frame.data() + prefix + count, "\r\n", 2);
+    stream.await_write();
+    co_await stream.write(std::as_bytes(frame.subspan(start, prefix + count + 2 - start)));
+    stream.ready();
     if (!count)
       co_return;
+    if (count == buffer.size() && capacity < bulk) {
+      capacity = bulk;
+      storage = std::make_unique_for_overwrite<char[]>(capacity);
+    }
   }
 }
 
@@ -276,11 +317,11 @@ Task<void> send(
     start.append(body);
     separate = false;
   }
-  co_await stream.write(std::as_bytes(std::span(start)));
+  co_await write_bounded(stream, std::as_bytes(std::span(start)));
   if (source && emit)
     co_await send_chunks(stream, source);
   else if (separate)
-    co_await stream.write(std::as_bytes(std::span(body)));
+    co_await write_bounded(stream, std::as_bytes(std::span(body)));
 }
 
 struct Reader1 final : Reader {
@@ -346,14 +387,17 @@ Task<Response> exchange1(Stream &stream, const Origin &origin, Request &request,
   co_return response;
 }
 
-Task<void> serve1(Stream &stream, Handler &handler, const ServerOptions &options)
+namespace {
+
+Task<void> serve_messages(Stream &stream, Handler &handler, const ServerOptions &options)
 {
+  stream.bound(options.header_timeout);
   for (;;) {
     Request request;
     Parser parser(&request, nullptr, options.limits);
     parser.streaming = options.stream_requests;
+    parser.header_timeout = options.header_timeout;
     parser.body_timeout = options.body_timeout;
-    stream.bound(options.header_timeout);
     if (options.drain.stop_possible()) {
       bool ready = false;
       auto reading = weave::scope([&](TaskScope &scope) -> Task<void> {
@@ -398,7 +442,30 @@ Task<void> serve1(Stream &stream, Handler &handler, const ServerOptions &options
       !parser.keep_alive);
     if (!parser.keep_alive)
       co_return;
+    stream.bound({});
+    stream.unused = true;
   }
+}
+
+} // namespace
+
+Task<void> serve1(Stream &stream, Handler &handler, const ServerOptions &options)
+{
+  auto step = shortest_timeout(options);
+  auto serving = serve_messages(stream, handler, options);
+  if (!step.count()) {
+    co_await std::move(serving);
+    co_return;
+  }
+
+  auto result = co_await as_result(supervise(std::move(serving), step, [&stream]() {
+    return stream.expiry;
+  }));
+  if (result)
+    co_return;
+  stream.retired = stream.unused && result.error() == std::errc::timed_out;
+  if (!stream.retired)
+    co_await fail(result.error());
 }
 
 } // namespace weave::http::detail

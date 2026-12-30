@@ -287,14 +287,16 @@ def main():
     args = parser.parse_args()
     engines = ['native'] if args.native else ['context', 'blocking']
     if not args.native and args.runtime:
-        engines += ['affine', 'stealing']
-    if not args.native and args.runtime and os.name == 'nt':
-        engines += ['shared_affine', 'shared_stealing']
+        engines += ['stealing']
+    # The facts are recorded by one connection's own startup coroutine.
+    migrating = {'scram_success', 'scram_reject', 'reset_success', 'scram_cancel'}
     for engine in engines:
         for case in CASES:
             if args.native and case[0] in NATIVE_EXCLUDED:
                 continue
             if engine == 'blocking' and case[0] == 'scram_cancel':
+                continue
+            if engine == 'stealing' and case[0] not in migrating:
                 continue
             run(args.executable, engine, case)
 

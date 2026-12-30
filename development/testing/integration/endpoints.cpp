@@ -64,34 +64,26 @@ TEST_CASE("Concurrent IPv6 DNS connections work across runtime schedulers and IO
 {
   constexpr std::array schedulers{weave::Scheduler::worker_affine, weave::Scheduler::work_stealing};
   constexpr auto layouts = support::io_layouts;
-  constexpr std::array completion_modes{false, true};
 
   for (auto scheduler : schedulers) {
     for (auto layout : layouts) {
-      for (bool skip : completion_modes) {
-        CAPTURE(scheduler);
-        CAPTURE(layout);
-        CAPTURE(skip);
-        std::atomic<unsigned> completed = 0;
-        auto runtime = weave::Runtime::create(
-          {.workers = 4,
-            .scheduler = scheduler,
-            .context = {.skip_successful_completions = skip},
-            .io_layout = layout});
-        REQUIRE(runtime);
-        std::vector<weave::JoinHandle<void>> roots;
-        for (unsigned worker = 0; worker < 4; ++worker) {
-          auto root = runtime->spawn_on(worker, weave::timeout(std::chrono::seconds(10), resolved_burst(completed)));
-          REQUIRE(root);
-          roots.push_back(std::move(*root));
-        }
-        for (auto &root : roots) {
-          auto result = std::move(root).get();
-          CAPTURE(result ? 0 : result.error().value());
-          CHECK(result);
-        }
-        CHECK(completed == 512);
+      CAPTURE(scheduler);
+      CAPTURE(layout);
+      std::atomic<unsigned> completed = 0;
+      auto runtime = weave::Runtime::create({.workers = 4, .scheduler = scheduler, .io_layout = layout});
+      REQUIRE(runtime);
+      std::vector<weave::JoinHandle<void>> roots;
+      for (unsigned worker = 0; worker < 4; ++worker) {
+        auto root = runtime->spawn_on(worker, weave::timeout(std::chrono::seconds(10), resolved_burst(completed)));
+        REQUIRE(root);
+        roots.push_back(std::move(*root));
       }
+      for (auto &root : roots) {
+        auto result = std::move(root).get();
+        CAPTURE(result ? 0 : result.error().value());
+        CHECK(result);
+      }
+      CHECK(completed == 512);
     }
   }
 }

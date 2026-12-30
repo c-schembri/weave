@@ -15,9 +15,12 @@ weave::Task<void> subscriptions(redis::Options options)
     std::vector<std::string> names{name, name};
     auto subscription = co_await redis::subscribe(options, names, mode);
     auto publisher = co_await redis::connect(options);
-    auto received = mode == redis::SubscriptionMode::sharded
-      ? co_await publisher.spublish("weave:live:channel:one", payload)
-      : co_await publisher.publish("weave:live:channel:one", payload);
+    // GCC 15 runs both arms of a conditional expression when each contains co_await.
+    weave::i64 received = 0;
+    if (mode == redis::SubscriptionMode::sharded)
+      received = co_await publisher.spublish("weave:live:channel:one", payload);
+    else
+      received = co_await publisher.publish("weave:live:channel:one", payload);
     verify(received == 1, "duplicate subscriptions do not duplicate delivery");
     auto message = co_await subscription.next();
     verify(

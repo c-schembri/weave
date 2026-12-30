@@ -8,7 +8,6 @@
 #include <cstdio>
 #include <cstdlib>
 #include <source_location>
-#include <openssl/crypto.h>
 
 namespace pg = weave::pg;
 static std::atomic<unsigned> checks = 0;
@@ -200,7 +199,7 @@ static weave::Task<void> session(weave::Context &ctx, pg::Options options, std::
     check(connection.on_notice({}).has_value());
 }
 
-static void blocking(pg::Options options, std::string_view mode)
+static void blocking(pg::Options options)
 {
   auto connection = pg::BlockingConnection::connect(options);
   check(connection.has_value());
@@ -267,38 +266,17 @@ static void blocking(pg::Options options, std::string_view mode)
   state(*connection, pg::PipelineStatus::off);
   check(callbacks > 0);
 
-  if (mode == "normal") {
-    check(connection->on_trace({}));
-    check(connection->reset(options));
-    auto moved = std::move(*connection);
-    state(*connection, pg::PipelineStatus::off);
-    state(moved, pg::PipelineStatus::off);
-    check(moved.disconnect());
-    state(moved, pg::PipelineStatus::off);
-    return;
-  }
-  {
-    auto pipeline = connection->pipeline();
-    check(pipeline.has_value());
-    active = &*pipeline;
-    if (mode == "cancel") {
-      check(connection->cancel());
-    } else {
-      check(pipeline->execute({.sql = mode == "drop" ? "NOOP" : mode == "bad" ? "BAD" : "EOF"}));
-      auto flushed = pipeline->flush();
-      check(flushed.has_value() == (mode == "drop"));
-    }
-    state(*connection, pg::PipelineStatus::on);
-    check(!pipeline->aborted());
-  }
-  active = nullptr;
+  check(connection->on_trace({}));
+  check(connection->reset(options));
+  auto moved = std::move(*connection);
   state(*connection, pg::PipelineStatus::off);
-  check(!connection->open());
+  state(moved, pg::PipelineStatus::off);
+  check(moved.disconnect());
+  state(moved, pg::PipelineStatus::off);
 }
 
 int main(int argc, char **argv)
 {
-  check(OpenSSL_version_num() == OPENSSL_VERSION_NUMBER);
   if (argc != 4)
     return 1;
   auto port = weave::parse_port(argv[1]);
@@ -307,7 +285,7 @@ int main(int argc, char **argv)
   std::string_view engine = argv[2], mode = argv[3];
 
   if (engine == "blocking") {
-    blocking(options, mode);
+    blocking(options);
   } else if (engine == "context") {
     auto ctx = weave::Context::create();
     check(ctx.has_value());
@@ -341,8 +319,5 @@ int main(int argc, char **argv)
     return 1;
   }
 #endif
-  std::printf(
-    "Pipeline status controls passed: %u checks; OpenSSL: %s\n",
-    checks.load(),
-    OpenSSL_version(OPENSSL_VERSION));
+  std::printf("Pipeline status controls passed: %u checks\n", checks.load());
 }

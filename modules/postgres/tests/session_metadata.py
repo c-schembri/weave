@@ -165,12 +165,15 @@ def main():
     args = parser.parse_args()
     engines = ['native'] if args.native else ['context', 'blocking']
     if not args.native and args.runtime:
-        engines += ['affine', 'stealing']
+        engines += ['stealing']
     if not args.native and args.runtime and os.name == 'nt':
-        engines += ['shared_affine', 'shared_stealing']
+        engines += ['shared_stealing']
     for engine in engines:
         for case in CASES:
             if args.native and case[0] in DIFFERENT:
+                continue
+            # Version text is parsed by a pure function; other engines need only one session.
+            if engine not in ('context', 'native') and case[0] != '18':
                 continue
             run(args.executable, engine, case)
 

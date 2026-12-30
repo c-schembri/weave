@@ -10,10 +10,12 @@ using namespace std::chrono_literals;
 
 enum class Mode {
   echo,
+  limited_echo,
   idle,
   read_error,
   truncated,
   write_cancel,
+  bulk_write_cancel,
   shutdown_cancel,
   busy,
   handshake_cancel
@@ -32,12 +34,15 @@ struct Fragmented {
   weave::Semaphore *write_gate = nullptr;
   std::vector<std::size_t> *write_sizes = nullptr;
   const bool *read_failure = nullptr;
+  std::size_t *read_capacity = nullptr;
 
   weave::Task<std::size_t> read(std::span<std::byte> buffer)
   {
     if (read_failure && *read_failure)
       co_await weave::fail(std::make_error_code(std::errc::io_error));
 
+    if (read_capacity && !buffer.empty())
+      *read_capacity = buffer.size();
     co_return co_await socket.read(buffer.first((std::min)(buffer.size(), std::size_t{257})));
   }
 
@@ -82,7 +87,7 @@ static weave::Task<void> server(
 
   auto peer = co_await weave::tls::server(Fragmented{std::move(raw)}, tls);
 
-  if (mode != Mode::echo && mode != Mode::truncated) {
+  if (mode != Mode::echo && mode != Mode::limited_echo && mode != Mode::truncated) {
     co_await release.receive();
     co_return;
   }
@@ -122,10 +127,16 @@ static weave::Task<void> client(
 {
   weave::Semaphore writes(1);
   std::vector<std::size_t> write_sizes;
+  std::size_t read_capacity = 0;
   bool read_failure = false;
   auto raw = co_await weave::tcp::connect("127.0.0.1", port);
   auto handshake = weave::tls::client(
-    Fragmented{std::move(raw), &writes, &write_sizes, mode == Mode::read_error ? &read_failure : nullptr},
+    Fragmented{
+      std::move(raw),
+      &writes,
+      &write_sizes,
+      mode == Mode::read_error ? &read_failure : nullptr,
+      &read_capacity},
     tls,
     std::move(name));
 
@@ -169,12 +180,14 @@ static weave::Task<void> client(
     co_return;
   }
 
-  if (mode == Mode::write_cancel || mode == Mode::shutdown_cancel) {
+  if (mode == Mode::write_cancel || mode == Mode::bulk_write_cancel || mode == Mode::shutdown_cancel) {
     auto held = writes.try_acquire();
     REQUIRE((held));
+    if (!held)
+      co_return;
 
-    std::array<std::byte, 8> buffer{};
-    auto operation = mode == Mode::write_cancel ? peer.write_all(buffer) : peer.shutdown();
+    std::vector<std::byte> buffer(mode == Mode::bulk_write_cancel ? 65536 : 8);
+    auto operation = mode == Mode::shutdown_cancel ? peer.shutdown() : peer.write_all(buffer);
     auto result = co_await weave::as_result(weave::timeout(5ms, std::move(operation)));
     REQUIRE((!result && result.error() == std::errc::timed_out));
 
@@ -213,8 +226,22 @@ static weave::Task<void> client(
 
   std::vector<std::byte> sent(65536, std::byte{42});
   std::vector<std::byte> received(sent.size());
+  write_sizes.clear();
   co_await weave::when_all(peer.read_exactly(received), peer.write_all(sent));
   REQUIRE((received == sent));
+  // Count transport submissions before the adapter fragments them. A tight
+  // output budget must drain each record before encrypting the next one.
+  if (mode == Mode::limited_echo) {
+    CHECK(write_sizes.size() == 4);
+    for (auto size : write_sizes)
+      CHECK(size <= 17 * 1024);
+  } else {
+    CHECK(write_sizes.size() == 2);
+    if (!write_sizes.empty()) {
+      CHECK(write_sizes.front() > 48 * 1024);
+      CHECK(write_sizes.front() <= 51 * 1024);
+    }
+  }
   REQUIRE((peer.version() == version));
   REQUIRE((peer.negotiated_protocol() == "echo"));
 
@@ -225,6 +252,7 @@ static weave::Task<void> client(
     sent.back() = std::byte{93};
     received.assign(size, std::byte{0});
     write_sizes.clear();
+    read_capacity = 0;
     co_await weave::when_all(moved.read_exactly(received), moved.write_all(sent));
     REQUIRE((received == sent));
     if (size == 16384) {
@@ -233,6 +261,7 @@ static weave::Task<void> client(
       if (write_sizes.size() == 1) {
         CHECK(write_sizes[0] > size);
         CHECK(write_sizes[0] <= 17 * 1024);
+        CHECK(read_capacity >= write_sizes[0]);
       }
     }
   }
@@ -258,6 +287,8 @@ TEST_CASE("TLS adapters verify peers, preserve duplex IO, and drain cancellation
   fixture::Certificates certificates;
   auto ctx = weave::Context::create();
   REQUIRE((ctx));
+  if (!ctx)
+    return;
 
   const std::array versions{weave::TlsVersion::tls12, weave::TlsVersion::tls13};
   for (auto version : versions) {
@@ -270,14 +301,24 @@ TEST_CASE("TLS adapters verify peers, preserve duplex IO, and drain cancellation
         .max_version = version});
     auto client_tls = weave::TlsContext::client(
       {.ca_file = certificates.ca, .alpn = {"echo"}, .min_version = version, .max_version = version});
-    REQUIRE((server_tls && client_tls));
+    auto limited_tls = weave::TlsContext::client(
+      {.ca_file = certificates.ca,
+        .alpn = {"echo"},
+        .min_version = version,
+        .max_version = version,
+        .limits = {.buffered_input = 32768, .buffered_output = 32768, .certificate_chain = 16384}});
+    REQUIRE((server_tls && client_tls && limited_tls));
+    if (!server_tls || !client_tls || !limited_tls)
+      return;
 
     const std::array modes{
       Mode::echo,
+      Mode::limited_echo,
       Mode::idle,
       Mode::read_error,
       Mode::truncated,
       Mode::write_cancel,
+      Mode::bulk_write_cancel,
       Mode::shutdown_cancel,
       Mode::busy,
       Mode::handshake_cancel};
@@ -285,6 +326,8 @@ TEST_CASE("TLS adapters verify peers, preserve duplex IO, and drain cancellation
       INFO("mode=", static_cast<int>(mode));
       auto listener = weave::tcp::listen(*ctx, "127.0.0.1", 0);
       REQUIRE((listener));
+      if (!listener)
+        return;
 
       weave::Result<void> accepted;
       weave::Result<void> connected;
@@ -293,7 +336,10 @@ TEST_CASE("TLS adapters verify peers, preserve duplex IO, and drain cancellation
       const auto name = version == weave::TlsVersion::tls12 ? "127.0.0.1" : "localhost";
       auto task = weave::when_all(
         capture(server(*listener, *server_tls, mode, release), accepted),
-        capture(client(listener->local_port(), *client_tls, name, mode, version), connected, &release));
+        capture(
+          client(listener->local_port(), mode == Mode::limited_echo ? *limited_tls : *client_tls, name, mode, version),
+          connected,
+          &release));
       REQUIRE((ctx->run(weave::timeout(5s, std::move(task)))));
 
       if (mode == Mode::truncated)
@@ -301,7 +347,7 @@ TEST_CASE("TLS adapters verify peers, preserve duplex IO, and drain cancellation
       else
         REQUIRE((connected));
 
-      if (mode == Mode::echo)
+      if (mode == Mode::echo || mode == Mode::limited_echo)
         REQUIRE((accepted));
     }
   }

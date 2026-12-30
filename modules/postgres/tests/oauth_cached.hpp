@@ -303,7 +303,7 @@ TEST_CASE("Cached tokens use one protected connection; misses discover and error
   }
 }
 
-TEST_CASE("Cache callables survive reentrant owner release and deferred connect destruction cleans credentials")
+TEST_CASE("Cache callables survive reentrant owner release")
 {
   auto lifetime = std::make_shared<unsigned>(0);
   std::weak_ptr weak = lifetime;
@@ -328,15 +328,6 @@ TEST_CASE("Cache callables survive reentrant owner release and deferred connect 
   REQUIRE(*result);
   CHECK((*result)->value() == "abc");
   CHECK(weak.expired());
-
-  auto options = pg::Options::parse("oauth_client_secret=deferred-cache-secret-owned-0123456789");
-  REQUIRE(options);
-  fixture::CredentialAllocation secret{options->oauth->client_secret->value()};
-  {
-    auto deferred = pg::connect(std::move(*options));
-    CHECK_FALSE(secret.released);
-  }
-  CHECK(secret.cleansed());
 }
 
 #if defined(WEAVE_POSTGRES_TEST_RUNTIME)

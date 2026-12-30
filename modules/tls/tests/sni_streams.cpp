@@ -127,8 +127,8 @@ static weave::Task<bool> input(weave::TcpStream &socket, SSL *ssl)
 static weave::Task<void> peer(weave::TcpStream socket, SSL_CTX *ctx, std::string name, bool sni, unsigned phase)
 {
   ++connections;
-  const bool accepted = phase == 0 || phase == 6;
-  const bool invalid_identity = phase >= 8;
+  const bool accepted = phase == 0 || phase == 7;
+  const bool invalid_identity = phase >= 9;
   if (!accepted && !invalid_identity) {
     std::array<std::byte, 1> buffer;
     check((co_await socket.read(buffer)) == 0);
@@ -176,7 +176,7 @@ static weave::Task<void> peer(weave::TcpStream socket, SSL_CTX *ctx, std::string
   check(SSL_get_verify_result(ssl.get()) == X509_V_OK);
   check(SSL_get0_peer_certificate(ssl.get()) != nullptr);
   const bool resumed = SSL_session_reused(ssl.get()) == 1;
-  check(resumed == (phase == 6));
+  check(resumed == (phase == 7));
   if (resumed)
     ++resumptions;
 
@@ -215,7 +215,10 @@ static weave::Task<void> client(
   bool sni,
   weave::TlsVersion version)
 {
-  const weave::TlsHandshakeOptions options{.required_protocol = "stream-sni", .server_name_indication = sni};
+  const weave::TlsHandshakeOptions options{
+    .required_protocol = "stream-sni",
+    .server_name_indication = sni,
+    .client_certificate = weave::TlsCertificateMode::require};
   std::vector<weave::TlsSession> sessions;
   {
     auto socket = co_await connect(port);
@@ -225,7 +228,7 @@ static weave::Task<void> client(
     std::array<std::byte, 1> buffer;
     co_await stream.read_exactly(buffer);
     check(buffer[0] == std::byte{91});
-    for (unsigned i = 0; i < 7; ++i) {
+    for (unsigned i = 0; i < 8; ++i) {
       auto session = stream.session();
       check(session.has_value() && session->available());
       sessions.push_back(std::move(*session));
@@ -240,13 +243,15 @@ static weave::Task<void> client(
   }
   check(sessions.back().available());
 
-  for (unsigned phase = 2; phase <= 5; ++phase) {
+  for (unsigned phase = 2; phase <= 6; ++phase) {
     auto socket = co_await connect(port);
     auto changed = options;
     if (phase == 2)
       changed.server_name_indication = !sni;
     if (phase == 4)
       changed.required_protocol = "different";
+    if (phase == 6)
+      changed.client_certificate = weave::TlsCertificateMode::allow;
     const std::string changed_name = phase == 3 ? "wrong.invalid" : name;
     auto changed_credentials = phase == 5 ? different_credentials : credentials;
     auto result = co_await weave::as_result(
@@ -262,7 +267,7 @@ static weave::Task<void> client(
 
   {
     auto socket = co_await connect(port);
-    auto stream = co_await weave::tls::client(std::move(socket), credentials, name, std::move(sessions[5]), options);
+    auto stream = co_await weave::tls::client(std::move(socket), credentials, name, std::move(sessions[6]), options);
     check(stream.session_reused() && !sessions.back().available());
     auto info = stream.info();
     check(info.has_value() && info->peer.has_value() && info->session_reused);
@@ -275,7 +280,7 @@ static weave::Task<void> client(
 
   auto socket = co_await connect(port);
   auto duplicate = co_await weave::as_result(
-    weave::tls::client(std::move(socket), credentials, name, std::move(sessions[6]), options));
+    weave::tls::client(std::move(socket), credentials, name, std::move(sessions[7]), options));
   check(!duplicate && duplicate.error() == weave::TlsError::session_rejected);
 
   const std::array invalid_names{std::string("wrong.invalid"), std::string("127.0.0.2"), name};
@@ -305,9 +310,9 @@ static weave::Task<void> chain(
       co_await weave::fail(job.error());
 
     const std::array invalid_names{std::string("wrong.invalid"), std::string("127.0.0.2"), name};
-    for (unsigned phase = 0; phase < 11; ++phase) {
+    for (unsigned phase = 0; phase < 12; ++phase) {
       auto socket = co_await listener.accept({.no_delay = true});
-      const auto &verification_name = phase >= 8 ? invalid_names[phase - 8] : name;
+      const auto &verification_name = phase >= 9 ? invalid_names[phase - 9] : name;
       co_await peer(std::move(socket), server, verification_name, sni, phase);
     }
     co_await children.join();
@@ -376,6 +381,9 @@ int main()
           }
         }
 #ifdef WEAVE_TLS_SNI_RUNTIME
+        // Session policy lives in the engine, so one version and store cover scheduling.
+        if (version != weave::TlsVersion::tls13 || mode != weave::TlsSessionMode::tickets)
+          continue;
         const std::array schedulers{weave::Scheduler::worker_affine, weave::Scheduler::work_stealing};
         for (auto layout : support::io_layouts) {
           for (auto scheduler : schedulers) {
@@ -396,10 +404,10 @@ int main()
     }
     unsigned expected_chains = 24;
 #ifdef WEAVE_TLS_SNI_RUNTIME
-    expected_chains += 4 * static_cast<unsigned>(support::io_layouts.size()) * 2 * 8;
+    expected_chains += static_cast<unsigned>(support::io_layouts.size()) * 2 * 8;
 #endif
     check(resumptions == expected_chains);
-    check(connections == resumptions * 11 && rejected == resumptions * 6);
+    check(connections == resumptions * 12 && rejected == resumptions * 7);
     check(hellos == resumptions * 5 && verification_rejected == resumptions * 3);
     storage.reset();
     check(!std::filesystem::exists(directory));

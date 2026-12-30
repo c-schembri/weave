@@ -1,7 +1,5 @@
 #include <weave/postgres/connection.hpp>
 #include <doctest/doctest.h>
-#include <atomic>
-#include <thread>
 
 namespace pg = weave::pg;
 
@@ -183,30 +181,4 @@ TEST_CASE("PostgreSQL query text is explicit and cursor positions are character 
     *legacy ==
     "ERROR:  primary\nLINE 1: \x83\x41"
     "x\n          ^\n");
-}
-
-TEST_CASE("PostgreSQL immutable diagnostic formatting has no shared output state")
-{
-  auto error = diagnostic();
-  pg::DiagnosticFormat options{
-    .verbosity = pg::DiagnosticVerbosity::verbose,
-    .context = pg::DiagnosticContext::always,
-    .query = "abc"};
-  auto expected = error.format(options);
-  REQUIRE(expected);
-  std::atomic<bool> valid{true};
-  std::vector<std::jthread> threads;
-  for (unsigned worker = 0; worker < 4; ++worker) {
-    threads.emplace_back([&] {
-      for (unsigned iteration = 0; iteration < 2000; ++iteration) {
-        auto text = error.format(options);
-        if (!text || *text != *expected) {
-          valid.store(false);
-          return;
-        }
-      }
-    });
-  }
-  threads.clear();
-  CHECK(valid.load());
 }

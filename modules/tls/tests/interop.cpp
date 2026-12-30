@@ -23,7 +23,9 @@ static weave::Task<void> echo(weave::TcpListener &listener, const weave::TlsCont
 
 static weave::Task<void> client(const weave::TlsContext &credentials, weave::u16 port)
 {
-  auto peer = co_await weave::tls::connect(credentials, "localhost", port);
+  // The peer listens on IPv4 only; Windows waits about two seconds before refusing ::1.
+  auto transport = co_await weave::tcp::connect("127.0.0.1", port);
+  auto peer = co_await weave::tls::client(std::move(transport), credentials, "localhost");
   std::vector<std::byte> payload(131073, std::byte{83});
   std::vector<std::byte> reply(payload.size());
 

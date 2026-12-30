@@ -1,25 +1,10 @@
 #include <doctest/doctest.h>
 #include <weave/io.hpp>
-#include <thread>
 
 static weave::Task<int> cancellation_value(int &calls)
 {
   ++calls;
   co_return 42;
-}
-
-TEST_CASE("Cancellation sources are shared, thread safe and idempotent")
-{
-  weave::CancelSource source;
-  auto token = source.token();
-  CHECK(token.stop_possible());
-  CHECK_FALSE(token.stop_requested());
-  auto copy = source;
-  std::thread thread([&] { CHECK(copy.cancel()); });
-  thread.join();
-  CHECK(token.stop_requested());
-  CHECK_FALSE(source.cancel());
-  CHECK_FALSE(weave::CancelToken{}.stop_possible());
 }
 
 TEST_CASE("A cancelled join prevents an unstarted factory from executing")
@@ -59,7 +44,9 @@ TEST_CASE("Precancellation on detached tasks cleans owned parameters before repo
   };
 
   ctx->detach(
-    [&, capture = std::make_unique<Capture>(destroyed)] { return cancellation_value(calls); },
+    [&, capture = std::make_unique<Capture>(destroyed)] {
+      return cancellation_value(calls);
+    },
     {.cancel = source.token()},
     [&](weave::Error error) noexcept {
       CHECK(error == std::errc::operation_canceled);

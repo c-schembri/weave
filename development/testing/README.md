@@ -36,7 +36,7 @@ their protocol scenarios remain in `modules/redis/tests/`. This component owns t
 
 GCC 15.2's Release ASan build does not tail-transfer the 20,000-level coroutine
 construction test: it exhausts an 8 MiB stack, while the same test passes with
-`ulimit -s 65536`. Linux sanitizer qualification currently uses that larger stack.
+`ulimit -s 65536`. Linux sanitizer qualification, including hosted CI, currently uses that larger stack.
 This verifies lifetime cleanup, not bounded-stack construction in that instrumented
 build; retain the 8 MiB failure rather than claiming a clean sanitizer gate there.
 
@@ -50,8 +50,8 @@ SNI/ALPN, mTLS, shutdown/truncation, resumption, CRLs/OCSP and secret/provider h
 Optional `WEAVE_POSTGRES_SERVER_TESTS=ON` uses disposable primary/standby clusters,
 ephemeral ports and generated private credentials. The runner starts/stops/removes
 only its own clusters; it must not alter an existing PostgreSQL service.
-`WEAVE_POSTGRES_RESULT_LIBPQ_TESTS`, `WEAVE_POSTGRES_TLS_LIBPQ_TESTS`,
-`WEAVE_POSTGRES_PASSWORD_LIBPQ_TESTS` and `WEAVE_POSTGRES_DESCRIPTION_LIBPQ_TESTS`
+`WEAVE_POSTGRES_RESULT_LIBPQ_TESTS`, `WEAVE_POSTGRES_TLS_LIBPQ_TESTS`
+and `WEAVE_POSTGRES_PASSWORD_LIBPQ_TESTS`
 add private native-reference controls, not library dependencies.
 `WEAVE_POSTGRES_KERBEROS_TESTS=ON` requires its explicit Linux tooling.
 

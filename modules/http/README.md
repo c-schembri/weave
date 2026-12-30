@@ -51,7 +51,8 @@ and join callers. Join before moving, destroying or closing the client.
 
 - HTTP/1.1 uses one connection by default. Increase `max_connections` to
   pool transports to the same origin. Admission waits for capacity; idle
-  expiry is checked at checkout. A partial exchange retires the transport.
+  expiry (30 s by default) is checked at checkout and reconnects. Keep it below
+  the server's idle limit. A partial exchange retires the transport.
   A pool can connect again for a later request, without replay. A default
   single connection that was retired returns `not_connected` for ordinary
   requests. Pull readers allow replacement of a discarded connection.
@@ -60,7 +61,8 @@ and join callers. Join before moving, destroying or closing the client.
   is `limits.streams`; nghttp2 also honors peer stream limits. One cancelled
   request normally sends RST_STREAM. GOAWAY stops new submissions; existing
   accepted streams can finish. A connection fault affects all outstanding
-  requests. There is no automatic replay or second HTTP/2 transport.
+  requests. There is no automatic replay or second HTTP/2 transport, so create
+  a new client after a server closes an idle HTTP/2 connection.
 - `close()` rejects active calls and requests GOAWAY and TLS close_notify
   where possible; a pending TLS read may require abort instead. Dropping
   the last owner (client or live pull reader) requests cancellation, not
@@ -115,11 +117,22 @@ that HTTP/2 stream. Drain or drop it **before** awaiting another request
 when no spare slots remain. `client.close()` rejects a live lease.
 
 An upload uses `Request::source`, and a server producer uses
-`Response::source`, instead of filling `body`. Fill the supplied span,
-return the count, and return zero at EOF. HTTP/1.1 uses chunked encoding.
+`Response::source`, instead of filling `body`. Fill as much of the supplied
+span as is ready, return the count, and return zero only at EOF. Span sizes
+can change between calls. HTTP/1.1 uses chunked encoding.
 HTTP/2 defers DATA until the producer is ready. Producers and sinks are
 awaited, never given ownership of their buffers. A response producer must
 own its state beyond handler return, including any callable captures.
+
+On TCP a producer that fills its buffer can be offered up to 64 KiB
+including HTTP/1.1 chunk framing or four HTTP/2 DATA frame headers.
+Only the returned prefix is sent. Write every byte in that prefix;
+the buffer may still contain data from a previous call.
+With TLS the initial buffer leaves room for framing within 16 KiB.
+After a full chunk, a producer can fill up to three records at once,
+including the HTTP/1.1 chunk framing or an HTTP/2 DATA header per frame.
+These are sizing targets, not guaranteed record or packet boundaries.
+See [TLS buffering](../tls/README.md#io-and-lifetime) for output limits.
 
 Servers opt into streaming uploads with `stream_requests = true`:
 
@@ -140,9 +153,15 @@ the response. HTTP/2 returns stream credit as the application consumes
 data, without withholding connection credit from unrelated streams.
 The initial per-stream receive window is `body_bytes` clamped to
 65,535 bytes through 256 KiB. Buffered bodies with a known length within
-the budget can receive up to 1 MiB of credit at a time. Streaming readers
-keep the initial window even if the length is known. Connection credit
-is separate (4 MiB), not an aggregate memory limit.
+the budget can receive up to 1 MiB of credit at a time. Pull readers and
+streamed uploads keep the initial window. One response sink per connection
+can grow its window after successfully consuming 128 KiB while the extra
+credit is available, capped by both `body_bytes` and 1 MiB. The sink holds
+that allowance until its exchange ends, including failure or cancellation.
+Connection credit is separate (4 MiB), not an aggregate memory limit.
+HTTP/2 can retain one empty receive buffer per client connection (up to 512 KiB of string
+capacity) after a sink returns. A suspended callback keeps its own bytes
+until it completes. Reuse does not return that stream's credit early.
 Streaming limits in-flight buffering, not total bytes. Enforce application
 quotas and deadlines separately. Do not call blocking file I/O on workers.
 
@@ -173,11 +192,21 @@ admission before accept. The optional `on_error` observer receives isolated
 connection failures, not individual reset stream errors. For custom
 admission, await `serve_connection` with an owned accepted socket instead.
 
-Set `idle_timeout`, `header_timeout` and `body_timeout` to bound read waits.
-Zero disables a deadline. For HTTP/2 the initial header deadline also covers
-the preface. The earliest pending header/body deadline applies to the shared
-transport read, so expiry may close the entire connection. These are not
-handler execution or write timeouts.
+Connections are bounded by default. Zero disables a limit.
+
+| `ServerOptions` | Default | Covers |
+| --- | ---: | --- |
+| `header_timeout` | 30 s | Complete headers. The first message counts from accept, later ones from their first byte |
+| `body_timeout` | 5 min | The whole incoming body, including streamed uploads. Raise it for long uploads |
+| `idle_timeout` | 60 s | No transport progress while waiting for the peer to send or receive |
+
+Idle time excludes handlers and body producers, so a slow handler or quiet event
+stream is not cut off. These are not handler execution limits, and a silent
+event stream does not detect a vanished peer; send periodic comments or events for that.
+An unused keep-alive connection closes after `idle_timeout` without an `on_error`
+report, and HTTP/2 sends GOAWAY first. Other expiries report `timed_out` and close the
+connection, including its other HTTP/2 streams. For HTTP/2 the first header
+deadline also covers the preface.
 
 Supply a `CancelSource::token()` as `ServerOptions::drain` and cancel the
 source to stop accepting, finish admitted handlers, and send HTTP/2 GOAWAY.
@@ -337,10 +366,14 @@ possible. There is no plaintext retry after a TLS failure.
   These are protocol budgets, not exact heap limits. HTTP/1.1 counts raw
   incoming framing including chunk metadata. HTTP/2 charges decoded name
   and value lengths plus 32 bytes per field on receipt.
-- Plain TCP starts with a 16 KiB read buffer. After a full read, the next
-  read allocates a reusable 64 KiB buffer for that connection. TLS keeps
-  the 16 KiB read size. A large Content-Length alone does not cause
-  allocation of the body.
+- Plain TCP starts with a 16 KiB read buffer. A full buffered HTTP/1.1
+  or HTTP/2 read triggers a reusable 64 KiB allocation on the next read.
+  HTTP/1.1 streaming alone never triggers that allocation, but reuses it
+  if already present. TLS keeps the 16 KiB plaintext read size.
+  A large Content-Length alone does not allocate
+  the body. For known lengths, buffered reads can reserve up to 128 KiB,
+  1 MiB and 4 MiB after receiving 16 KiB, 128 KiB and 1 MiB respectively,
+  capped by the declared length. Larger bodies still obey `body_bytes`.
 - Repeated fields are preserved. `http::header` borrows the first matching
   value. Use `Request::authority` rather than relying on a Host field.
   Outgoing authority, connection and framing fields are managed by the
@@ -389,65 +422,114 @@ ctest --test-dir build/http -C Release --no-tests=error -j 1 -R "^weave_http_" -
 ### Windows client and server matrix
 
 Local Windows 11 build 22631, Ryzen 9 9900X (12 physical cores), MSVC 19.44
-Release, 2026-12-30. Persistent loopback GET /bench, status, version,
+Release, 2026-12-30 to 2026-12-31. Persistent loopback GET /bench, status, version,
 body and request counts checked. Five randomized repetitions (seed 712),
 one case at a time. Medians [min-max], retaining outliers. Changes use
 unrounded medians. Neither synthetic tests nor smoke runs are timing data.
 
-**Buffered transfers** use one outstanding request on one connection,
-one dedicated physical core per endpoint. Cleartext HTTP/2 uses prior
-knowledge. TLS uses ALPN and a trusted test CA, excluding setup and
-handshakes; peers use different TLS backends. The 32 B and 64 KiB cases
-use 128 warmups and 1,024 measured requests; 1 MiB uses 16 and 128.
-All 385 samples passed, including small-message controls.
+**Client comparisons** use one outstanding request per connection unless
+noted, with one dedicated physical core per endpoint. Cleartext HTTP/2
+uses prior knowledge. TLS uses ALPN and a trusted test CA, excluding
+setup and handshake time. The 32 B and 64 KiB cases use 128 warmups and
+1,024 measured requests; 1 and 4 MiB use 16 and 128.
 
-Before = previous Weave client and server (local Release HTTP archive
-SHA-256 prefix `3e50053de05639fc`); after = both updated
-(`a1b6f7ca92a94634`). Pair compares those endpoints. Client isolates
-the client change against the **same updated server** used for libcurl
-8.24.0 with nghttp2 1.72.0, Go 1.27.4 net/http and .NET 10 HttpClient
-(tiered compilation off). Throughput is response payload MiB/s, not
-wire speed or a measurement of streamed files, uploads or remote links.
+Pair compares updating both Weave endpoints. Client isolates the client
+change against the **same updated server** used for libcurl 8.24.0 with
+nghttp2 1.72.0, Go 1.27.4 net/http and .NET 10 HttpClient (tiered
+compilation off). TLS backends differ. Throughput is response payload
+MiB/s, not wire speed or a measurement of file I/O, uploads or remote
+links. Buffered clients materialize the response. For streaming, a Weave
+producer serves 1 or 4 MiB from memory without a declared length. Clients
+compare bytes as they arrive and verify the exact count at EOF. Weave and
+libcurl use callbacks; Go and .NET read into reusable 64 KiB buffers.
 
-| HTTP, transport, body | Before | After | Pair | Client | libcurl | Go | .NET |
+**HTTP/2 streaming** compares sink credit and four-frame TCP batches
+(HTTP archive SHA-256 prefixes `410d3e50e4a17af9` to `62794c9c493a055c`).
+The crossed comparison runs all four combinations of old and new clients
+and servers. All 280 samples including HTTP/1.1 controls passed validation.
+
+| HTTP/2 stream | Before | After | Pair | Client | libcurl | Go | .NET |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 1.1 TCP 64 KiB | 559 | 839 [789-851] | +50.0% | +48.2% | 551 | 801 | 824 |
-| 2 TCP 64 KiB | 343 | 666 [639-668] | +94.3% | +77.2% | 490 | 409 | 513 |
-| 1.1 TLS 64 KiB | 641 | 651 [623-662] | +1.5% | +3.1% | 444 | 593 | 654 |
-| 2 TLS 64 KiB | 332 | 552 [519-578] | +66.3% | +76.7% | 400 | 382 | 454 |
-| 1.1 TCP 1 MiB | 852 | 1,677 [1,587-1,686] | +96.8% | +92.2% | 805 | 1,866 | 1,584 |
-| 2 TCP 1 MiB | 450 | 1,752 [1,743-1,765] | +289.1% | +292.3% | 661 | 1,195 | 1,395 |
-| 1.1 TLS 1 MiB | 754 | 997 [958-1,008] | +32.3% | +32.4% | 602 | 1,014 | 961 |
-| 2 TLS 1 MiB | 394 | 815 [799-826] | +107.2% | +114.3% | 516 | 657 | 801 |
+| TCP 1 MiB | 1,751 | 1,976 [1,875-1,995] | +12.8% | +1.4% | 1,983 | 1,605 | 1,526 |
+| TCP 4 MiB | 1,889 | 2,291 [2,199-2,331] | +21.3% | +3.2% | 2,312 | 1,827 | 1,814 |
+| TLS 1 MiB | 1,397 | 1,503 [1,497-1,530] | +7.6% | +8.4% | 909 | 1,226 | 1,321 |
+| TLS 4 MiB | 1,519 | 1,675 [1,559-1,686] | +10.3% | +8.8% | 1,069 | 1,384 | 1,524 |
 
-At 1 MiB all five paired runs improved: HTTP/1.1 by 88-111% on TCP and
-26-33% on TLS, HTTP/2 by 277-311% and 101-120%. Go still leads HTTP/1.1
-at 1 MiB. HTTP/2 TLS vs .NET at 1 MiB is inconclusive, as is HTTP/1.1
-TLS before vs after at 64 KiB. Median HTTP/2 TCP p50 at 1 MiB fell from
-2,098 to 518 us. Tail estimates are noisy: p99 ranged from 2,467 to
-8,409 us before and 661 to 832 us after, with just 128 requests per run.
+On TCP the server change alone improved throughput by 11.3% and 17.5%
+at 1 and 4 MiB. Differences from libcurl were inconclusive. On TLS the
+client change helped with either server: +6.6% and +7.8% against the old
+server, and positive in every repetition against both servers.
 
-**Small-message controls**, requests/s. The x16 case waits for all 16
-HTTP/2 responses per wave (32 warmup and 512 timed waves); its baseline
-changes the client only. Several outliers affected 32 B TCP runs, including
-a 14,964 requests/s HTTP/1.1 baseline. Treat small deltas as inconclusive.
+The earlier comparison with the same binaries and core placement showed
+1 MiB TCP improving 17.3% but TLS dropping 13.7%, from 1,409 [407-1,429]
+to 1,216 [607-1,510] MiB/s. All six HTTP/2 combinations, including the
+unchanged pair, slowed in repetitions 1 and 5. TLS changes ranged from
+-15% to +49% there versus +6% to +10% in the crossed comparison.
+The cause of those stalls is unknown. Neither run excludes outliers.
+A separate instrumented 108-request TCP run counted 835 vs 375 client
+write submissions and 2,600 vs 2,057 server writes including warmup.
 
-| HTTP, transport, body | Before | After | Pair | Client | libcurl | Go | .NET |
+**TLS record batching** compares HTTP archive SHA-256 prefixes
+`5b38edfa903c1827` and `6c07cf2bac4c851e` before and after record
+batching (TLS archives `a5e901f1007bd967` and `e7822cffb1b9a499`).
+All 300 samples passed. The last two rows are 32 B controls in requests/s.
+
+| HTTP over TLS | Before | After | Pair | Client | libcurl | Go | .NET |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 1.1 TCP 32 B | 28,363 | 28,978 [26,666-29,748] | +2.2% | +1.2% | 25,163 | 24,178 | 23,714 |
-| 2 TCP 32 B | 21,361 | 22,729 [21,793-23,475] | +6.4% | -0.5% | 19,531 | 20,116 | 21,731 |
-| 1.1 TLS 32 B | 26,679 | 26,581 [24,733-26,854] | -0.4% | +0.1% | 23,253 | 22,766 | 24,260 |
-| 2 TLS 32 B | 19,643 | 21,399 [20,322-21,937] | +8.9% | +3.1% | 17,599 | 19,943 | 18,154 |
-| 2 TCP x16 32 B | 142,097 | 143,923 [142,519-145,069] | n/a | +1.3% | 45,033 | 43,499 | 125,058 |
+| 1.1 64 KiB buffered | 391 | 587 [371-671] | +49.9% | +4.7% | 274 | 428 | 489 |
+| 2 64 KiB buffered | 354 | 431 [241-585] | +21.9% | +10.0% | 244 | 275 | 284 |
+| 1.1 1 MiB buffered | 789 | 1,227 [896-1,399] | +55.6% | +23.7% | 495 | 1,242 | 1,001 |
+| 2 1 MiB buffered | 601 | 819 [745-978] | +36.2% | -2.3% | 406 | 762 | 823 |
+| 1.1 4 MiB buffered | 791 | 1,113 [1,078-1,201] | +40.8% | -0.8% | 597 | 1,021 | 751 |
+| 2 4 MiB buffered | 637 | 978 [897-1,012] | +53.6% | +0.6% | 475 | 905 | 797 |
+| 1.1 1 MiB stream | 905 | 1,641 [1,575-1,696] | +81.4% | +1.5% | 1,056 | 1,615 | 1,851 |
+| 2 1 MiB stream | 666 | 1,182 [1,143-1,219] | +77.4% | +2.4% | 848 | 1,012 | 1,053 |
+| 1.1 32 B buffered | 17,207 | 16,982 [14,343-19,685] | -1.3% | +1.4% | 15,168 | 14,411 | 16,637 |
+| 2 32 B buffered | 12,433 | 12,799 [11,813-16,380] | +3.0% | +2.6% | 10,552 | 11,404 | 14,095 |
 
-A separate `WEAVE_PROFILE_RUNTIME=ON` build counted operations, not packets
-or timings. Over 108 TCP requests of 1 MiB including warmup, HTTP/1.1
-client reads fell from 7,020 to 1,837. HTTP/2 client reads fell from
-11,604 to 2,246, client writes from 2,601 to 379 and server writes from
-7,670 to 2,378. At 65,535 vs 65,536 bytes HTTP/2 server writes were
-434 vs 542 before, 218 for both after. The writer now collects immediately
-ready nghttp2 output until 32 chunks or at least 48 KiB, without waiting
-for more data.
+Most of the gain came from sending the response, not receiving it.
+All 1 and 4 MiB paired runs improved. Streaming improved 74-82% on
+HTTP/1.1 and 72-80% on HTTP/2. The HTTP/2 streaming median p50 fell
+from 1,389 to 792 us; p99 was noisy (1,222-2,695 us after). Weave
+trailed .NET in all five HTTP/1.1 streaming pairs. The 32 B changes
+and the HTTP/2 64 KiB change were inconclusive. HTTP/1.1 64 KiB
+improved by 0.3-85%, too variable to predict the magnitude.
+
+An instrumented build (`WEAVE_PROFILE_RUNTIME=ON`, not used for timing)
+counted 13,468 vs 7,150 client TCP reads and 7,242 vs 2,720 server writes
+over 108 HTTP/2 TLS streamed requests including warmup. For buffered
+1 MiB responses those counts were 14,863 vs 6,903 and 9,292 vs 2,596.
+These are transport submissions, not TLS records or network packets.
+
+**TCP transfers** compare separate changes using the same workload.
+Buffered rows measure staged allocation (`1049520`, HTTP archive
+`a1b6f7ca92a94634`, to `ec7ae8d3c05c117b`). HTTP/1.1 streaming
+measures avoiding the extra 64 KiB buffer (`6c07cf2bac4c851e` to
+`410d3e50e4a17af9`).
+The final 32 B rows are requests/s from the
+earlier flow-control comparison (`3e50053de05639fc` to
+`a1b6f7ca92a94634`); x16 waits for 16 responses per wave, 32 warmup
+and 512 timed waves, changing the client only.
+
+| HTTP over TCP | Before | After | Pair | Client | libcurl | Go | .NET |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1.1 64 KiB | 831 | 877 [827-911] | +5.6% | +29.1% | 440 | 690 | 721 |
+| 2 64 KiB | 654 | 621 [375-625] | -5.2% | -4.1% | 444 | 407 | 500 |
+| 1.1 1 MiB | 1,666 | 1,950 [1,930-2,008] | +17.0% | +16.8% | 782 | 1,894 | 1,713 |
+| 2 1 MiB | 1,774 | 1,746 [1,726-1,771] | -1.5% | -1.2% | 666 | 1,142 | 1,385 |
+| 1.1 4 MiB | 1,328 | 1,930 [1,373-1,934] | +45.4% | +46.8% | 1,095 | 1,633 | 1,344 |
+| 2 4 MiB | 1,271 | 1,653 [1,111-1,746] | +30.1% | +31.4% | 553 | 1,369 | 1,220 |
+| 1.1 1 MiB stream | 2,042 | 2,109 [1,795-2,223] | +3.3% | -0.8% | 2,340 | 2,149 | 2,189 |
+| 1.1 32 B | 28,363 | 28,978 [26,666-29,748] | +2.2% | +1.2% | 25,163 | 24,178 | 23,714 |
+| 2 32 B | 21,361 | 22,729 [21,793-23,475] | +6.4% | -0.5% | 19,531 | 20,116 | 21,731 |
+| 2 x16 32 B | 142,097 | 143,923 [142,519-145,069] | n/a | +1.3% | 45,033 | 43,499 | 125,058 |
+
+The HTTP/1.1 streaming change saves storage, not a demonstrated speedup.
+With the server fixed, client throughput moved from 2,126 to 2,109 MiB/s
+(-13.2% to +1.6% across pairs). Smaller reads can require more submissions.
+HTTP/1.1 buffered TCP improved in all five pairs at 1 MiB (+11% to +25%)
+and 4 MiB (+3% to +46%). The HTTP/2 4 MiB result was inconclusive (-10%
+to +41%). Treat small-message differences as noisy.
 
 **Server scaling** below measures the earlier write-coalescing change
 (`7ac59b31436c6ebe` to `3e50053de05639fc`), not the bulk transfer build.
@@ -512,15 +594,27 @@ python -B modules/http/benchmarks/matrix.py $b benchmarks/results/http/tcp64k.js
 python -B modules/http/benchmarks/matrix.py $b benchmarks/results/http/tls64k.jsonl --variant tls64k
 python -B modules/http/benchmarks/matrix.py $b benchmarks/results/http/tcp1m.jsonl --variant tcp1m
 python -B modules/http/benchmarks/matrix.py $b benchmarks/results/http/tls1m.jsonl --variant tls1m
+python -B modules/http/benchmarks/matrix.py $b benchmarks/results/http/tcp4m.jsonl --variant tcp4m
+python -B modules/http/benchmarks/matrix.py $b benchmarks/results/http/tls4m.jsonl --variant tls4m
+python -B modules/http/benchmarks/matrix.py $b benchmarks/results/http/stream-tcp1m.jsonl --variant stream-tcp1m
+python -B modules/http/benchmarks/matrix.py $b benchmarks/results/http/stream-tls1m.jsonl --variant stream-tls1m
+python -B modules/http/benchmarks/matrix.py $b benchmarks/results/http/stream-tcp4m.jsonl --variant stream-tcp4m
+python -B modules/http/benchmarks/matrix.py $b benchmarks/results/http/stream-tls4m.jsonl --variant stream-tls4m
 python -B modules/http/benchmarks/matrix.py $b benchmarks/results/http/wide.jsonl --variant wide
 python -B modules/http/benchmarks/report.py benchmarks/results/http/primary.jsonl
 python -B modules/http/benchmarks/report.py benchmarks/results/http/batch.jsonl
 python -B modules/http/benchmarks/report.py benchmarks/results/http/tcp1m.jsonl
+python -B modules/http/benchmarks/report.py benchmarks/results/http/tcp4m.jsonl
+python -B modules/http/benchmarks/report.py benchmarks/results/http/stream-tls1m.jsonl
+python -B modules/http/benchmarks/report.py benchmarks/results/http/stream-tls4m.jsonl
 ```
 
 Append `--smoke` to any matrix command to check peers without collecting
 qualified measurements. The report rejects incomplete, failed, duplicate
 or mixed-workload evidence. Keep the JSON Lines outside source control.
+In streaming reports, `before_pair` and `current` run matching builds at
+both ends. The `vs_before_pair_pct` field isolates the server change on
+the `before` row and the client change on the `current_on_before` row.
 
 ### Single-connection Linux comparison
 

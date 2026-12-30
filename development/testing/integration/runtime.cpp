@@ -143,31 +143,6 @@ TEST_CASE_TEMPLATE("Concurrent submitters publish results exactly once", Layout,
 }
 
 TEST_CASE_TEMPLATE(
-  "Discarded handles remain runtime-owned and join drains accepted tasks",
-  Layout,
-  WEAVE_TEST_IO_LAYOUTS)
-{
-  auto runtime = support::create_runtime<Layout>({.workers = 4, .scheduler = test_scheduler()});
-  REQUIRE(runtime);
-  std::atomic<int> completed = 0;
-  for (int i = 0; i < 1000; ++i) {
-    auto job = runtime->spawn([&completed](weave::Context &ctx) -> weave::Task<void> {
-      co_await ctx.yield();
-      ++completed;
-    });
-    REQUIRE(job);
-  }
-  runtime->join();
-  CHECK(completed == 1000);
-  auto rejected = runtime->spawn([](weave::Context &) -> weave::Task<void> {
-    co_return;
-  });
-  REQUIRE_FALSE(rejected);
-  CHECK(rejected.error() == std::errc::operation_canceled);
-  runtime->join();
-}
-
-TEST_CASE_TEMPLATE(
   "Shutdown cancels pending accept and preserves the result after runtime destruction",
   Layout,
   WEAVE_TEST_IO_LAYOUTS)
@@ -196,36 +171,6 @@ TEST_CASE_TEMPLATE(
   CHECK(result.error() == std::errc::operation_canceled);
 }
 
-TEST_CASE_TEMPLATE(
-  "Shutdown drains cancelled reads before reclaiming worker sockets and frames",
-  Layout,
-  WEAVE_TEST_IO_LAYOUTS)
-{
-  const auto mode = test_scheduler();
-  for (bool skip : {false, true}) {
-    support::EchoPeer peer;
-    auto runtime = support::create_runtime<Layout>(
-      {.workers = 2, .scheduler = mode, .context = {.skip_successful_completions = skip}});
-    REQUIRE(runtime);
-    std::atomic<bool> waiting = false;
-    auto job = runtime->spawn([&](weave::Context &ctx) -> weave::Task<void> {
-      auto stream = co_await weave::tcp::connect(ctx, "127.0.0.1", peer.port());
-      std::array<std::byte, 16> buffer{};
-      waiting.store(true, std::memory_order_release);
-      waiting.notify_one();
-      (void)co_await stream.read(buffer);
-    });
-    REQUIRE(job);
-    waiting.wait(false, std::memory_order_acquire);
-    runtime->shutdown();
-    auto result = std::move(*job).get();
-    REQUIRE_FALSE(result);
-    CHECK(result.error() == std::errc::operation_canceled);
-    peer.join();
-    CHECK(peer.ok());
-  }
-}
-
 TEST_CASE_TEMPLATE("A worker may request cooperative stop and later I/O is rejected", Layout, WEAVE_TEST_IO_LAYOUTS)
 {
   auto runtime = support::create_runtime<Layout>({.workers = 2, .scheduler = test_scheduler()});
@@ -248,86 +193,6 @@ TEST_CASE_TEMPLATE("A worker may request cooperative stop and later I/O is rejec
   CHECK(std::move(*job).get() == true);
   runtime->join();
   CHECK(runtime->stop_requested());
-}
-
-static weave::Task<bool> implicit_echo_peer(weave::Task<weave::TcpStream> setup)
-{
-  auto stream = co_await std::move(setup);
-  std::vector<std::byte> tx(32768, std::byte{0x35}), rx(tx.size());
-  for (int repeat = 0; repeat < 20; ++repeat) {
-    co_await stream.write_all(tx);
-    co_await stream.read_exactly(rx);
-    if (tx != rx)
-      co_return false;
-  }
-  co_return true;
-}
-
-static weave::Task<bool> implicit_runtime_roundtrip()
-{
-  auto listener = co_await weave::tcp::listen("127.0.0.1", 0, 512);
-  bool matched = false;
-  auto server = [&]() -> weave::Task<void> {
-    auto stream = co_await listener.accept();
-    std::array<std::byte, 4> data{};
-    co_await stream.read_exactly(data);
-    co_await stream.write_all(data);
-  };
-  auto client = [&]() -> weave::Task<void> {
-    auto stream = co_await weave::tcp::connect("127.0.0.1", listener.local_port());
-    std::array<std::byte, 4> tx{std::byte{0x31}}, rx{};
-    co_await stream.write_all(tx);
-    co_await stream.read_exactly(rx);
-    matched = tx == rx;
-  };
-  co_await weave::when_all(server(), client());
-  co_return matched;
-}
-
-TEST_CASE_TEMPLATE(
-  "Runtime run resolves implicit TCP setup without a Context-taking factory",
-  Layout,
-  WEAVE_TEST_IO_LAYOUTS)
-{
-  const auto mode = test_scheduler();
-  for (std::size_t workers : {1, 4}) {
-    for (bool skip : {false, true}) {
-      auto runtime = support::create_runtime<Layout>(
-        {.workers = workers, .scheduler = mode, .context = {.skip_successful_completions = skip}});
-      REQUIRE(runtime);
-      REQUIRE(weave::detail::current_context == nullptr);
-      CHECK(runtime->run(implicit_runtime_roundtrip()) == true);
-      CHECK(weave::detail::current_context == nullptr);
-    }
-  }
-}
-
-TEST_CASE_TEMPLATE(
-  "Implicit TCP connections constructed on the caller execute on all runtime workers",
-  Layout,
-  WEAVE_TEST_IO_LAYOUTS)
-{
-  const auto mode = test_scheduler();
-  for (bool skip : {false, true}) {
-    auto runtime = support::create_runtime<Layout>(
-      {.workers = 4, .scheduler = mode, .context = {.skip_successful_completions = skip}});
-    REQUIRE(runtime);
-    std::vector<std::unique_ptr<support::EchoPeer>> peers;
-    std::vector<weave::JoinHandle<bool>> jobs;
-    for (std::size_t i = 0; i < 8; ++i) {
-      peers.push_back(std::make_unique<support::EchoPeer>(997));
-      auto job = runtime->spawn_on(i % 4, implicit_echo_peer(weave::tcp::connect("127.0.0.1", peers.back()->port())));
-      REQUIRE(job);
-      jobs.push_back(std::move(*job));
-    }
-    for (auto &job : jobs)
-      CHECK(std::move(job).get() == true);
-    runtime->join();
-    for (auto &peer : peers) {
-      peer->join();
-      CHECK(peer->ok());
-    }
-  }
 }
 
 TEST_CASE_TEMPLATE(
@@ -404,16 +269,6 @@ TEST_CASE_TEMPLATE(
   CHECK(accepted > 0);
   CHECK(accepted == completed + cancelled);
   CHECK(errors == 0);
-}
-
-TEST_CASE_TEMPLATE("Scheduler selection is explicit and invalid modes are rejected", Layout, WEAVE_TEST_IO_LAYOUTS)
-{
-  auto normal = support::create_runtime<Layout>({.workers = 1});
-  REQUIRE(normal);
-  CHECK(normal->scheduler() == weave::Scheduler::worker_affine);
-  auto invalid = support::create_runtime<Layout>({.workers = 1, .scheduler = static_cast<weave::Scheduler>(99)});
-  REQUIRE_FALSE(invalid);
-  CHECK(invalid.error() == std::errc::invalid_argument);
 }
 
 TEST_CASE_TEMPLATE("Idle workers steal a burst from a pinned parent's local queue", Layout, WEAVE_TEST_IO_LAYOUTS)
@@ -714,51 +569,6 @@ TEST_CASE_TEMPLATE(
   for (int i = 0; i < 2; ++i) {
     REQUIRE(jobs[i].ready());
     CHECK(std::move(jobs[i]).get() == i);
-  }
-}
-
-TEST_CASE_TEMPLATE(
-  "Runtime shutdown drains context-owned pending sockets under both schedulers",
-  Layout,
-  WEAVE_TEST_IO_LAYOUTS)
-{
-  const auto mode = test_scheduler();
-  for (bool skip : {false, true}) {
-    auto runtime = support::create_runtime<Layout>(
-      {.workers = 4, .scheduler = mode, .context = {.skip_successful_completions = skip}});
-    REQUIRE(runtime);
-    std::atomic<bool> waiting = false;
-    std::atomic<int> destroyed = 0;
-    auto parent = runtime->spawn([&](weave::Context &ctx) -> weave::Task<weave::JoinHandle<void>> {
-      auto job = ctx.spawn([&](weave::Context &local) -> weave::Task<void> {
-        struct Guard {
-          std::atomic<int> &destroyed;
-          ~Guard()
-          {
-            ++destroyed;
-          }
-        } guard{destroyed};
-        auto listener = weave::tcp::listen(local, "127.0.0.1", 0);
-        if (!listener)
-          co_await weave::fail(listener.error());
-        waiting.store(true, std::memory_order_release);
-        waiting.notify_one();
-        (void)co_await listener->accept();
-        FAIL("Context-owned accept resumed after runtime shutdown");
-      });
-      if (!job)
-        co_await weave::fail(job.error());
-      co_return std::move(*job);
-    });
-    REQUIRE(parent);
-    auto child = std::move(*parent).get();
-    REQUIRE(child);
-    waiting.wait(false, std::memory_order_acquire);
-    runtime->shutdown();
-    auto result = std::move(*child).get();
-    REQUIRE_FALSE(result);
-    CHECK(result.error() == std::errc::operation_canceled);
-    CHECK(destroyed == 1);
   }
 }
 

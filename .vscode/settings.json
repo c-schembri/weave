@@ -17,7 +17,8 @@
     "${workspaceFolder}/modules/http/include",
     "${workspaceFolder}/modules/http/adapters/json/include",
     "${workspaceFolder}/modules/postgres/include",
-    "${workspaceFolder}/modules/mysql/include"
+    "${workspaceFolder}/modules/mysql/include",
+    "${workspaceFolder}/modules/redis/include"
   ],
   "C_Cpp.default.mergeConfigurations": true,
   "C_Cpp.formatting": "clangFormat",

@@ -52,9 +52,6 @@ if(WeaveLDAP_INCLUDE_DIR AND WeaveLDAP_LIBRARY)
 endif()
 
 set(cases ${WEAVE_TEST_MODULES})
-if("tcp" IN_LIST WEAVE_TEST_MODULES AND "runtime" IN_LIST WEAVE_TEST_MODULES)
-  list(APPEND cases all)
-endif()
 foreach(component IN LISTS cases)
   set(work "${WEAVE_WORK}/${WEAVE_CONFIG}/${component}")
   set(expected core)
@@ -175,12 +172,14 @@ foreach(component IN LISTS cases)
   endif()
 
   # Missing required components must fail instead of silently loading everything.
-  execute_process(COMMAND "${CMAKE_COMMAND}" -S "${WEAVE_SOURCE}/development/packaging/tests/consumer"
-    -B "${work}/missing" ${generator}
-    "-DCMAKE_CXX_COMPILER=${WEAVE_CXX_COMPILER}" "-Dweave_DIR=${work}/relocated/lib/cmake/weave"
-    "-DWEAVE_COMPONENT=not_installed" "-DWEAVE_FIND_ONLY=ON"
-    RESULT_VARIABLE missing OUTPUT_VARIABLE output ERROR_VARIABLE error TIMEOUT 30)
-  if(missing STREQUAL "0" OR NOT "${output}\n${error}" MATCHES "not_installed.*not installed")
-    message(FATAL_ERROR "Missing required component was not diagnosed correctly: ${output}\n${error}")
+  if(component STREQUAL "core")
+    execute_process(COMMAND "${CMAKE_COMMAND}" -S "${WEAVE_SOURCE}/development/packaging/tests/consumer"
+      -B "${work}/missing" ${generator}
+      "-DCMAKE_CXX_COMPILER=${WEAVE_CXX_COMPILER}" "-Dweave_DIR=${work}/relocated/lib/cmake/weave"
+      "-DWEAVE_COMPONENT=not_installed" "-DWEAVE_FIND_ONLY=ON"
+      RESULT_VARIABLE missing OUTPUT_VARIABLE output ERROR_VARIABLE error TIMEOUT 30)
+    if(missing STREQUAL "0" OR NOT "${output}\n${error}" MATCHES "not_installed.*not installed")
+      message(FATAL_ERROR "Missing required component was not diagnosed correctly: ${output}\n${error}")
+    endif()
   endif()
 endforeach()

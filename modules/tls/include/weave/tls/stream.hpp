@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <memory>
 #include <type_traits>
+#include <utility>
 
 namespace weave {
 
@@ -51,15 +52,19 @@ class TlsStream {
   template <CancellableStream T>
   friend Task<TlsStream<T>> tls::server(T, TlsContext, TlsHandshakeOptions);
 
-  // Encrypted records include framing/authentication overhead beyond their 16 KiB plaintext.
-  using WriteBuffer = std::array<std::byte, 17 * 1024>;
-  using ReadBuffer = std::array<std::byte, 16384>;
+  // Leave room for framing and authentication on both sides of a 16 KiB
+  // plaintext record. Short transport reads still take the normal retry path.
+  static constexpr std::size_t plaintext = 16 * 1024;
+  static constexpr std::size_t record_capacity = 17 * 1024;
+  static constexpr std::size_t batch_records = 3;
+  using ReadBuffer = std::array<std::byte, record_capacity>;
 
   S transport_;
   detail::TlsEngine engine_;
   Semaphore send_{1};
   Semaphore receive_{1};
-  std::unique_ptr<WriteBuffer> write_buffer_;
+  std::unique_ptr<std::byte[]> write_buffer_;
+  std::size_t write_capacity_ = 0;
   std::unique_ptr<ReadBuffer> read_buffer_;
 
   TlsStream(S transport, detail::TlsEngine engine) noexcept
@@ -79,18 +84,20 @@ class TlsStream {
     static_cast<void>(transport_.cancel());
   }
 
-  Task<void> flush()
+  Task<void> flush(bool bulk = false)
   {
     co_await cancellation_point();
     auto acquired = send_.try_acquire();
     if (!acquired && acquired.error() != std::errc::resource_unavailable_try_again)
       co_await fail(acquired.error());
     auto permit = acquired ? std::move(*acquired) : co_await send_.acquire();
-    if (!write_buffer_) {
-      write_buffer_.reset(new (std::nothrow) WriteBuffer);
+    auto capacity = bulk ? batch_records * record_capacity : record_capacity;
+    if (write_capacity_ < capacity) {
+      write_buffer_.reset(new (std::nothrow) std::byte[capacity]);
       detail::require(write_buffer_ != nullptr);
+      write_capacity_ = capacity;
     }
-    auto &buffer = *write_buffer_;
+    auto buffer = std::span{write_buffer_.get(), write_capacity_};
 
     for (;;) {
       auto count = engine_.output(buffer);
@@ -99,7 +106,7 @@ class TlsStream {
       if (!*count)
         co_return;
 
-      auto result = co_await as_result(transport_.write_all(std::span{buffer}.first(*count)));
+      auto result = co_await as_result(transport_.write_all(buffer.first(*count)));
       if (!result) {
         poison(result.error());
         co_await fail(result.error());
@@ -308,7 +315,8 @@ public:
   /// Move an idle stream; moving while an engine operation is active violates the contract.
   TlsStream(TlsStream &&other) noexcept
       : transport_(take_transport(other)), engine_(std::move(other.engine_)),
-        write_buffer_(std::move(other.write_buffer_)), read_buffer_(std::move(other.read_buffer_))
+        write_buffer_(std::move(other.write_buffer_)), write_capacity_(std::exchange(other.write_capacity_, 0)),
+        read_buffer_(std::move(other.read_buffer_))
   {
   }
 
@@ -365,12 +373,17 @@ public:
       co_return;
     }
 
+    // Batch only bytes already supplied by this writer. Leave headroom for
+    // control traffic and keep the same plaintext range across OpenSSL retries.
+    auto limit = plaintext;
+    if (buffer.size() > plaintext && engine_.output_limit() >= (batch_records + 1) * record_capacity)
+      limit = batch_records * plaintext;
     while (!buffer.empty()) {
-      auto chunk = buffer.first((std::min)(buffer.size(), std::size_t{16384}));
+      auto chunk = buffer.first((std::min)(buffer.size(), limit));
       auto step = engine_.write(chunk);
       if (step.action == detail::TlsAction::ready) {
         // Successful writes still join the transport barrier, even if its output was already taken.
-        auto sent = co_await as_result(flush());
+        auto sent = co_await as_result(flush(step.transferred > plaintext));
         if (!sent) {
           poison(sent.error());
           co_await fail(sent.error());

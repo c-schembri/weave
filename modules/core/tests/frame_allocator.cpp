@@ -265,34 +265,30 @@ TEST_CASE("A later TLS destructor returns a live frame before frame cache cleanu
 
 TEST_CASE("Coroutine frames can outlive their creation thread and destroy parameters exactly once")
 {
-  for (bool teardown : {false, true}) {
-    std::atomic<int> destroyed = 0;
-    int calls = 0;
-    std::optional<weave::Task<int>> task;
-    std::thread creator([&] {
-      if (teardown)
-        weave::detail::frame_cache_stopped = true;
-      task.emplace(tracked_frame(std::unique_ptr<Tracked>(new Tracked{destroyed}), calls));
-    });
-    creator.join();
-    CHECK(calls == 0);
-    CHECK(complete(std::move(*task)) == 42);
-    task.reset();
-    CHECK(calls == 1);
-    CHECK(destroyed == 1);
-    auto unused = tracked_frame(std::unique_ptr<Tracked>(new Tracked{destroyed}), calls);
-    std::thread destroyer([task = std::move(unused)] {
-    });
-    destroyer.join();
-    CHECK(calls == 1);
-    CHECK(destroyed == 2);
-    CHECK(complete(large_frame(std::byte{3})) == 8192 * 3);
-    auto aligned = complete(aligned_frame(17));
-    REQUIRE(aligned);
-    if (!aligned)
-      return;
-    CHECK(aligned->value == 17);
-  }
+  std::atomic<int> destroyed = 0;
+  int calls = 0;
+  std::optional<weave::Task<int>> task;
+  std::thread creator([&] {
+    task.emplace(tracked_frame(std::unique_ptr<Tracked>(new Tracked{destroyed}), calls));
+  });
+  creator.join();
+  CHECK(calls == 0);
+  CHECK(complete(std::move(*task)) == 42);
+  task.reset();
+  CHECK(calls == 1);
+  CHECK(destroyed == 1);
+  auto unused = tracked_frame(std::unique_ptr<Tracked>(new Tracked{destroyed}), calls);
+  std::thread destroyer([task = std::move(unused)] {
+  });
+  destroyer.join();
+  CHECK(calls == 1);
+  CHECK(destroyed == 2);
+  CHECK(complete(large_frame(std::byte{3})) == 8192 * 3);
+  auto aligned = complete(aligned_frame(17));
+  REQUIRE(aligned);
+  if (!aligned)
+    return;
+  CHECK(aligned->value == 17);
 }
 
 TEST_CASE("Frames created during cache teardown remain reusable on another thread")

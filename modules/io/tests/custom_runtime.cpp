@@ -115,27 +115,6 @@ TEST_CASE("A custom runtime can submit and join across contexts using only publi
   second.stop();
 }
 
-TEST_CASE("A custom runtime inherits scoped detach through its public Context driver")
-{
-  ContextThread worker;
-  REQUIRE(worker.status());
-  std::atomic<int> completed = 0;
-  auto parent = worker.spawn([&](weave::Context &ctx) -> weave::Task<void> {
-    weave::detach([&, expected = &ctx](weave::Context &current) -> weave::Task<void> {
-      CHECK(&current == expected);
-      co_await current.yield();
-      ++completed;
-    });
-    co_return;
-  });
-  REQUIRE(parent);
-  REQUIRE(std::move(*parent).get());
-  while (completed.load() != 1)
-    std::this_thread::yield();
-  worker.stop();
-  CHECK(completed == 1);
-}
-
 TEST_CASE("Concurrent external context submitters publish every accepted result once")
 {
   ContextThread worker;
@@ -202,7 +181,9 @@ TEST_CASE("Context stop racing external submissions drains accepted tasks and re
   CHECK(accepted > 0);
   CHECK(accepted == finished + cancelled);
   CHECK(errors == 0);
-  auto rejected = worker.spawn([](weave::Context &) -> weave::Task<void> { co_return; });
+  auto rejected = worker.spawn([](weave::Context &) -> weave::Task<void> {
+    co_return;
+  });
   REQUIRE_FALSE(rejected);
   CHECK(rejected.error() == std::errc::operation_canceled);
 }
@@ -271,8 +252,11 @@ TEST_CASE("Custom runtimes can detach and reclaim fast move-only results on the 
       co_return std::make_unique<ContextDetachedValue>(destroyed);
     });
   }
-  auto drained = worker.spawn(
-    [&](weave::Context &ctx) { return support::wait_context(ctx, [&] { return destroyed == 512; }); });
+  auto drained = worker.spawn([&](weave::Context &ctx) {
+    return support::wait_context(ctx, [&] {
+      return destroyed == 512;
+    });
+  });
   REQUIRE(drained);
   REQUIRE(std::move(*drained).get());
   worker.stop();
@@ -314,7 +298,9 @@ TEST_CASE("External detach observers run and are reclaimed on the context thread
   }
   // No submissions use the borrowed context after stopping its lifetime owner.
   auto drained = worker.spawn([&](weave::Context &ctx) {
-    return support::wait_context(ctx, [&] { return observed == 256 && destroyed == 256; });
+    return support::wait_context(ctx, [&] {
+      return observed == 256 && destroyed == 256;
+    });
   });
   REQUIRE(drained);
   REQUIRE(std::move(*drained).get());

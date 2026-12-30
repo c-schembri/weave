@@ -1,6 +1,42 @@
 # PostgreSQL Benchmarks
 
-## Latest Native Windows Run (2026-10-10)
+## Packed Row Storage (2026-12-31)
+
+Rows now keep one packed copy of their message instead of one owned string per field, and
+outgrown result buffers are freed immediately. Same Ryzen 9 9900X and Windows 11, MSVC 19.44 Release,
+plaintext TCP, private PostgreSQL 16.4 on two physical cores with fsync off, libpq 18.4, client on one
+other core. Seven interleaved samples per variant with a shared count of about 0.6 seconds.
+All samples are retained. "Before" is `9b820f0` with the same benchmark source.
+
+| Workload | Before ops/s | After ops/s | Change | libpq ops/s | After / PQ | Spread before / after / PQ |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Rows | 973 | 1,405 | +44% | 1,447 | 0.97x | 0.8 / 4.0 / 2.1% |
+| Simple | 30,486 | 30,559 | +0.2% | 32,654 | 0.94x | 10.3 / 11.7 / 13.8% |
+| Prepared | 34,673 | 34,969 | +0.9% | 40,358 | 0.87x | 7.0 / 7.0 / 8.8% |
+| Binary | 27,708 | 27,809 | +0.4% | 31,078 | 0.89x | 24.9 / 31.2 / 47.8% |
+| Batch | 112,877 | 116,543 | +3.2% | 156,495 | 0.74x | 38.7 / 35.5 / 58.7% |
+
+Only Rows changed. Simple, Binary and Batch exceed 10% spread and are **inconclusive**.
+These samples are shorter than the runs below and use a different server version; do not mix the tables.
+
+Retained bytes for the same results (deterministic, not timed):
+
+| Rows | Text bytes/row | Before | After | Change | libpq |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 16 | 1,280 | 1,176 | -8% | 3,288 |
+| 1 | 128 | 1,392 | 1,688 | +21% | 3,288 |
+| 1 | 1,024 | 2,288 | 2,268 | -1% | 3,288 |
+| 1,000 | 16 | 499,448 | 182,960 | -63% | 65,752 |
+| 1,000 | 128 | 611,448 | 281,264 | -54% | 180,440 |
+| 1,000 | 1,024 | 1,507,448 | 1,208,597 | -20% | 1,083,023 |
+| 10,000 | 16 | 5,190,248 | 1,566,384 | -70% | 700,632 |
+| 10,000 | 128 | 6,310,248 | 2,713,264 | -57% | 1,839,320 |
+| 10,000 | 1,024 | 15,270,248 | 11,898,133 | -22% | 10,868,303 |
+
+Chunked allocation costs a few hundred bytes on some single-row results. Narrow rows
+still retain more than twice libpq's bytes, mostly per-row and per-field metadata.
+
+## Earlier Native Windows Run (2026-10-10)
 
 Ryzen 9 9900X (12 physical / 24 logical cores), Windows 11, MSVC 19.44 Release,
 native PostgreSQL 18.6, libpq 18.4 and OpenSSL 3.6.5. No WSL forwarding.

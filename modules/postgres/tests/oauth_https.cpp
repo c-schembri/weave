@@ -134,7 +134,8 @@ static weave::Task<void> peer(
     }
   }
   if (test.stall) {
-    co_await weave::sleep_for(2s);
+    // The client gives up first and closes the connection.
+    static_cast<void>(co_await weave::as_result(stream.read(buffer)));
     co_return;
   }
   std::size_t offset = 0;
@@ -170,7 +171,7 @@ static weave::Task<void> scenario(weave::TlsContext client, weave::TlsContext se
   }
   std::string observed;
   auto acquire = [&]() -> weave::Task<void> {
-    auto result = co_await weave::as_result(wire::oauth_https(std::move(request), client, test.stall ? 1s : 5s));
+    auto result = co_await weave::as_result(wire::oauth_https(std::move(request), client, test.stall ? 200ms : 5000ms));
     if (test.success) {
       if (!result) {
         std::fprintf(stderr, "unexpected HTTP failure: %s\n", result.error().message().c_str());

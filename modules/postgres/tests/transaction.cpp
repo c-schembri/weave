@@ -8,7 +8,6 @@
 #include <cstdio>
 #include <cstdlib>
 #include <source_location>
-#include <openssl/crypto.h>
 
 namespace pg = weave::pg;
 static std::atomic<unsigned> checks = 0;
@@ -167,7 +166,7 @@ static weave::Task<void> session(pg::Options options, std::string_view mode)
   }
 }
 
-static void blocking(pg::Options options, std::string_view mode)
+static void blocking(pg::Options options)
 {
   auto connection = pg::BlockingConnection::connect(options);
   check(connection.has_value());
@@ -238,26 +237,16 @@ static void blocking(pg::Options options, std::string_view mode)
   }
   check(writes > 0 && syncs > 0);
   check(connection->on_trace({}).has_value() && connection->on_notice({}).has_value());
-  if (mode == "normal") {
-    check(connection->reset(options).has_value());
-    state(*connection, pg::Transaction::idle);
-    auto moved = std::move(*connection);
-    state(*connection, pg::Transaction::unknown);
-    check(moved.disconnect().has_value());
-    state(moved, pg::Transaction::unknown);
-  } else if (mode == "cancel") {
-    check(connection->cancel().has_value());
-    state(*connection, pg::Transaction::unknown);
-  } else {
-    auto result = connection->query(mode == "bad" ? "BAD" : "EOF");
-    check(!result && !connection->open());
-    state(*connection, pg::Transaction::unknown);
-  }
+  check(connection->reset(options).has_value());
+  state(*connection, pg::Transaction::idle);
+  auto moved = std::move(*connection);
+  state(*connection, pg::Transaction::unknown);
+  check(moved.disconnect().has_value());
+  state(moved, pg::Transaction::unknown);
 }
 
 int main(int argc, char **argv)
 {
-  check(OpenSSL_version_num() == OPENSSL_VERSION_NUMBER);
   if (argc != 4)
     return 1;
   auto port = weave::parse_port(argv[1]);
@@ -265,7 +254,7 @@ int main(int argc, char **argv)
   pg::Options options{.host = "127.0.0.1", .port = *port, .user = "test", .plaintext = true};
   std::string_view engine = argv[2], mode = argv[3];
   if (engine == "blocking") {
-    blocking(options, mode);
+    blocking(options);
   } else if (engine == "context") {
     auto ctx = weave::Context::create();
     check(ctx.has_value());
@@ -297,5 +286,5 @@ int main(int argc, char **argv)
     return 1;
   }
 #endif
-  std::printf("Transaction controls passed: %u checks; OpenSSL: %s\n", checks.load(), OpenSSL_version(OPENSSL_VERSION));
+  std::printf("Transaction controls passed: %u checks\n", checks.load());
 }

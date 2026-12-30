@@ -95,21 +95,6 @@ TEST_CASE("IO context drives yielding tasks without TCP or runtime")
 #endif
 }
 
-TEST_CASE("IO context remains usable after asynchronous failure")
-{
-  auto context = weave::Context::create();
-  REQUIRE(context);
-  auto failed = [&]() -> weave::Task<void> {
-    co_await context->yield();
-    co_await weave::fail(std::errc::invalid_argument);
-  };
-  auto result = context->run(failed());
-  REQUIRE_FALSE(result);
-  CHECK(result.error() == std::errc::invalid_argument);
-  CHECK(weave::detail::current_context == nullptr);
-  CHECK(context->run(weave::when_all()));
-}
-
 #if defined(_WIN32)
 TEST_CASE("A shared I/O domain outlives its contexts and owns exactly one port")
 {

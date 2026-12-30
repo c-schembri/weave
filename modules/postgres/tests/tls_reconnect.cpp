@@ -79,15 +79,15 @@ int main()
   auto ctx = weave::Context::create();
   check(ctx.has_value());
 #ifdef WEAVE_POSTGRES_TEST_RUNTIME
-  const std::array schedulers{weave::Scheduler::worker_affine, weave::Scheduler::work_stealing};
+  constexpr std::size_t roots = 8;
 #ifdef _WIN32
-  const std::array layouts{weave::IoLayout::sharded, weave::IoLayout::shared};
+  constexpr auto layout = weave::IoLayout::shared;
 #else
-  const std::array layouts{weave::IoLayout::sharded};
+  constexpr auto layout = weave::IoLayout::sharded;
 #endif
-  const auto count = 4 + schedulers.size() * layouts.size() * 8;
+  const auto count = 2 + roots;
 #else
-  const auto count = std::size_t{4};
+  const auto count = std::size_t{2};
 #endif
   std::printf("sessions %zu\n", count);
   std::fflush(stdout);
@@ -106,29 +106,19 @@ int main()
   check(ctx->run(failed(settings(), ports.front())).has_value());
   auto ping = ctx->run(pg::ping(settings()));
   check(!ping && ping.error() == std::errc::connection_refused);
-  pg::ConnectionReport report;
-  auto blocking = pg::BlockingConnection::connect(settings(), report);
-  check(!blocking && blocking.error() == std::errc::connection_refused);
-  history(report, ports[2]);
-  auto blocking_ping = pg::ping_blocking(settings());
-  check(!blocking_ping && blocking_ping.error() == std::errc::connection_refused);
-
 #ifdef WEAVE_POSTGRES_TEST_RUNTIME
-  for (auto scheduler : schedulers) {
-    for (auto layout : layouts) {
-      auto runtime = weave::Runtime::create({.workers = 4, .scheduler = scheduler, .io_layout = layout});
-      check(runtime.has_value());
-      std::vector<weave::JoinHandle<void>> jobs;
-      for (int index = 0; index < 8; ++index) {
-        auto first = ports[next];
-        auto job = runtime->spawn(failed(settings(), first));
-        check(job.has_value());
-        jobs.push_back(std::move(*job));
-      }
-      for (auto &job : jobs)
-        check(std::move(job).get().has_value());
-    }
+  auto runtime = weave::Runtime::create(
+    {.workers = 4, .scheduler = weave::Scheduler::work_stealing, .io_layout = layout});
+  check(runtime.has_value());
+  std::vector<weave::JoinHandle<void>> jobs;
+  for (std::size_t index = 0; index < roots; ++index) {
+    auto first = ports[next];
+    auto job = runtime->spawn(failed(settings(), first));
+    check(job.has_value());
+    jobs.push_back(std::move(*job));
   }
+  for (auto &job : jobs)
+    check(std::move(job).get().has_value());
 #endif
   check(next == ports.size());
   std::printf("PASS refusal: %u checks\n", checks.load());

@@ -188,7 +188,9 @@ static weave::Task<void> stream_consumer(pg::Pipeline &pipeline, const StreamCas
       if (!retained)
         retained = std::move(event->outcome.result);
       footprints.push_back(arena.bytes());
-      co_await weave::sleep_for(1ms);
+      // A few slow deliveries fill the two-entry queue.
+      if (footprints.size() <= 4)
+        co_await weave::sleep_for(1ms);
       continue;
     }
 
@@ -269,7 +271,7 @@ static weave::Task<void> stream_client(weave::u16 port, StreamCase configuration
   bool cancellation = configuration.mode == StreamMode::queue_cancellation ||
     configuration.mode == StreamMode::byte_cancellation;
   if (cancellation) {
-    auto result = co_await weave::as_result(weave::timeout(20ms, stream_producer(*pipeline, configuration.split)));
+    auto result = co_await weave::as_result(weave::timeout(200ms, stream_producer(*pipeline, configuration.split)));
     REQUIRE_FALSE(result);
     CHECK(result.error() == std::errc::timed_out);
     CHECK_FALSE(connection.open());

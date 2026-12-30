@@ -26,15 +26,17 @@ Task<std::size_t> detail::Stream::read()
   // TLS reads already deliver at most one plaintext record.
   if (expand && !bulk)
     bulk = std::make_unique_for_overwrite<BulkBuffer>();
-  auto operation = tls ? tls->read(buffer) : tcp->read(input());
-  if (deadline != std::chrono::steady_clock::time_point::max()) {
-    auto left = deadline - std::chrono::steady_clock::now();
-    if (!idle.count() || std::chrono::duration_cast<std::chrono::milliseconds>(left) < idle)
-      return timeout(left, std::move(operation));
+  return tls ? tls->read(buffer) : tcp->read(input());
+}
+
+std::chrono::milliseconds detail::shortest_timeout(const ServerOptions &options) noexcept
+{
+  std::chrono::milliseconds shortest{};
+  for (auto duration : {options.idle_timeout, options.header_timeout, options.body_timeout}) {
+    if (duration.count() && (!shortest.count() || duration < shortest))
+      shortest = duration;
   }
-  if (idle.count())
-    return timeout(idle, std::move(operation));
-  return operation;
+  return shortest;
 }
 
 namespace {
@@ -73,7 +75,8 @@ Task<void> handle(TcpStream socket, Handler &handler, const ServerOptions &optio
     co_await detail::serve2(stream, handler, options);
   else
     co_await detail::serve1(stream, handler, options);
-  if (stream.tls && !options.drain.stop_requested())
+  // Closing an unused connection cancels its TLS read, which leaves no usable engine for close_notify.
+  if (stream.tls && !stream.retired && !options.drain.stop_requested())
     co_await stream.tls->shutdown_send();
 }
 

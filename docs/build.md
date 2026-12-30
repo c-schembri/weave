@@ -123,7 +123,7 @@ only, not measurements.
 Install a sufficiently recent compiler and distribution packages, for example:
 
 ```sh
-sudo apt-get install g++ cmake ninja-build liburing-dev libssl-dev libicu-dev libkrb5-dev pkg-config git python3
+sudo apt-get install g++ cmake ninja-build liburing-dev libssl-dev libicu-dev libkrb5-dev zlib1g-dev pkg-config git python3
 cmake --preset linux-debug
 cmake --build --preset linux-debug --parallel 4
 ctest --preset linux-debug --no-tests=error
@@ -133,6 +133,9 @@ Distribution OpenSSL must meet the version requirement. Use `linux-release`
 or `linux-asan` for other configurations. These presets include TLS, not
 database clients; add `-DWEAVE_MODULES="mysql;runtime"` for MySQL or
 `-DWEAVE_MODULES="postgres;mysql;runtime"` for both drivers and their dependencies.
+`linux-full-debug`, `linux-full-release` and `linux-full-asan` include every module.
+Hosted Linux CI runs those three on Ubuntu 26.04; run `ulimit -s 65536` before the
+[ASan tests](../development/testing/README.md).
 No macOS backend is implemented.
 
 WSL uses the real Linux backend. Prefer a Linux-filesystem build directory when

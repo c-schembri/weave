@@ -433,9 +433,12 @@ static weave::Task<void> scenario(
       counts.acquiring = true;
       // The peer must receive the close while the callback is doing asynchronous work.
       bool pending = mode == Mode::provider_timeout || mode == Mode::provider_cancel;
-      co_await weave::sleep_for(pending ? 1h : 750ms);
-      if (!counts.discovery_closed || request.issuer != "https://issuer.example/tenant" ||
-        request.scope != "read write" || request.client_id != "client" || request.user != "user")
+      if (pending)
+        co_await weave::sleep_for(1h);
+      while (!counts.discovery_closed)
+        co_await weave::sleep_for(1ms);
+      if (request.issuer != "https://issuer.example/tenant" || request.scope != "read write" ||
+        request.client_id != "client" || request.user != "user")
         co_await weave::fail(std::errc::bad_message);
       if (mode == Mode::provider_failure)
         co_await weave::fail(std::errc::permission_denied);
@@ -457,7 +460,8 @@ static weave::Task<void> scenario(
   options.authentication.methods = {pg::Authentication::oauth};
   if (mode == Mode::binding_required)
     options.channel_binding = pg::ChannelBinding::require;
-  options.connect_timeout = 500ms;
+  // Only the stalled discovery waits for this limit.
+  options.connect_timeout = mode == Mode::discovery_stall ? 500ms : 5000ms;
   options.oauth = policy();
   options.oauth->provider = *provider;
   if (mode == Mode::provider_timeout)

@@ -238,26 +238,27 @@ def main():
         "deadline_ssl_reply", "deadline_handshake")
     if os.name == "nt":
         modes += ("reset_eof", "reset_eof_blocking", "reset_after_packet", "reset_after_packet_blocking")
-    versions = ("3.0", "3.2")
-    transports = ("plain", "tls")
+    # The protocol version changes only the key length, and synchronous rejections never touch the transport.
+    short_key_modes = ("success", "reset", "deferred_reset")
+    synchronous_modes = ("closed_request", "pre_cancel", "moved_from", "blocking_in_task")
     schedulers = ("affine", "stealing")
-    worker_counts = (1, 4)
     layouts = ("sharded", "shared") if os.name == "nt" else ("sharded",)
-    for version in versions:
-        for transport in transports:
-            for mode in modes:
-                run_case(args.executable, mode, transport, version)
-            if transport == "tls":
-                for mode in tls_modes:
-                    run_case(args.executable, mode, transport, version)
-            if args.runtime:
-                for scheduler in schedulers:
-                    for layout in layouts:
-                        for workers in worker_counts:
-                            run_case(args.executable, "concurrent", transport, version, workers, scheduler, layout)
-                        if os.name == "nt":
-                            run_case(args.executable, "reset_eof", transport, version, 4, scheduler, layout)
-                            run_case(args.executable, "reset_after_packet", transport, version, 4, scheduler, layout)
+    for transport in ("plain", "tls"):
+        for mode in short_key_modes:
+            run_case(args.executable, mode, transport, "3.0")
+        for mode in modes:
+            if transport == "plain" or mode not in synchronous_modes:
+                run_case(args.executable, mode, transport, "3.2")
+        if transport == "tls":
+            for mode in tls_modes:
+                run_case(args.executable, mode, transport, "3.2")
+        if args.runtime:
+            for scheduler in schedulers:
+                for layout in layouts:
+                    run_case(args.executable, "concurrent", transport, "3.2", 4, scheduler, layout)
+                    if os.name == "nt":
+                        run_case(args.executable, "reset_eof", transport, "3.2", 4, scheduler, layout)
+                        run_case(args.executable, "reset_after_packet", transport, "3.2", 4, scheduler, layout)
 
 
 if __name__ == "__main__":

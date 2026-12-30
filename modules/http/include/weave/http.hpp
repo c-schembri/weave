@@ -168,7 +168,8 @@ struct ClientOptions {
   /// Maximum HTTP/1.1 connections. HTTP/2 multiplexes a single transport.
   std::size_t max_connections = 1;
   /// Retire pooled HTTP/1.1 connections on checkout after this idle period. Zero disables.
-  std::chrono::milliseconds idle_timeout{};
+  /// Keep it below the server's limit, which would otherwise close a connection as it is reused.
+  std::chrono::milliseconds idle_timeout = std::chrono::seconds(30);
   /// Follow up to this many same-origin redirects for buffered GETs. Zero disables.
   unsigned redirects = 0;
   /// Request and decode gzip or deflate on buffered responses within body_bytes.
@@ -297,12 +298,14 @@ struct ServerOptions {
   bool stream_requests = false;
   /// Bound admitted transports per listener, including idle keep-alive clients.
   std::size_t max_connections = 1024;
-  /// Maximum wait for a transport read. Zero disables the idle deadline.
-  std::chrono::milliseconds idle_timeout{};
-  /// Maximum time from starting a message to complete headers, zero disables.
-  std::chrono::milliseconds header_timeout{};
-  /// Maximum time for an incoming body, zero disables.
-  std::chrono::milliseconds body_timeout{};
+  /// Maximum time without transport progress while waiting for the peer to send or receive.
+  /// Handler and body producer time is excluded. Also closes unused keep-alive connections. Zero disables.
+  std::chrono::milliseconds idle_timeout = std::chrono::seconds(60);
+  /// Maximum time to receive complete headers, from accepting the connection for the first message
+  /// and from the first byte of later ones. Zero disables.
+  std::chrono::milliseconds header_timeout = std::chrono::seconds(30);
+  /// Maximum total time to receive a body, including streamed uploads. Raise it for long uploads; zero disables.
+  std::chrono::milliseconds body_timeout = std::chrono::minutes(5);
   /// Stop accepting and drain admitted handlers. Cancel the serve Task for forced shutdown.
   CancelToken drain;
   /// Optional listener observer for isolated connection failures. It may run concurrently;

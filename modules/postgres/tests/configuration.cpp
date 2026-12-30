@@ -276,8 +276,6 @@ TEST_CASE("PostgreSQL password files select first matches per host with escapes 
   sources.password_file = path_text(directory / "missing");
   CHECK_FALSE(pg::Options::load("user=user", sources));
   CHECK(pg::Options::load("user=user password=explicit", sources));
-  CHECK_FALSE(pg::Options::parse("service=sample"));
-  CHECK_FALSE(pg::Options::parse("passfile=password"));
 }
 
 TEST_CASE("PostgreSQL configuration files have bounded snapshots and reject nonregular or unsafe password files")

@@ -29,7 +29,7 @@ def invoke(command, environment, output=None, **kwargs):
     return result
 
 
-def scenario(executable, server_bin, request, version, evidence, native=False, legacy_native=False):
+def scenario(executable, server_bin, request, version, evidence):
     environment = {name: value for name, value in os.environ.items() if not name.upper().startswith("PG")}
     server_environment = environment | {"PATH": str(server_bin) + os.pathsep + environment["PATH"]}
     client = subprocess.Popen([str(executable)], env=environment, stdin=subprocess.PIPE,
@@ -91,10 +91,7 @@ def scenario(executable, server_bin, request, version, evidence, native=False, l
                                     "-c", "SHOW server_version_num"], admin_environment).stdout.strip()
             if version_check != "180006":
                 raise RuntimeError(f"Unexpected real server version: {version_check}")
-            if legacy_native:
-                client.stdin.write(f"{port}\n{password}\n0\n127.0.0.1\n\n")
-            else:
-                client.stdin.write(f"{port}\n{password}\n{int(request)}\n{version}\n")
+            client.stdin.write(f"{port}\n{password}\n{int(request)}\n{version}\n")
             client.stdin.flush()
             try:
                 output, error = client.communicate(timeout=240)
@@ -109,35 +106,18 @@ def scenario(executable, server_bin, request, version, evidence, native=False, l
             print(error, end="", flush=True)
             if client.returncode or error:
                 raise RuntimeError(f"Certificate control failed: exit={client.returncode}")
-            if legacy_native:
-                match = re.search(r"Native direct/legacy TLS: (\d+) checks, 2 observed query cancellations, "
-                                  r"libpq=180004 OpenSSL=OpenSSL 3\.6\.5 29 Sep 2026", output)
-                if not match or int(match[1]) <= 0:
-                    raise RuntimeError("Missing positive permanent native TLS summary")
-                result = {"checks": int(match[1]), "query_cancellations": 2,
-                          "request": request, "tls": version, "server_version": version_check}
-            else:
-                label = "Native real certificate policy" if native else "Real certificate policy"
-                match = re.search(label + r": (\d+) checks, (\d+) cases, (\d+) sessions, "
-                                  r"(\d+) observed query cancellations", output)
-                if not match:
-                    raise RuntimeError("Missing positive real-server certificate summary")
-                counts = dict(zip(("checks", "cases", "sessions", "query_cancellations"), map(int, match.groups())))
-                if counts["checks"] <= 0 or counts["cases"] != (14 if native else 20) or counts["query_cancellations"] <= 0:
-                    raise RuntimeError("Empty or incomplete real-server controls")
-                result = counts | {"request": request, "tls": version, "server_version": version_check}
-            if native:
-                extra = re.search(r"(\d+) active stale-request controls, (\d+) invalid-identity controls, "
-                                  r"libpq=180004 OpenSSL=OpenSSL 3\.6\.5 29 Sep 2026", output)
-                if not extra or int(extra[1]) <= 0 or int(extra[2]) != 4:
-                    raise RuntimeError("Missing native version/stale-query evidence")
-                result["active_stale_controls"] = int(extra[1])
-                result["invalid_identity_controls"] = int(extra[2])
-            elif not legacy_native:
-                extra = re.search(r"(\d+) active stale-request controls", output)
-                if not extra or int(extra[1]) <= 0:
-                    raise RuntimeError("Missing active stale-query evidence")
-                result["active_stale_controls"] = int(extra[1])
+            match = re.search(r"Real certificate policy: (\d+) checks, (\d+) cases, (\d+) sessions, "
+                              r"(\d+) observed query cancellations", output)
+            if not match:
+                raise RuntimeError("Missing positive real-server certificate summary")
+            counts = dict(zip(("checks", "cases", "sessions", "query_cancellations"), map(int, match.groups())))
+            if counts["checks"] <= 0 or counts["cases"] != 20 or counts["query_cancellations"] <= 0:
+                raise RuntimeError("Empty or incomplete real-server controls")
+            result = counts | {"request": request, "tls": version, "server_version": version_check}
+            extra = re.search(r"(\d+) active stale-request controls", output)
+            if not extra or int(extra[1]) <= 0:
+                raise RuntimeError("Missing active stale-query evidence")
+            result["active_stale_controls"] = int(extra[1])
         finally:
             if client.poll() is None:
                 client.kill()
@@ -169,9 +149,6 @@ def main():
     parser.add_argument("--server-bin", type=Path, required=True)
     parser.add_argument("--evidence", type=Path,
                         help="Retain fixture logs in a new directory; omitted uses disposable test output")
-    modes = parser.add_mutually_exclusive_group()
-    modes.add_argument("--native", action="store_true")
-    modes.add_argument("--legacy-native", action="store_true")
     args = parser.parse_args()
     if args.evidence is None:
         with tempfile.TemporaryDirectory(prefix="weave-cert-policy-") as directory:
@@ -185,11 +162,9 @@ def execute(args, evidence):
     results = []
     for request in (False, True):
         for version in ("12", "13"):
-            results.append(scenario(args.executable, args.server_bin, request, version, evidence,
-                                    args.native, args.legacy_native))
+            results.append(scenario(args.executable, args.server_bin, request, version, evidence))
     report = {"clusters": results, "actual_server": "PostgreSQL 18.6", "native_windows": True,
-              "installed_service": False, "native_client": args.native or args.legacy_native,
-              "permanent_native_client": args.legacy_native}
+              "installed_service": False}
     (evidence / "summary.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(report), flush=True)
 

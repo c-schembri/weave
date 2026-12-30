@@ -80,7 +80,7 @@ def scenario(args, policy, identity, request, version, negotiation):
             listeners.append(listener)
             listener.bind(("127.0.0.1", 0))
             listener.listen(128)
-            listener.settimeout(0.1)
+            listener.settimeout(0.01)
         process.stdin.write("".join(str(listener.getsockname()[1]) + "\n" for listener in listeners))
         process.stdin.flush()
 
@@ -277,7 +277,6 @@ def main():
     parser.add_argument("--executable", required=True)
     parser.add_argument("--runtime", action="store_true")
     parser.add_argument("--native", action="store_true")
-    parser.add_argument("--smoke", action="store_true")
     parser.add_argument("--plaintext-only", action="store_true")
     parser.add_argument("--oauth-only", action="store_true")
     args = parser.parse_args()
@@ -286,20 +285,18 @@ def main():
             scenario(args, policy, "absent", False, "12", "plaintext")
         return
     if args.oauth_only:
-        for policy, request, version, negotiation in itertools.product(
-                ("disable", "allow", "require"), (False, True), ("12", "13"), ("postgres", "direct")):
-            scenario(args, policy, "oauth", request, version, negotiation)
+        for policy, request, negotiation in itertools.product(
+                ("disable", "allow", "require"), (False, True), ("postgres", "direct")):
+            scenario(args, policy, "oauth", request, "13", negotiation)
         return
     identities = ("file", "absent") if args.native else ("file", "prebuilt", "absent")
-    requests = (False, True)
-    if args.smoke:
-        identities, requests = ("file",), (True,)
-    for policy, identity, request, version, negotiation in itertools.product(
-            ("disable", "allow", "require"), identities, requests, ("12", "13"), ("postgres", "direct")):
-        scenario(args, policy, identity, request, version, negotiation)
-    if not args.smoke:
-        for request, version, negotiation in itertools.product(requests, ("12", "13"), ("postgres", "direct")):
-            scenario(args, "disable", "ignored", request, version, negotiation)
+    # The TLS module covers this policy matrix for both versions; one TLS 1.2 identity checks the driver's plumbing.
+    for policy, identity, request, negotiation in itertools.product(
+            ("disable", "allow", "require"), identities, (False, True), ("postgres", "direct")):
+        scenario(args, policy, identity, request, "13", negotiation)
+    for negotiation in ("postgres", "direct"):
+        scenario(args, "require", "file", True, "12", negotiation)
+        scenario(args, "disable", "ignored", True, "13", negotiation)
 
 
 if __name__ == "__main__":

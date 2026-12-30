@@ -29,7 +29,7 @@ def run(executable, mode):
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         listener.listen(32)
-        listener.settimeout(0.05)
+        listener.settimeout(0.01)
 
         def handle(stream):
             try:

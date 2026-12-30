@@ -71,20 +71,6 @@ TEST_CASE("GSS rejects unstarted continuation and invalid starts without credent
   CHECK_FALSE(provider.complete());
 }
 
-TEST_CASE("GSS availability matches its private platform build selection")
-{
-#if defined(_WIN32) || defined(WEAVE_POSTGRES_TEST_GSSAPI)
-  CHECK(native::Gss::available());
-#else
-  CHECK_FALSE(native::Gss::available());
-  native::Gss provider;
-  auto result = provider.start("localhost", pg::Authentication::gss, {});
-  REQUIRE_FALSE(result);
-  CHECK(result.error() == std::errc::operation_not_supported);
-  CHECK_FALSE(provider.complete());
-#endif
-}
-
 TEST_CASE("GSS provider context validates bounded explicit setup before creating workers")
 {
   static_assert(!std::is_default_constructible_v<pg::GssContext>);

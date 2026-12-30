@@ -90,8 +90,14 @@ evidence of EOF.
 One reader and one writer may overlap with serialized TLS-engine access.
 Competing readers/writers and shutdown during active I/O fail operation_in_progress.
 Borrowed buffers and streams must outlive their operations.
-Each stream lazily retains a 17 KiB send buffer and a 16 KiB receive buffer;
-the directional gates protect reuse, and idle moves transfer their ownership.
+Each stream lazily retains separate 17 KiB ciphertext buffers for reads
+and writes. This leaves room for framing and authentication on a full
+16 KiB plaintext record. Partial reads and writes are still supported.
+When `buffered_output` is at least 68 KiB, a single large `write_all`
+can submit up to 48 KiB of plaintext to OpenSSL at a time and grow the
+send buffer to 51 KiB. Smaller budgets keep the 16 KiB submission size.
+No write waits for more application data to fill a batch. The directional
+gates protect buffer reuse, and idle moves transfer their ownership.
 Once an operation advances TLS state, cancellation retires the engine with a sticky
 failure after native I/O drains; a pre-canceled unstarted operation does not corrupt
 an otherwise usable stream. No hidden close_notify is sent by the destructor.

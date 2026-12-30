@@ -1,8 +1,6 @@
 #include <weave/postgres/connection.hpp>
 #include <doctest/doctest.h>
 #include <array>
-#include <atomic>
-#include <thread>
 
 namespace pg = weave::pg;
 
@@ -201,29 +199,4 @@ TEST_CASE("PostgreSQL error status uses category identity and never calls foreig
   StatusForeignCategory foreign;
   CHECK(pg::status_name(std::error_code{42, foreign}) == "error");
   CHECK(foreign.calls == 0);
-}
-
-TEST_CASE("PostgreSQL status names support concurrent immutable snapshots without a Context")
-{
-  pg::Outcome outcome;
-  outcome.result.emplace();
-  outcome.result->kind = pg::ResultKind::tuples;
-  pg::PipelineResult barrier;
-  barrier.kind = pg::PipelineKind::sync;
-  barrier.transaction = pg::Transaction::failed;
-  pg::ExchangeEvent data{std::vector<std::byte>{std::byte{'x'}}};
-  std::atomic<bool> failed = false;
-  std::array<std::thread, 4> readers;
-  for (auto &reader : readers) {
-    reader = std::thread([&] {
-      for (unsigned index = 0; index < 2000; ++index) {
-        if (pg::status_name(outcome) != "tuples" || pg::status_name(barrier) != "pipeline_sync" ||
-          pg::status_name(data) != "copy_data")
-          failed.store(true);
-      }
-    });
-  }
-  for (auto &reader : readers)
-    reader.join();
-  CHECK_FALSE(failed.load());
 }

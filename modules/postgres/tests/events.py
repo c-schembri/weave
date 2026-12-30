@@ -19,9 +19,9 @@ def main():
     args = parser.parse_args()
     modes = ["context", "reject", "blocking", "reentrant"]
     if args.runtime:
-        modes += ["affine", "stealing"]
+        modes += ["stealing"]
         if os.name == "nt":
-            modes += ["shared_affine", "shared_stealing"]
+            modes += ["shared_stealing"]
     report = {"kind": "owning lifecycle correctness", "complete": False, "results": []}
     for mode in modes:
         result = peer.run(args.executable, mode)

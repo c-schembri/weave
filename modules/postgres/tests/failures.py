@@ -82,11 +82,12 @@ def main():
         'truncated_error', 'bad_ready', 'oversized', 'retained_resource', 'eof', 'extended_error',
         'extended_extra_error', 'missing', 'unexpected_copy']
     modes += PHASES
-    scenarios = [mode for mode in modes if mode != 'blocking' and not mode.startswith('blocking_')]
-    engines = ['affine', 'stealing'] if args.runtime else []
-    if args.runtime and os.name == 'nt':
-        engines += ['shared_affine', 'shared_stealing']
-    modes += [scenario + '@' + engine for scenario in scenarios for engine in engines]
+    if args.runtime:
+        # Failure snapshots belong to one connection; only suspension and duplex paths can depend on migration.
+        engine = 'shared_stealing' if os.name == 'nt' else 'stealing'
+        scenarios = ('normal', 'cancel', 'eof', 'copy_write', 'notification', 'pipeline_duplex', 'pipeline_split')
+        assert set(scenarios) <= set(modes)
+        modes += [scenario + '@' + engine for scenario in scenarios]
     for mode in modes:
         sessions.clear()
         result = peer.base.run(args.executable, mode)

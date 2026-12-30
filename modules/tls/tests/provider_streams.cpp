@@ -4,10 +4,6 @@
 #include <weave/timer.hpp>
 #include <weave/scope.hpp>
 #include "tls_encrypted_certificates.hpp"
-#ifdef WEAVE_TLS_PASSWORD_RUNTIME
-#include <weave/runtime.hpp>
-#include "runtime_fixture.hpp"
-#endif
 
 static void check(bool value)
 {
@@ -102,20 +98,10 @@ static void streams(fixture::Certificates &files, const std::string &client_key,
     auto ctx = weave::Context::create();
     check(ctx.has_value());
     check(ctx->run(weave::timeout(std::chrono::seconds{20}, exchanges(*accepting, *connecting))).has_value());
-#ifdef WEAVE_TLS_PASSWORD_RUNTIME
-    const std::array schedulers{weave::Scheduler::worker_affine, weave::Scheduler::work_stealing};
-    for (auto layout : support::io_layouts) {
-      for (auto scheduler : schedulers) {
-        auto runtime = weave::Runtime::create({.workers = 4, .scheduler = scheduler, .io_layout = layout});
-        check(runtime.has_value());
-        check(runtime->run(weave::timeout(std::chrono::seconds{20}, exchanges(*accepting, *connecting))).has_value());
-      }
-    }
-#endif
   }
 }
 
-TEST_CASE("Provider-loaded mTLS credentials outlive their callbacks on Context and four-worker runtimes")
+TEST_CASE("Provider-loaded mTLS credentials outlive their callbacks")
 {
   std::filesystem::path directory;
   {

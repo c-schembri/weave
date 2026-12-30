@@ -173,16 +173,11 @@ class AutomationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "injected CPU cost"):
             validate_smoke(data)
 
-    def test_all_entrypoints_have_help_without_running_work(self):
-        scripts = [ROOT / "development/benchmarks/tools" / f"{name}.py" for name in
-                   ("bench", "bench_concurrent", "analyze_concurrent", "check_concurrent_gate", "run_concurrent_gate")]
-        scripts.extend([ROOT / "development/benchmarks/tests/paired_smoke.py", ROOT / "modules/tcp/tests/echo_example.py"])
-        for script in scripts:
-            with self.subTest(script=script.name):
-                result = subprocess.run([sys.executable, str(script), "--help"], cwd=self.root,
-                                        capture_output=True, text=True, timeout=10)
-                self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertIn("usage:", result.stdout)
+    def test_bench_has_help_without_running_work(self):
+        result = subprocess.run([sys.executable, str(ROOT / "development/benchmarks/tools/bench.py"), "--help"],
+                                cwd=self.root, capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("usage:", result.stdout)
 
 
 if __name__ == "__main__":

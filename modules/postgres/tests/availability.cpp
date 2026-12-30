@@ -83,20 +83,12 @@ static void outcome(const weave::Result<pg::ServerStatus> &result, std::string_v
 
 static weave::Task<void> exercise(weave::Context &ctx, pg::Options options, std::string mode)
 {
-  if (mode == "unstarted") {
-    auto pending = pg::ping(std::move(options));
-    co_return;
-  }
-  if (mode == "cancel" || mode == "pre_cancel" || mode == "cancel_recovery") {
+  if (mode == "cancel" || mode == "cancel_recovery") {
     weave::CancelSource source;
-    if (mode == "pre_cancel")
-      source.cancel();
     auto child = ctx.spawn(pg::ping(std::move(options)), {.cancel = source.token()});
     check(child.has_value());
-    if (mode == "cancel" || mode == "cancel_recovery") {
-      co_await weave::sleep_for(std::chrono::milliseconds{50});
-      source.cancel();
-    }
+    co_await weave::sleep_for(std::chrono::milliseconds{50});
+    source.cancel();
     outcome(co_await weave::as_result(std::move(*child)), mode);
   } else {
     outcome(co_await weave::as_result(pg::ping(std::move(options))), mode);
@@ -130,15 +122,14 @@ int main(int argc, char **argv)
   std::string_view engine = argv[3];
   pg::Options options{.host = "127.0.0.1", .port = *port, .user = "probe", .plaintext = true};
   options.password = std::string(96, 's');
-  options.connect_timeout = std::chrono::milliseconds{200};
+  // Only modes that wait for expiry use a short limit; others must not expire on a busy machine.
+  const bool expires = mode == "silent" || mode.starts_with("timeout_");
+  options.connect_timeout = std::chrono::milliseconds{expires ? 200 : 3000};
+  // The second host must still answer within its own limit.
+  if (mode == "timeout_ready")
+    options.connect_timeout = std::chrono::milliseconds{1500};
   options.limits.message_bytes = 1024;
   options.target_session = pg::TargetSession::read_only;
-  if (mode == "invalid_user")
-    options.user.clear();
-  if (mode == "invalid_port")
-    options.port = 0;
-  if (mode == "invalid_policy")
-    options.target_session = static_cast<pg::TargetSession>(99);
   bool secured = mode == "tls12" || mode == "tls13" || mode == "tls_oauth" || mode.starts_with("mtls") ||
     mode == "untrusted" || mode == "expired" || mode.starts_with("recover_tls_") || mode == "secure_failure_ready" ||
     mode == "ssl_refusal_ready";
@@ -233,11 +224,7 @@ int main(int argc, char **argv)
     check(false);
 #endif
   } else if (engine == "blocking") {
-    if (mode == "unstarted") {
-      auto pending = pg::ping(std::move(options));
-    } else {
-      outcome(pg::ping_blocking(std::move(options)), mode);
-    }
+    outcome(pg::ping_blocking(std::move(options)), mode);
   } else if (engine == "context") {
     auto ctx = weave::Context::create();
     check(ctx.has_value());

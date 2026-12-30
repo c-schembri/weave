@@ -45,7 +45,7 @@ def close_expected(connection):
     try:
         if connection.recv(1):
             raise RuntimeError("Terminal operation still produced frontend bytes")
-    except ConnectionResetError:
+    except (ConnectionAbortedError, ConnectionResetError):
         pass
 
 

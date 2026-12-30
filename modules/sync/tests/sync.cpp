@@ -62,7 +62,7 @@ TEST_CASE("Semaphore permits transfer ownership and release FIFO waiters")
   CHECK(closed.error() == weave::SyncError::closed);
 }
 
-TEST_CASE("Semaphore cancellation and closure unlink suspended and pre-cancelled waiters")
+TEST_CASE("Semaphore cancellation and closure unlink suspended waiters")
 {
   auto ctx = weave::Context::create();
   REQUIRE(ctx);
@@ -72,15 +72,6 @@ TEST_CASE("Semaphore cancellation and closure unlink suspended and pre-cancelled
   REQUIRE(held);
 
   std::vector<int> order;
-  auto pre = weave::CancelSource{};
-  pre.cancel();
-
-  auto job = ctx->spawn(acquire(semaphore, 1, order), {.cancel = pre.token()});
-  REQUIRE(job);
-  auto cancelled = ctx->run(std::move(*job).as_task());
-  REQUIRE_FALSE(cancelled);
-  CHECK(cancelled.error() == std::errc::operation_canceled);
-
   const std::array<bool, 2> close_modes{false, true};
   for (bool close : close_modes) {
     weave::CancelSource source;

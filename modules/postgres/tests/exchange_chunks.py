@@ -88,7 +88,7 @@ def peer(stream, progress):
     while True:
         try:
             kind = read(stream, 1)
-        except (EOFError, ConnectionResetError):
+        except (EOFError, ConnectionAbortedError, ConnectionResetError):
             assert wire in (['BIG'], ['WAIT'], ['BAD'], ['BAD_COMMAND'])
             return wire + ['!']
         length = struct.unpack('!I', read(stream, 4))[0]
@@ -146,8 +146,8 @@ def peer(stream, progress):
 
 def run(executable, mode):
     engine, _, scenario = mode.partition(':')
-    roots = 1 if engine in ('context', 'blocking', 'native') else 16
-    connections = roots if scenario or engine == 'native' else roots * 3
+    roots = 1 if engine in ('context', 'blocking') else 16
+    connections = roots if scenario else roots * 3
     errors = []
     wires = []
     workers = []
@@ -179,8 +179,6 @@ def run(executable, mode):
         acceptor = threading.Thread(target=accept)
         acceptor.start()
         environment = {key: value for key, value in os.environ.items() if not key.startswith('PG')}
-        if engine == 'native':
-            environment.pop('ASAN_OPTIONS', None)
         try:
             if scenario == 'early':
                 process = subprocess.Popen([str(executable), str(listener.getsockname()[1]), mode],
@@ -223,8 +221,7 @@ def run(executable, mode):
         connections=len(workers), peer_errors=errors, wire_sequences=dict(collections.Counter('|'.join(wire) for wire in wires)))
     print(json.dumps(record), flush=True)
     assert process.returncode == 0 and not stderr and not errors and len(workers) == connections
-    marker = 'Native exchange chunks' if engine == 'native' else 'Exchange chunks'
-    assert re.search(marker + r' controls passed: [1-9]\d* checks', stdout)
+    assert re.search(r'Exchange chunks controls passed: [1-9]\d* checks', stdout)
     regular = '|'.join(['FIVE'] * 6 + ['ZERO', 'MULTI', 'ERROR', '', 'COPY', 'NO_COLUMNS', 'BINARY'])
     if scenario == 'early':
         assert len(prefixes) == roots and progress.is_set()
@@ -234,8 +231,6 @@ def run(executable, mode):
         expected = {query + '|!': roots}
     elif engine == 'blocking':
         expected = {regular + '|X': 1, 'LIMIT|X': 1, 'BIG|!': 1}
-    elif engine == 'native':
-        expected = {regular + '|X': 1}
     else:
         expected = {regular + '|DEFER|X': roots, 'LIMIT|X': roots, 'BIG|!': roots}
     assert record['wire_sequences'] == expected, (record['wire_sequences'], expected)
@@ -243,32 +238,24 @@ def run(executable, mode):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--executable', type=Path)
-    parser.add_argument('--native', type=Path)
+    parser.add_argument('--executable', type=Path, required=True)
     parser.add_argument('--runtime', action='store_true')
     args = parser.parse_args()
-    if not args.executable and not args.native:
-        parser.error('provide --executable or --native')
-    if args.runtime and not args.executable:
-        parser.error('--runtime requires --executable')
-    modes = ['context', 'blocking'] if args.executable else []
+    modes = ['context', 'blocking']
     if args.runtime:
         modes += ['affine', 'stealing']
         if os.name == 'nt':
             modes += ['shared_affine', 'shared_stealing']
     for mode in modes:
         run(args.executable, mode)
-    if args.native:
-        run(args.native, 'native')
     for mode in modes:
         run(args.executable, mode + ':early')
-        scenarios = ['eof', 'bad', 'bad_command']
+        # Malformed input and EOF do not depend on the scheduler.
+        scenarios = ['eof', 'bad', 'bad_command'] if mode in ('context', 'blocking') else []
         if mode != 'blocking':
             scenarios.insert(0, 'cancel')
         for scenario in scenarios:
             run(args.executable, mode + ':' + scenario)
-    if args.native:
-        run(args.native, 'native:early')
 
 
 if __name__ == '__main__':

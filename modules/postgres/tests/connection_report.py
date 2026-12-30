@@ -1,4 +1,5 @@
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
@@ -23,7 +24,7 @@ def message(kind, body=b''):
     return kind + struct.pack('!I', len(body) + 4) + body
 
 
-def session(stream, mode, native):
+def session(stream, mode):
     stream.settimeout(15)
     size = struct.unpack('!I', exact(stream, 4))[0]
     body = exact(stream, size - 4)
@@ -42,7 +43,11 @@ def session(stream, mode, native):
     if mode == 'eof':
         return
     if mode == 'deadline':
-        if stream.recv(1):
+        try:
+            leaked = stream.recv(1)
+        except (ConnectionAbortedError, ConnectionResetError):
+            return
+        if leaked:
             raise RuntimeError('deadline leaked authentication')
         return
     if mode == 'cancel':
@@ -79,10 +84,8 @@ def session(stream, mode, native):
         if mode in ['target_sql', 'target_protocol', 'target_cancel_after_sql']:
             response = message(b'E', b'SERROR\0VERROR\0C42501\0Mdenied\0\0')
         else:
-            names = [b'readonly'] if native else [b'readonly', b'recovery']
-            values = [b'off']
-            if not native:
-                values.append(b'f')
+            names = [b'readonly', b'recovery']
+            values = [b'off', b'f']
             columns = struct.pack('!H', len(names))
             for name in names:
                 columns += name + b'\0' + struct.pack('!IhIhih', 0, 0, 25, -1, -1, 0)
@@ -109,20 +112,23 @@ def run(executable, mode, engine):
     with socket.socket() as listener, socket.socket() as refused:
         listener.bind(('127.0.0.1', 0))
         listener.listen(128)
-        listener.settimeout(0.1)
+        listener.settimeout(0.01)
         refused.bind(('127.0.0.1', 0))
 
         def accept():
-            while not stop.is_set():
+            # Drain queued connections before comparing the count.
+            while True:
                 try:
                     stream, _ = listener.accept()
                 except socket.timeout:
+                    if stop.is_set():
+                        return
                     continue
 
                 def client(connection):
                     try:
                         with connection:
-                            session(connection, mode, engine == 'native')
+                            session(connection, mode)
                     except Exception as error:
                         errors.append(repr(error))
 
@@ -149,13 +155,11 @@ def run(executable, mode, engine):
         if thread.is_alive() or any(worker.is_alive() for worker in workers):
             raise RuntimeError('fixture did not drain')
     roots = 16 if engine in ['affine', 'stealing', 'shared'] else 1
-    count = 0 if mode in ['refused', 'invalid', 'addresses_refused'] else 1
+    count = 0 if mode in ['refused', 'addresses_refused'] else 1
     if mode in ['target_reject', 'reset_success', 'reset_fail']:
         count = 2
     if mode == 'prefer':
         count = 3
-    if engine == 'native' and mode == 'target_sql':
-        count = 2
     record = dict(mode=mode, engine=engine, returncode=result.returncode, stdout=result.stdout,
         stderr=result.stderr, peer_errors=errors, connections=len(workers), expected_connections=roots * count)
     print(json.dumps(record), flush=True)
@@ -166,35 +170,37 @@ def run(executable, mode, engine):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--executable', type=Path, required=True)
-    parser.add_argument('--native', action='store_true')
     parser.add_argument('--runtime', action='store_true')
     parser.add_argument('--gss', action='store_true')
     args = parser.parse_args()
-    if not args.native:
-        formatted = subprocess.run([str(args.executable), 'format'], capture_output=True, text=True, timeout=15)
-        print(json.dumps(dict(mode='format', returncode=formatted.returncode,
-            stdout=formatted.stdout, stderr=formatted.stderr)), flush=True)
-        if formatted.returncode:
-            raise SystemExit(formatted.returncode)
-    engines = ['native'] if args.native else ['context', 'blocking']
-    if args.runtime and not args.native:
-        engines += ['affine', 'stealing']
-        if os.name == 'nt':
-            engines += ['shared']
-    for engine in engines:
-        modes = ['success', 'refused', 'addresses_refused', 'fallback', 'sql', 'malformed', 'eof', 'password', 'target_sql',
-            'target_reject', 'target_eof', 'target_protocol', 'prefer', 'tls', 'invalid', 'deadline', 'huge',
-            'reset_success', 'reset_fail']
-        if args.gss:
-            modes += ['gss']
-            if os.name != 'nt':
-                modes += ['gss_native']
-        if engine != 'blocking':
-            modes += ['cancel', 'target_cancel_after_sql', 'busy']
-        if args.native:
-            modes = ['success', 'refused', 'addresses_refused', 'fallback', 'sql', 'eof', 'target_sql', 'target_reject', 'prefer']
-        for mode in modes:
-            run(args.executable, mode, engine)
+    formatted = subprocess.run([str(args.executable), 'format'], capture_output=True, text=True, timeout=15)
+    print(json.dumps(dict(mode='format', returncode=formatted.returncode,
+        stdout=formatted.stdout, stderr=formatted.stderr)), flush=True)
+    if formatted.returncode:
+        raise SystemExit(formatted.returncode)
+
+    # Every engine drives the same connection coroutine, so only suspension, cancellation and facade paths repeat.
+    context = ['success', 'sql', 'malformed', 'eof', 'password', 'target_sql', 'target_reject', 'target_eof',
+        'target_protocol', 'prefer', 'tls', 'deadline', 'huge', 'reset_success', 'reset_fail', 'cancel',
+        'target_cancel_after_sql', 'busy']
+    if args.gss:
+        context += ['gss']
+        if os.name != 'nt':
+            context += ['gss_native']
+    cases = [(mode, 'context') for mode in context]
+    cases += [(mode, 'blocking') for mode in ('sql', 'reset_success', 'reset_fail')]
+    if args.runtime:
+        engine = 'shared' if os.name == 'nt' else 'stealing'
+        cases += [(mode, engine) for mode in ('sql', 'deadline', 'cancel', 'target_cancel_after_sql', 'prefer',
+            'reset_success', 'reset_fail')]
+    for mode, engine in cases:
+        run(args.executable, mode, engine)
+
+    # Windows retries a refused loopback connect for about two seconds, so wait for these together.
+    refused = ('refused', 'addresses_refused', 'fallback')
+    with ThreadPoolExecutor(max_workers=len(refused)) as pool:
+        for result in [pool.submit(run, args.executable, mode, 'context') for mode in refused]:
+            result.result()
 
 
 if __name__ == '__main__':

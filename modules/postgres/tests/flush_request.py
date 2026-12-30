@@ -42,7 +42,7 @@ def session(stream):
     while True:
         try:
             kind = exact(stream, 1)
-        except (EOFError, ConnectionResetError):
+        except (EOFError, ConnectionAbortedError, ConnectionResetError):
             assert terminal in ('WAIT', 'BAD')
             return wire + '!'
         size = struct.unpack('!I', exact(stream, 4))[0]
@@ -107,8 +107,8 @@ def session(stream):
 def run(executable, mode):
     engine, _, scenario = mode.partition(':')
     scenario = scenario or 'normal'
-    roots = 1 if engine in ('context', 'blocking', 'native') else (32 if scenario == 'normal' else 16)
-    connections = roots * (1 if engine in ('blocking', 'native') or scenario != 'normal' else 2)
+    roots = 1 if engine in ('context', 'blocking') else (32 if scenario == 'normal' else 16)
+    connections = roots * (1 if engine == 'blocking' or scenario != 'normal' else 2)
     workers, errors, wires = [], [], []
     with socket.socket() as listener:
         listener.bind(('127.0.0.1', 0))
@@ -136,8 +136,6 @@ def run(executable, mode):
         acceptor.start()
         try:
             environment = {key: value for key, value in os.environ.items() if not key.startswith('PG')}
-            if engine == 'native':
-                environment.pop('ASAN_OPTIONS', None)
             result = subprocess.run([str(executable), str(listener.getsockname()[1]), mode],
                 capture_output=True, text=True, timeout=60, env=environment)
         finally:
@@ -153,9 +151,6 @@ def run(executable, mode):
         assert re.search(r'Queueable Flush controls passed: [1-9]\d* checks', result.stdout)
         sequence = {'cancel_before': 'HHX', 'cancel_after': 'PBDEHH!', 'eof': 'PBDEHH!', 'bad': 'PBDEHH!'}[scenario]
         expected = {sequence: roots}
-    elif mode == 'native':
-        assert re.search(r'Native queueable Flush controls passed: [1-9]\d* checks; libpq: [1-9]\d*', result.stdout)
-        expected = {'HPBDEHPBDESHPBDEHPBDEHHSHX': 1}
     elif mode == 'blocking':
         assert re.search(r'Queueable Flush controls passed: [1-9]\d* checks', result.stdout)
         expected = {'HHHHPBDEHSHX': 1}
@@ -167,29 +162,23 @@ def run(executable, mode):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--executable', type=Path)
-    parser.add_argument('--native', type=Path)
+    parser.add_argument('--executable', type=Path, required=True)
     parser.add_argument('--runtime', action='store_true')
     args = parser.parse_args()
-    if not args.executable and not args.native:
-        parser.error('provide --executable or --native')
-    if args.runtime and not args.executable:
-        parser.error('--runtime requires --executable')
-
-    modes = ['context', 'blocking'] if args.executable else []
+    modes = ['context', 'blocking']
     if args.runtime:
         modes += ['affine', 'stealing']
         if os.name == 'nt':
             modes += ['shared_affine', 'shared_stealing']
     for mode in modes:
         run(args.executable, mode)
-    scenarios = ['cancel_before', 'cancel_after', 'eof', 'bad']
+    # Malformed input and EOF do not depend on the scheduler.
     for mode in modes:
+        scenarios = ['eof', 'bad'] if mode in ('context', 'blocking') else []
+        if mode != 'blocking':
+            scenarios += ['cancel_before', 'cancel_after']
         for scenario in scenarios:
-            if mode != 'blocking' or scenario in ('eof', 'bad'):
-                run(args.executable, mode + ':' + scenario)
-    if args.native:
-        run(args.native, 'native')
+            run(args.executable, mode + ':' + scenario)
 
 
 if __name__ == '__main__':

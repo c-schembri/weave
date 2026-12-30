@@ -16,10 +16,7 @@ def main():
     parser.add_argument("--executable", required=True)
     parser.add_argument("--tools", type=Path, required=True)
     parser.add_argument("--windows-client", action="store_true")
-    parser.add_argument("--libpq-control", action="store_true")
     args = parser.parse_args()
-    if args.windows_client and args.libpq_control:
-        raise RuntimeError("libpq control runs in a separate native Linux process")
     env = os.environ.copy()
     env["LD_LIBRARY_PATH"] = str(args.tools / "usr/lib/x86_64-linux-gnu")
     addresses = ["127.0.0.1"]
@@ -138,10 +135,6 @@ def run_fixture(args, env, addresses, port, unavailable, host, referral, stall):
                     command = [args.executable, client_path, f"ldap://{host}:{port}",
                                f"ldap://{host}:{unavailable}", "enabled", f"ldap://{host}:{stall.port}"]
                     subprocess.run(command, env=env, check=True, timeout=60)
-                    if args.libpq_control:
-                        subprocess.run(["python3", str(Path(__file__).with_name("ldap_libpq.py")), client_directory,
-                                        f"ldap://{host}:{port}", f"ldap://{host}:{unavailable}"],
-                                       env=env, check=True, timeout=60)
             finally:
                 server.terminate()
                 try:

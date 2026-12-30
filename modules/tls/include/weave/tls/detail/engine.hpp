@@ -55,6 +55,7 @@ public:
 
   TlsStep handshake() noexcept;
   TlsStep read(std::span<std::byte> buffer) noexcept;
+  std::size_t output_limit() const noexcept;
   TlsStep write(std::span<const std::byte> buffer) noexcept;
   TlsStep shutdown(bool wait_peer) noexcept;
 

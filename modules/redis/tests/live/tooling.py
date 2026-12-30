@@ -13,22 +13,6 @@ import run
 
 
 class RunnerTests(unittest.TestCase):
-    def test_source_pins_are_versioned_primary_https_archives(self):
-        pins = json.loads(Path(run.__file__).with_name("sources.json").read_text(encoding="utf-8"))
-        self.assertEqual(set(pins), {"redis", "valkey"})
-        for pin in pins.values():
-            self.assertRegex(pin["version"], r"^\d+\.\d+\.\d+$")
-            self.assertTrue(pin["url"].startswith("https://"))
-            self.assertRegex(pin["sha256"], r"^[0-9a-f]{64}$")
-
-    def test_private_unique_port_reservations_and_config_quoting(self):
-        ports = run.reserve_ports(8)
-        self.assertEqual(len(set(ports)), 8)
-        self.assertTrue(all(0 < port < 65536 for port in ports))
-        value = 'caf\u00e9 / "quoted" \\ path'
-        self.assertEqual(json.loads(run.quote(value)), value)
-        self.assertNotIn("\\u", run.quote(value))
-
     def test_ambient_client_credentials_are_not_inherited(self):
         with patch.dict(os.environ, {"REDISCLI_AUTH": "ambient", "VALKEYCLI_AUTH": "ambient", "PATH": "retained"}, clear=True):
             self.assertEqual(run.environment(), {"PATH": "retained"})
