@@ -1,15 +1,6 @@
-# Cluster
+# Redis Cluster
 
-| Implemented | Requirements / Behavior |
-| --- | --- |
-| `Cluster::connect` / `BlockingCluster::connect` | Redis Cluster 3+; database zero; same TLS/auth policy on every node |
-| Primary slot discovery | SHARDS on Redis 7+; SLOTS only after an explicit unsupported-subcommand reply |
-| `get`, `set`, `execute` | Primary routing; binary-safe owning inputs/results |
-| Hash tags | Native CRC16/XMODEM and first `{...}` pair semantics |
-| MOVED | Validate the slot and endpoint, update that slot, bounded resend |
-| ASK | ASKING then one command on the target; do not remap the slot |
-| `refresh`, `topology` | Explicit discovery; commit validated maps atomically; owning compressed ranges |
-| Bounds and lifecycle | Bounded primary routes, LRU connection cache and redirections; deferred-task borrows |
+`Cluster` finds the right server for each key.
 
 ```cpp
 auto cluster = co_await weave::redis::Cluster::connect({
@@ -20,32 +11,25 @@ auto recipient = co_await cluster.get("shipment:{42}:recipient");
 co_await cluster.disconnect();
 ```
 
-Raw commands list **every key's argument index**, including module/script keys:
+For other commands, say which arguments are keys:
 
 ```cpp
 auto values = co_await cluster.execute(
   {"MGET", "shipment:{42}:recipient", "shipment:{42}:status"}, {1, 2});
 ```
 
-Empty indexes mean one keyless command on a reachable cached node, not broadcast.
-Cross-slot commands fail locally; there is no scatter/gather, replica-read policy,
-Cluster pipeline/transaction wrapper or routed subscription session. Standalone
-`Connection` retains its pipeline, transaction and dedicated pub/sub APIs.
+- **Keys used together must share a slot.** Give them the same `{tag}`, as above. Otherwise the command
+  fails.
+- With no key positions, the command goes to one server, not all of them.
+- When the cluster moves a key, Weave follows it.
+- **After a lost connection, nothing is retried.** The next call reconnects.
+- `refresh()` reloads the cluster layout, and `topology()` returns it.
+- The same login and TLS settings are used for every server. Each server's name is checked.
+- A cluster client runs one operation at a time. Finish every Task before you move or destroy it.
+- `BlockingCluster` does the same but blocks your thread.
 
-Only MOVED/ASK permit resending. Transport loss, TRYAGAIN, CLUSTERDOWN, READONLY,
-TLS/authentication errors and caller cancellation never replay application work.
-Closing a failed node allows a **later explicit call** to reconnect, not retry the
-failed operation. Pre-cancellation/local preflight preserve idle connections;
-admitted failures drain before retiring the affected transport. The client itself
-remains usable until explicitly closed. Failed refresh preserves the old map.
+**Not supported:** pipelines, transactions, subscriptions, reading from replicas, commands across slots, and
+databases other than 0.
 
-One operation at a time, on the creating Context/work-stealing domain. Tasks own
-inputs and borrow the client before suspension; drain before move/destruction.
-TLS verifies each advertised hostname/address; missing TLS endpoints never select
-plaintext. Credentials remain owned for later node connections and are never sent
-on plaintext. Caller timeouts cover application commands; setup/refresh each use
-one `connection.connect_timeout`. Each exchange retains connection byte/value limits.
-
-[Runnable example](../examples/cluster/README.md). [Qualified vendor/version matrix](../tests/live/README.md).
-[Cluster protocol](https://redis.io/docs/latest/operate/oss_and_stack/reference/cluster-spec/) |
-[SHARDS metadata](https://redis.io/docs/latest/commands/cluster-shards/).
+[Example](../examples/cluster/README.md) |
+[How Redis Cluster works](https://redis.io/docs/latest/operate/oss_and_stack/reference/cluster-spec/)

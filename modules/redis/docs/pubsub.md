@@ -1,39 +1,34 @@
-# Pub/Sub
+# Redis Pub/Sub
 
-| API | Minimum / Behavior |
-| --- | --- |
-| `subscribe(options, names)` | Dedicated channel subscription; Redis 2+ |
-| `SubscriptionMode::patterns` | PSUBSCRIBE; Redis 2+ |
-| `SubscriptionMode::sharded` | SSUBSCRIBE; Redis 7+; no automatic Cluster routing |
-| RESP3 subscriptions | Redis 6+; explicit HELLO 3, no fallback |
-| `subscribe(names)` / `unsubscribe(names)` | Wait for every acknowledgement; empty unsubscribe removes all |
-| `next()` / `take_message()` | Owning binary-safe messages; no background reader |
-| `BlockingSubscription` | Same engine; caller-thread Context, no helper thread |
+A subscription uses its own connection. Publish from a normal one.
 
 ```cpp
 auto messages = co_await weave::redis::subscribe(options, {"shipments"});
 auto message = co_await messages.next();
 if (message) {
-  // message->channel and message->payload own their bytes.
+  // Use message->channel and message->payload.
 }
 co_await messages.unsubscribe();
 co_await messages.disconnect();
 ```
 
-Publish through a separate `Connection`. Messages carry an optional `pattern` only
-for pattern subscriptions. Pub/sub is at-most-once, not durable or acknowledged.
-There is no reconnect, replay or automatic resubscription after topology changes.
+| Call | What it does |
+| --- | --- |
+| `subscribe(names)`, `unsubscribe(names)` | Change what you listen to. `unsubscribe` with no names removes all |
+| `next()` | Waits for a message. Empty once you are unsubscribed and nothing is left |
+| `take_message()` | Returns a queued message without waiting |
 
-One operation at a time. Deferred Tasks own input names and borrow the session
-immediately; drain them before moving or destroying it. Cancel and drain a pending
-`next()` before changing subscriptions. Pre-cancellation preserves queued messages;
-I/O, protocol, server, limit or cancellation failures after admission close the session.
+Pass `SubscriptionMode::patterns` to match patterns, or `SubscriptionMode::sharded` for sharded channels on
+Redis 7+. Sharded channels aren't routed across a cluster.
 
-Interleaved messages stay queued while subscription acknowledgements drain. Queue
-overflow fails rather than silently dropping delivery. Options bound the inventory
-with `max_subscriptions` / `max_subscription_bytes` and queued messages with
-`max_pending_pushes` / `max_pending_push_bytes`. Exchange wire/value limits still apply.
-After the final unsubscribe, queued messages remain available; `next()` returns
-`nullopt` only when unsubscribed and drained. `take_message()` only inspects the queue.
+## Good To Know
 
-[Runnable publishing/subscription example](../examples/pubsub/README.md)
+- **Messages can be lost.** Redis doesn't store them, and Weave doesn't reconnect or resubscribe. Use
+  [streams](commands.md#streams) if every message matters.
+- Weave doesn't read in the background, so keep calling `next()`.
+- If too many messages queue up, the subscription fails instead of dropping some. The options set the limit.
+- Finish or cancel a waiting `next()` before you change subscriptions. Cancelling one that has started
+  reading closes the connection.
+- `BlockingSubscription` does the same but blocks your thread.
+
+[Example](../examples/pubsub/README.md)

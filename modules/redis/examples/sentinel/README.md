@@ -1,5 +1,6 @@
 # Sentinel
 
-[Source](main.cpp): `redis_sentinel [sentinel-port] [service] [--plaintext]`.
-Discovers a primary and performs key/value operations. Sentinel and data credentials are separate.
-See [configuration and failover](../../docs/sentinel.md).
+`redis_sentinel [sentinel-port] [service] [--plaintext]` ([source](main.cpp)) finds the primary server, then
+writes and reads a key.
+
+Sentinel and the data server have separate logins. See the [Sentinel guide](../../docs/sentinel.md).

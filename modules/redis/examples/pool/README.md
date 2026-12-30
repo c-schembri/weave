@@ -1,5 +1,8 @@
 # Pool
 
-[Source](main.cpp): `redis_pool [port] [--plaintext]`.
-Shares bounded connection leases across tasks. Uses `REDIS_USER` / `REDIS_PASSWORD` and system TLS trust by default.
-Requires Redis 6.2+ and RESET permission. See [pool contracts](../../docs/pool.md).
+`redis_pool [port] [--plaintext]` ([source](main.cpp)) shares a few connections between several tasks. It needs
+Redis 6.2+ and permission to run `RESET`.
+
+Reads `REDIS_USER` and `REDIS_PASSWORD`. TLS is verified unless you pass `--plaintext`.
+
+See the [pool guide](../../docs/pool.md).

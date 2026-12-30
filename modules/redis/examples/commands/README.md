@@ -1,9 +1,10 @@
 # Commands
 
-| Example | Target | Arguments |
-| --- | --- | --- |
-| [Async key/value](async/main.cpp) | `redis_key_value` | `[port] [--plaintext]` |
-| [Blocking batches and transactions](blocking/main.cpp) | `redis_batch` | `[port] [--plaintext]` |
+| Source | Program |
+| --- | --- |
+| [Reading and writing a key](async/main.cpp) | `redis_key_value [port] [--plaintext]` |
+| [Blocking pipelines and transactions](blocking/main.cpp) | `redis_batch [port] [--plaintext]` |
 
-Both use `REDIS_USER` / `REDIS_PASSWORD` and system TLS trust by default.
-Plaintext requires no credentials. See [usage and ownership](../../docs/usage.md).
+Reads `REDIS_USER` and `REDIS_PASSWORD`. TLS is verified unless you pass `--plaintext`.
+
+See the [usage guide](../../docs/usage.md).

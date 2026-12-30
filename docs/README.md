@@ -1,48 +1,49 @@
 # Documentation
 
-Start with the [project README](../README.md), then open the guide for the feature you need.
+New to Weave? Read [Execution](../modules/io/README.md) first. Every other module builds on it.
 
-| Guide | Contents |
-| --- | --- |
-| [Features and versions](features.md) | Implemented/planned feature tables, minimum versions and dependencies |
-| [Build](build.md) | Requirements, CMake components, installation and Windows/Linux setup |
-| [JSON](../modules/json/README.md) | Glaze struct conversion, buffer APIs, diagnostics and validation boundaries |
-| [Execution](../modules/io/README.md) | Context, Runtime, Tasks, ownership, cancellation and timers |
-| [Networking](../modules/tcp/README.md) | TCP, addresses, DNS, local sockets and stream helpers |
-| [UDP](../modules/udp/README.md) | Datagram sockets, batching, truncation and cancellation |
-| [Synchronization](../modules/sync/README.md) | Bounded channels and semaphores |
-| [TLS](../modules/tls/README.md) | Verified connections, mTLS, sessions, revocation and credential policy |
-| [HTTP](../modules/http/README.md) | HTTP/1.1 and HTTP/2 clients, routing, middleware, JSON, ALPN and connection lifetime |
-| [PostgreSQL](../modules/postgres/README.md) | Connect, execute and map rows into structs |
-| [MySQL](../modules/mysql/README.md) | Connect, execute and map rows into structs |
-| [Redis](../modules/redis/README.md) | RESP2/RESP3, Streams, pub/sub, Cluster/Sentinel, TLS and blocking APIs |
-| [Redis usage](../modules/redis/docs/usage.md) | Raw commands, owning replies, bounds, security and cancellation |
-| [Redis commands](../modules/redis/docs/commands.md) | Typed keys, hashes, lists, sets, scans, publishing and Streams |
-| [Redis pub/sub](../modules/redis/docs/pubsub.md) | Dedicated channels, patterns and sharded subscriptions |
-| [Redis Cluster](../modules/redis/docs/cluster.md) | Primary routing, MOVED/ASK, bounded caches and explicit refresh |
-| [Redis Sentinel](../modules/redis/docs/sentinel.md) | Named-service discovery, ROLE checks, separate credentials and failover without replay |
-| [Redis pooling](../modules/redis/docs/pool.md) | Exclusive leases, bounded admission, reset, expiry and cancellation |
-| [Redis/Valkey qualification](../modules/redis/tests/live/README.md) | Disposable standalone, Cluster and Sentinel deployments; tested versions and limits |
-| [PostgreSQL usage](../modules/postgres/docs/usage.md) | Parameters, primitive values, pooling, streaming, COPY and lifetime contracts |
-| [MySQL usage](../modules/mysql/docs/usage.md) | Prepared statements, primitive values, streaming, pooling and security contracts |
-| [Database driver adapters](../modules/database/examples/adapters/README.md) | In-memory column and struct-mapping examples for driver authors |
-| [Migrations](../modules/database/docs/migrations.md) | Schema DSL, per-file CMake registration, execution and recovery |
-| [PostgreSQL connections](../modules/postgres/docs/connections.md) | Configuration, authentication, TLS modes, failover and cancellation |
-| [PostgreSQL advanced](../modules/postgres/docs/advanced.md) | Pipelines, portals, mixed exchanges, replication and large objects |
-| [PostgreSQL observability](../modules/postgres/docs/observability.md) | Diagnostics, metadata, callbacks, tracing and result storage |
-| [libpq mapping](../modules/postgres/docs/api-audit.md) | Function-by-function compatibility and intentional differences |
-| [Benchmarks](../development/benchmarks/README.md) | Running and interpreting local comparisons |
-| [Runtime scaling](../modules/runtime/benchmarks/README.md) | Weave/Asio/Tokio methodology and measured limits |
-| [PostgreSQL benchmarks](../modules/postgres/benchmarks/README.md) | Matched libpq results and reproduction |
-| [Testing](../development/testing/README.md) | Correctness gates, sanitizer coverage and deployment limits |
-| [Architecture](architecture.md) | Module layout and implementation boundaries |
+## Start Here
 
-Examples: [TCP echo](../modules/tcp/examples/echo/README.md),
-[TLS echo](../modules/tls/examples/echo/README.md),
-[PostgreSQL](../modules/postgres/examples/README.md),
-[MySQL](../modules/mysql/examples/README.md),
-[Redis commands](../modules/redis/examples/commands/README.md).
+- [Build and install](build.md)
+- [Features and versions](features.md)
+- [Execution](../modules/io/README.md): tasks, errors, cancellation and timers
 
-Implementation diaries and superseded qualification notes remain in Git history,
-not in the user guide. Current guides describe supported contracts; tests are not
-an independent security audit or a promise of drop-in libpq compatibility.
+## Networking
+
+- [TCP, DNS and local sockets](../modules/tcp/README.md)
+- [UDP](../modules/udp/README.md)
+- [TLS](../modules/tls/README.md)
+- [HTTP](../modules/http/README.md) and the [detailed HTTP guide](../modules/http/docs/usage.md)
+
+## Databases
+
+- [PostgreSQL](../modules/postgres/README.md)
+  - [Usage](../modules/postgres/docs/usage.md): queries, pooling, streaming and COPY
+  - [Connections](../modules/postgres/docs/connections.md): configuration, TLS, authentication and failover
+  - [Results and diagnostics](../modules/postgres/docs/observability.md): conversion, errors, callbacks and tracing
+  - [Advanced](../modules/postgres/docs/advanced.md): pipelines, portals, replication and large objects
+  - [Coming from libpq](../modules/postgres/docs/api-audit.md)
+- [MySQL](../modules/mysql/README.md) and [detailed usage](../modules/mysql/docs/usage.md)
+- [Redis](../modules/redis/README.md)
+  - [Usage](../modules/redis/docs/usage.md), [commands](../modules/redis/docs/commands.md) and [pooling](../modules/redis/docs/pool.md)
+  - [Pub/sub](../modules/redis/docs/pubsub.md), [Cluster](../modules/redis/docs/cluster.md) and [Sentinel](../modules/redis/docs/sentinel.md)
+- [Migrations](../modules/database/docs/migrations.md)
+- [Writing a database driver](../modules/database/examples/adapters/README.md)
+
+## Data And Coordination
+
+- [JSON](../modules/json/README.md)
+- [Channels and semaphores](../modules/sync/README.md)
+
+## Benchmarks
+
+- [How to run them](../development/benchmarks/README.md)
+- Results: [runtime scaling](../modules/runtime/benchmarks/README.md), [HTTP](../modules/http/benchmarks/README.md),
+  [PostgreSQL](../modules/postgres/benchmarks/README.md) and [UDP](../modules/udp/benchmarks/README.md)
+
+## Working On Weave
+
+- [Architecture](architecture.md)
+- [Testing and deployment limits](../development/testing/README.md)
+- [Shared infrastructure](../development/README.md)
+- [Development rules](../AGENTS.md)

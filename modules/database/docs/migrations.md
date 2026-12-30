@@ -1,11 +1,16 @@
-# Database migrations
+# Database Migrations
 
-Describe schema changes with `weave::db::schema`, not application structs.
-There is no ORM, schema discovery, query builder or automatic startup migration.
-Include `<weave/postgres.hpp>` and link `weave::postgres` for the currently
-implemented PostgreSQL adapter. Shared descriptions need only `weave::database`.
+Write schema changes in C++, one file each, and apply them in order. Works with PostgreSQL and MySQL.
 
-## One file per migration
+Weave never changes your schema by itself, and doesn't derive it from your structs.
+
+- [Write a migration](#write-a-migration), [add it to CMake](#add-it-to-cmake) and [run it](#run-it)
+- [Available operations](#operations)
+- [Rules](#rules) and [when something fails](#when-something-fails)
+- [Custom SQL](#custom-sql)
+- [MySQL differences](#mysql)
+
+## Write A Migration
 
 ```text
 migrations/
@@ -14,7 +19,7 @@ migrations/
   0003_add_shipment_tracking.cpp
 ```
 
-`0001_create_shipments.cpp` defines a non-static function matching its version digits:
+The file name, function name, version and migration name must all match:
 
 ```cpp
 #include <weave/database/migrations.hpp>
@@ -35,10 +40,8 @@ db::Migration migration_0001()
 }
 ```
 
-For larger migrations, named `up` and `down` sections keep the directions separate.
-Both lists execute in written order; rollback order is explicit, not automatically reversed.
-The [third migration](../../postgres/examples/migrations/changes/0003_add_shipment_tracking.cpp)
-demonstrates this alternative alongside the fluent examples:
+For bigger changes, separate `up` and `down` lists are easier to read. Both run in the order you write
+them:
 
 ```cpp
 db::Migration migration_0003()
@@ -62,6 +65,8 @@ db::Migration migration_0003()
 }
 ```
 
+## Add It To CMake
+
 ```cmake
 find_package(weave REQUIRED COMPONENTS postgres)
 add_executable(my_app main.cpp)
@@ -71,14 +76,10 @@ weave_add_migrations(TARGET my_app
   DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/migrations" NAME app_migrations)
 ```
 
-The CMake helper also works with `add_subdirectory(weave)`. No Python, runtime
-file discovery or external generator is needed. It validates filenames and unique,
-positive versions, sorts numerically regardless of padding, and generates
-`app_migrations.hpp/.cpp` in the build directory. Source definitions are checked
-against generated declarations. Returned version/name must match the filename;
-mismatches fail migration validation. Adding/removing files triggers reconfiguration.
-Use one version-function set per linked application; separate applications can
-use the same filenames. Without CMake, build an ordered `db::migrations(...)` array.
+This finds the files, sorts them by version and generates `app_migrations.hpp`. Without CMake, list them
+yourself with `db::migrations(...)`.
+
+## Run It
 
 ```cpp
 #include <weave/postgres.hpp>
@@ -88,96 +89,87 @@ auto migrations = app_migrations();
 auto report = co_await weave::db::migrate(connection, migrations);
 ```
 
-Keep the manifest and connection alive and unchanged until completion, including
-cancellation cleanup. Temporary owning collections are rejected. Descriptions own
-their strings and operation lists; this is not an allocation-free execution API.
+| Call | What it does |
+| --- | --- |
+| `migrate(connection, migrations)` | Applies everything new. Safe to run again |
+| `migrate(connection, migrations, {.target = 2})` | Stops at version 2. Never goes backwards |
+| `migration_status(connection, migrations)` | Lists applied and pending versions, without changing anything |
+| `rollback(connection, migrations, {.steps = 1})` | Undoes the latest versions, using their `down` steps |
+
+Complete examples: [PostgreSQL](../../postgres/examples/migrations/main.cpp) and
+[MySQL](../../mysql/examples/migrations/main.cpp).
 
 ## Operations
 
-- Columns: `identity`, `int16/int32/int64`, `float32/float64`, `boolean`, `text`,
-  `varchar`, `binary`, `date`, `timestamp`, `decimal`.
-- Modifiers: `not_null`, `nullable`, `primary_key`, `unique`, `default_value`.
-  Strings are quoted values, never expressions. Decimal defaults use exact strings.
-- Tables: `create_table`, `drop_table`, `rename_table`; columns: `add_column`,
-  `drop_column`, `rename_column`.
-- Constraints: ordered composite `primary_key`, `unique`,
-  `foreign_key(...).references(table, ...).on_delete(action).on_update(action)`.
-- Indexes: `create_index(name, table, columns...).unique()`, `drop_index`.
-- Names: `schema::qualified("app", "shipments")`; a dot in an ordinary name is literal.
-
-Types describe intent, not identical vendor semantics. Unsupported guarantees or
-descriptions fail before schema/history changes; no implicit CASCADE, table rebuild,
-unsigned-integer approximation, or transaction downgrade. PostgreSQL requires
-UTF-8 client encoding and server version 10 or later. Unqualified DSL objects bind
-to the namespace resolved at the start of the run, not a later search_path.
-
-## Execution and recovery
-
-| API | Behavior |
+| Kind | Available |
 | --- | --- |
-| `migrate(connection, manifest)` | Apply pending versions; repeat runs are no-ops |
-| `migrate(..., {.target = 2})` | Apply through an existing version; zero means none, never downgrade |
-| `migration_status(connection, manifest)` | Validate history and return applied/pending entries; does not create a missing history table |
-| `rollback(connection, manifest, {.steps = 1})` | Execute explicit down operations for the latest versions; never infer reversibility |
+| Tables | `create_table`, `drop_table`, `rename_table` |
+| Columns | `add_column`, `drop_column`, `rename_column` |
+| Numbers | `identity`, `int16`, `int32`, `int64`, `float32`, `float64`, `decimal`, `boolean` |
+| Text and binary | `text`, `varchar`, `binary` |
+| Dates | `date`, `timestamp` |
+| Column options | `not_null`, `nullable`, `primary_key`, `unique`, `default_value` |
+| Constraints | `primary_key`, `unique`, `foreign_key(...).references(...)` with `on_delete` and `on_update` |
+| Indexes | `create_index(...)`, optionally `.unique()`, and `drop_index` |
+| Other schemas | `schema::qualified("app", "shipments")` |
 
-Use an idle connection exclusively for the whole run, or retain one pool lease.
-Never share it with independent query tasks. Existing transactions are rejected,
-not committed or rolled back. Options select the default schema, history schema/table
-and lock deadline. Empty schema selects the driver's current namespace; empty
-history schema follows it. Schemas must exist and the role needs the relevant DDL
-permissions. Use the same namespace/history configuration on every deployment.
-PostgreSQL accepts lock deadlines from zero through 24 hours; zero makes one
-immediate attempt rather than waiting. This is not an overall migration timeout.
-Temporary namespaces and nonpermanent/non-table history relations are rejected;
-the ledger must survive session exit and server recovery.
+A string `default_value` is always text, never an SQL expression. Types can differ slightly between
+databases. Anything a database can't do fails before it changes anything.
 
-PostgreSQL uses a session advisory lock keyed to the qualified history table,
-with cancellable asynchronous waits. This serializes cooperating runners using
-that history, not arbitrary DDL or different histories targeting the same tables.
-History must be an exact manifest prefix. SHA-256 checksums cover a versioned
-description including both directions, transaction policy and resolved default
-schema, not generated SQL. Never edit applied migrations or insert older versions.
+## Rules
 
-Each migration runs in its own transaction by default, committing its SQL and
-history record together. A later failure does not undo earlier versions. Cleanup
-is shielded from task cancellation; failed cleanup retires the connection.
-Transport loss can leave commit outcome unknown. Reconnect, reacquire the lock
-and inspect history before deciding what to do; there are no blind retries.
-Closing a connection does not prove that the server has already finished rollback.
+- **Never edit a migration that has been applied**, and never add an older version. Weave checks a hash of
+  each one.
+- Use a connection that does nothing else during the run, with no open transaction.
+- Keep the connection and the migration list alive until the run finishes.
+- The schema must already exist, and the user needs permission to change it.
+- Use the same history settings on every deployment.
 
-For one trusted vendor-specific statement, use `db::sql(db::Vendor::postgres, sql)`.
-No SQL splitting or translation is performed. Never include transaction control,
-manipulate migration locks/history, or change client encoding. Arbitrary SQL effects
-cannot be prevalidated; misusing this escape hatch can violate atomicity guarantees.
-Use `.nontransactional()` explicitly for operations such as concurrent index creation.
-The runner persists an applying/reverting marker first. Failure or interruption
-blocks later runs: inspect the actual schema, reconcile it manually, then repair
-the history row under the same lock. Do not simply delete a marker and retry partial
-DDL. No automatic repair or rollback of nontransactional partial work is provided.
+A lock stops two runners using the same history from running at once. It doesn't stop other programs from
+changing tables. `MigrationOptions` sets how long to wait for it.
 
-`MigrationOptions::failure` and `RollbackOptions::failure` optionally receive an
-owning version/phase/error/message snapshot, including an optional separate cleanup error.
-Keep that destination alive until completion. SQL and transport error codes retain
-their driver categories; history/validation errors use `MigrationError`.
+PostgreSQL needs version 10+ and UTF-8 client encoding.
 
-The [complete example](../../postgres/examples/migrations/main.cpp) has
-[three separate migration files](../../postgres/examples/migrations/changes).
-MySQL supports async and blocking execution through `<weave/mysql/migrations.hpp>`;
-its [example](../../mysql/examples/migrations/main.cpp) uses the same file generator.
-Set `.transaction = db::MigrationTransaction::none` in **every** entry. DDL implicitly
-commits; requesting atomic schema/history execution fails before changes. The adapter
-uses GET_LOCK, qualified InnoDB history and durable applying/reverting markers.
-Autocommit must stay enabled with no active transaction. Lock deadlines accept zero
-through 24 hours; unlock cleanup is shielded and bounded. Server identifier folding
-is respected for lock/history identity and reserved-history protection.
+## When Something Fails
 
-Portable types map to SMALLINT/INT/BIGINT, FLOAT/DOUBLE, checked BOOLEAN, LONGTEXT/
-LONGBLOB, DATE/DATETIME(6), VARCHAR and DECIMAL. Identity needs an indexed key.
-Conservative limits: identifiers 64 UTF-8 bytes in the Unicode BMP (no trailing spaces), VARCHAR 16,383 characters, decimal
-precision 65 and scale 30. Invalid/unsupported descriptions fail, not truncate.
-Use `schema::drop_index(table, index)`, not the PostgreSQL index-only form. Vendor
-SQL selects `db::Vendor::mysql`; transaction/lock/history manipulation stays forbidden.
-Dirty history blocks migration/status until an operator reconciles actual schema
-and repairs history under the same lock. Other vendors are not implemented.
-Dialect preflight checks descriptions, not every server SQL-mode/value/engine limit;
-native rejection can still occur after a nontransactional marker is written.
+On PostgreSQL, each migration runs in its own transaction. If one fails, it is undone, and earlier ones
+stay. If the connection is lost, the migration may or may not have been applied. Reconnect and check
+`migration_status` before you decide what to do.
+
+`MigrationOptions::failure` and `RollbackOptions::failure` tell you which version failed, and why.
+
+**Migrations without a transaction** can stop halfway. Weave marks them first, and refuses to run again
+until you:
+
+1. Look at what actually changed.
+2. Finish or undo it by hand.
+3. Correct the history row, with no migration running.
+
+Don't just delete the marker and try again.
+
+## Custom SQL
+
+`db::sql(db::Vendor::postgres, sql)` runs one statement as you wrote it. Don't use it to start or end
+transactions, touch the migration history or lock, or change the client encoding.
+
+Some statements can't run in a transaction, such as `CREATE INDEX CONCURRENTLY`. Add `.nontransactional()`
+to those migrations.
+
+## MySQL
+
+MySQL can't undo schema changes in a transaction. So:
+
+- Set `.transaction = db::MigrationTransaction::none` in **every** migration. Others are refused.
+- After a failure, always follow the manual steps above.
+- Drop indexes with `schema::drop_index(table, index)`.
+- Use `db::Vendor::mysql` for custom SQL.
+- An `identity` column needs a key.
+- Keep autocommit on.
+
+| Limit | Value |
+| --- | --- |
+| Names | 64 bytes |
+| `varchar` | 16,383 characters |
+| `decimal` | Precision 65, scale 30 |
+
+MySQL can still reject something that Weave accepted, for example because of its SQL mode.

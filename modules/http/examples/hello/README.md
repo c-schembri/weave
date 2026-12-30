@@ -1,10 +1,15 @@
-# HTTP hello
+# HTTP Hello
 
-Build with `WEAVE_MODULES=http` and `WEAVE_BUILD_EXAMPLES=ON`. Run
-`http_server`, then run `http_client` in another terminal. The server binds
-only to 127.0.0.1:8080. The client requests `/hello` by default; pass an
-absolute HTTP or HTTPS URL to change the destination. For example,
-`http_client http://127.0.0.1:8080/hello/Alex` exercises a named route parameter.
+A small server with a named route, and a client to call it.
 
-The local example uses HTTP/1.1. For HTTP/2 and TLS policy see the
-[HTTP guide](../../README.md).
+1. Build with `-DWEAVE_MODULES=http -DWEAVE_BUILD_EXAMPLES=ON`.
+2. Run `http_server`. It listens on 127.0.0.1:8080.
+3. In another terminal, run `http_client`.
+
+To try the named route, or any other URL:
+
+```sh
+http_client http://127.0.0.1:8080/hello/Alex
+```
+
+See the [HTTP overview](../../README.md) for HTTPS and HTTP/2.

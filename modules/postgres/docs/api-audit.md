@@ -1,49 +1,45 @@
-# libpq 18 API Audit
+# Coming From libpq
 
-This is a function-by-function inventory, not a percentage-complete claim.
-The target remains libpq's capabilities expressed through Weave's owning,
-exception-free APIs. Marking a C function as replaced does not prove every
-associated capability or deployment is qualified.
+Find a libpq function and see what to use instead. This covers all 193 functions in libpq 18's `libpq-fe.h`
+and `libpq-events.h`.
 
-The 2026-10-08 inventory uses the installed Windows libpq 18.4 and Linux libpq
-18.6 public headers. They are byte-identical: `libpq-fe.h` declares 187 functions,
-including 16 large-object and three encoding functions; `libpq-events.h` adds
-six, for **193 distinct functions**. SHA-256:
+Weave isn't a drop-in replacement. The main differences:
 
-- `libpq-fe.h`: `499d984421f5490be016f7d49a8599e7f8be120f0cf80c200e872265064be7c0`
-- `libpq-events.h`: `1f68ab7cf5e957bac8e9a4994e6dc6253736b231ddfa1ae4ea61517a583f202a`
+- **Nothing to free.** Results, connections and options clean up after themselves.
+- **No polling.** Await a Task, or use `BlockingConnection`.
+- **TLS is verified by default**, and environment variables are read only by `Options::load`.
 
-Each function has exactly one table row. The three compatibility macros are
-listed separately. This inventories callable interfaces, not every enum,
-feature macro, connection keyword, server version or operating-system behavior.
-Read the [capability boundaries](#capability-boundaries) and
-[validation scope](../../../development/testing/README.md) alongside the API guides.
+| Status | Functions | Meaning |
+| --- | ---: | --- |
+| Mapped | 130 | Weave has an equivalent. Names and error handling differ |
+| Different | 47 | Weave does this another way, on purpose |
+| Partial | 8 | Weave covers some of it. The row says what is missing |
+| External | 8 | Only makes sense inside libpq |
 
-## Reading The Status
+In the tables, `Connection` also means the matching `BlockingConnection` method. Functions were taken from
+the libpq 18.4 (Windows) and 18.6 (Linux) headers on 2026-10-08.
 
-- **Mapped:** a concrete Weave API supplies the capability; signatures and error
-  representation can differ. This does not assert literal C compatibility.
-- **Partial:** some useful behavior exists, but a named semantic or ergonomic
-  gap remains. It is not counted as full parity.
-- **Open:** no corresponding capability is implemented yet.
-- **Different:** an intentional ownership/security/execution-model difference;
-  the consequence is stated rather than hidden as an implementation win.
-- **External:** behavior specific to libpq, its ABI or its native integration;
-  Weave has no matching object to expose. This is not a general portability claim.
-
-In the tables, `Connection` also means the matching `BlockingConnection`
-operation when present. Async operations return `Task<T>`; the blocking facade
-drives the same engine and returns `Result<T>`. Synchronous inspection/queueing
-does not become asynchronous merely because its owner is a Connection.
+- [Connecting](#connect-and-configuration)
+- [Cancellation](#cancellation)
+- [Connection Status And Security](#connection-status-and-security)
+- [Diagnostics, Notices And Tracing](#diagnostics-notices-and-tracing)
+- [Commands And Streaming Results](#commands-and-streaming-results)
+- [COPY, Progress And Fast Path](#copy-progress-and-fast-path)
+- [Result Inspection](#result-inspection)
+- [Prepared Statements And Portals](#prepared-statements-and-portals)
+- [Result Ownership And Construction](#result-ownership-and-construction)
+- [Escaping And Display](#escaping-and-display)
+- [Large Objects](#large-objects)
+- [Utilities And Authentication Hooks](#utilities-and-authentication-hooks)
+- [Lifecycle Events](#lifecycle-events)
+- [Compatibility Macros](#compatibility-macros)
+- [Capability Boundaries](#capability-boundaries)
 
 ## Connect And Configuration
 
-Weave mappings are in [connection.hpp](../include/weave/postgres/connection.hpp),
-[blocking.hpp](../include/weave/postgres/blocking.hpp) and
-[configuration.hpp](../include/weave/postgres/configuration.hpp).
-[Connection-control reference](https://www.postgresql.org/docs/18/libpq-connect.html).
+Guide: [connections](connections.md). PostgreSQL docs: [connecting](https://www.postgresql.org/docs/18/libpq-connect.html).
 
-| libpq function | Status | Weave mapping or remaining difference |
+| libpq function | Status | In Weave |
 | --- | --- | --- |
 | `PQconnectStart` | Different | Lazy `pg::connect(Options)` Task; parse/load are explicit, no independently pollable startup object |
 | `PQconnectStartParams` | Different | Typed `Options` and lazy connect; keyword/URI expansion is not the C array API |
@@ -52,9 +48,9 @@ Weave mappings are in [connection.hpp](../include/weave/postgres/connection.hpp)
 | `PQconnectdbParams` | Mapped | Typed Options and blocking connect; not literal keyword-array/expand-dbname processing |
 | `PQsetdbLogin` | Mapped | Typed host/port/user/database/password/server_options fields and blocking connect |
 | `PQfinish` | Mapped | Owning destruction or `close`; `disconnect` also awaits protocol termination, and borrowers must drain |
-| `PQconndefaults` | Partial | Static option_schema and qualified owning Options::defaults expose metadata and explicit resolved nonsecret values; full keyword/deployment coverage remains open; strict loader errors/security defaults differ |
+| `PQconndefaults` | Partial | `option_schema()` and `Options::defaults`. Not every libpq keyword is covered, and defaults are stricter |
 | `PQconninfoParse` | Partial | Owning `Options::parse`, with documented supported/rejected keywords; not every libpq option |
-| `PQconninfo` | Partial | Owning configuration captures nonsecret typed startup settings and configured hosts; provider internals remain opaque, secrets are not exported, and full keyword/final deployment qualification remains open |
+| `PQconninfo` | Partial | `configuration()`. Leaves out passwords and provider details, and not every libpq keyword is covered |
 | `PQconninfoFree` | Different | Options own their storage and use normal C++ destruction |
 | `PQresetStart` | Different | Lazy `reset(fresh_options)` Task; credentials are not retained for implicit reuse |
 | `PQresetPoll` | Different | Await reset; no exposed native polling state machine |
@@ -62,12 +58,9 @@ Weave mappings are in [connection.hpp](../include/weave/postgres/connection.hpp)
 
 ## Cancellation
 
-[Connection contracts](connections.md#cancellation-and-reset) and
-[cancel_handle implementation](../src/connection.cpp) cover
-endpoint/security snapshots and protocol-version-specific secrets.
-[Cancellation reference](https://www.postgresql.org/docs/18/libpq-cancel.html).
+Guide: [cancellation](connections.md#cancellation-and-reset). PostgreSQL docs: [cancelling](https://www.postgresql.org/docs/18/libpq-cancel.html).
 
-| libpq function | Status | Weave mapping or remaining difference |
+| libpq function | Status | In Weave |
 | --- | --- | --- |
 | `PQcancelCreate` | Mapped | `Connection::cancel_handle()` captures an owning immutable backend/security snapshot |
 | `PQcancelStart` | Mapped | `CancelHandle::request()` returns an independent lazy Task |
@@ -85,11 +78,9 @@ endpoint/security snapshots and protocol-version-specific secrets.
 
 ## Connection Status And Security
 
-[Metadata contracts](observability.md#metadata), [GSS contracts](connections.md#gss) and
-[encoding contracts](observability.md#encoding) describe the actual public boundaries.
-[Status reference](https://www.postgresql.org/docs/18/libpq-status.html).
+Guides: [metadata](observability.md#metadata), [Kerberos](connections.md#gss). PostgreSQL docs: [status](https://www.postgresql.org/docs/18/libpq-status.html).
 
-| libpq function | Status | Weave mapping or remaining difference |
+| libpq function | Status | In Weave |
 | --- | --- | --- |
 | `PQdb` | Mapped | Owning `info().database` effective startup database |
 | `PQuser` | Mapped | Owning `info().user` login identity, not later SQL SET ROLE |
@@ -98,19 +89,19 @@ endpoint/security snapshots and protocol-version-specific secrets.
 | `PQhostaddr` | Mapped | Typed actual TCP `info().endpoint`; absent for local sockets |
 | `PQport` | Mapped | Selected numeric `info().port`; no borrowed string |
 | `PQtty` | External | Obsolete libpq compatibility accessor; no Weave tty connection concept |
-| `PQoptions` | Mapped | Owning `info().server_options` effective Startup request text; not current GUCs, complete option introspection or sanitized application text |
+| `PQoptions` | Mapped | `info().server_options`. The text sent at startup, not current settings |
 | `PQstatus` | Partial | Connect Result and `open`; no startup phases, failed PGconn analogue or proactive remote health check |
-| `PQtransactionStatus` | Mapped | Synchronous transaction reports idle/open-transaction/failed/in_progress/unknown on async and blocking connections; queued/unsynchronized pipeline work stays in_progress until final Sync, deliberately differing from libpq's result-consumption lifecycle |
-| `PQparameterStatus` | Mapped | Synchronous Result of owning optional string distinguishes absent from explicit empty; checked idle-session access, not a borrowed mutable cached pointer |
+| `PQtransactionStatus` | Mapped | `transaction()`. Pipelines count as in progress until the last Sync, unlike libpq |
+| `PQparameterStatus` | Mapped | `parameter(name)` returns your own copy, or empty if not reported. Needs an idle connection |
 | `PQprotocolVersion` | Mapped | Typed `protocol_version`; not libpq's major-only integer representation |
 | `PQfullProtocolVersion` | Mapped | Typed negotiated v30/v32 wire value; not libpq's decimal major/minor encoding |
-| `PQserverVersion` | Mapped | Owning `info().server_version_number` uses native decimal-prefix/version formulas; raw string retained, malformed negative/overflow inputs safely yield zero |
-| `PQerrorMessage` | Partial | Owning last_failure retains admitted-operation local/SQL errors and server diagnostics after transport closure; bounded ConnectionReport formats connect/reset attempts; no per-invocation mutable libpq-style message buffer |
+| `PQserverVersion` | Mapped | `info().server_version_number`. Zero if the version is malformed |
+| `PQerrorMessage` | Partial | `last_failure()`, and `ConnectionReport` for connection attempts. There is no shared message buffer |
 | `PQsocket` | Different | No native socket export or manual readiness integration |
 | `PQbackendPID` | Mapped | `backend_process` getter or owning info snapshot |
-| `PQpipelineStatus` | Mapped | Synchronous Connection/BlockingConnection pipeline_status reports off/on/aborted lease and recovery state; not transport health, native result-consumption timing or unsynchronized exit policy; [contract](observability.md#metadata) |
-| `PQconnectionNeedsPassword` | Mapped | Owning report/attempt authentication.password_missing records a recognized challenge with no effective password, without a failed live Connection or retained secrets; not an automatic retry/prompt instruction |
-| `PQconnectionUsedPassword` | Mapped | authentication.password_requested maps password-demand facts on success/failure; native UsedPassword is not proof of actual password use, including SCRAM key passthrough; malformed native partial flags are not promised |
+| `PQpipelineStatus` | Mapped | `pipeline_status()` reports off, on or aborted. It says nothing about connection health |
+| `PQconnectionNeedsPassword` | Mapped | `authentication.password_missing` in the connection report |
+| `PQconnectionUsedPassword` | Mapped | `authentication.password_requested`. Like libpq, this means the server asked, not that a password was used |
 | `PQconnectionUsedGSSAPI` | Mapped | Negotiated authentication method; independent of GSS transport encryption |
 | `PQclientEncoding` | Mapped | Typed synchronous client_encoding Result |
 | `PQsetClientEncoding` | Mapped | Typed setter confirms server-reported encoding before success |
@@ -126,29 +117,26 @@ endpoint/security snapshots and protocol-version-specific secrets.
 
 ## Diagnostics, Notices And Tracing
 
-Mappings: [Diagnostic/notice API](observability.md#notices-and-notifications),
-[protocol trace API](observability.md#protocol-tracing), and
-[control reference](https://www.postgresql.org/docs/18/libpq-control.html).
+Guides: [notices](observability.md#notices-and-notifications), [tracing](observability.md#protocol-tracing).
+PostgreSQL docs: [control functions](https://www.postgresql.org/docs/18/libpq-control.html).
 
-| libpq function | Status | Weave mapping or remaining difference |
+| libpq function | Status | In Weave |
 | --- | --- | --- |
-| `PQsetErrorVerbosity` | Different | Explicit per-call DiagnosticFormat.verbosity supplies all four modes; no mutable connection formatting default or previous-policy return |
-| `PQsetErrorContextVisibility` | Different | Explicit per-call DiagnosticFormat.context supplies never/errors/always; errors uses nonlocalized severity rather than PGresult status; no mutable connection default |
+| `PQsetErrorVerbosity` | Different | `DiagnosticFormat.verbosity`, set per call |
+| `PQsetErrorContextVisibility` | Different | `DiagnosticFormat.context`, set per call |
 | `PQsetNoticeReceiver` | Mapped | Owning noexcept on_notice callback, replacement/save/restore and reset retention |
-| `PQsetNoticeProcessor` | Mapped | Owning notice handlers compose with synchronous Diagnostic::format for owning formatted text and explicit policy; formatter failure is a checked Result, not a fabricated diagnostic string |
+| `PQsetNoticeProcessor` | Mapped | A notice handler that calls `Diagnostic::format` |
 | `PQregisterThreadLock` | External | No libpq internal lock registration; native provider interoperability still needs its own qualification |
 | `PQtrace` | Mapped | Owning on_trace observer with metadata default and explicit bounded application-body disclosure |
 | `PQuntrace` | Mapped | Empty Trace replacement disables observation and returns prior registration |
-| `PQsetTraceFlags` | Different | Typed TraceOptions, not libpq FILE formatting/timestamp/regression flags; authentication/key bodies always withheld |
+| `PQsetTraceFlags` | Different | `TraceOptions`. Login messages are never shown |
 
 ## Commands And Streaming Results
 
-Mappings: [query guide](usage.md), [pipeline guide](advanced.md#pipelines),
-[exchange guide](advanced.md#mixed-exchanges),
-[execution reference](https://www.postgresql.org/docs/18/libpq-exec.html) and
-[async reference](https://www.postgresql.org/docs/18/libpq-async.html).
+Guides: [usage](usage.md), [pipelines](advanced.md#pipelines), [mixed exchanges](advanced.md#mixed-exchanges).
+PostgreSQL docs: [running commands](https://www.postgresql.org/docs/18/libpq-exec.html), [asynchronous commands](https://www.postgresql.org/docs/18/libpq-async.html).
 
-| libpq function | Status | Weave mapping or remaining difference |
+| libpq function | Status | In Weave |
 | --- | --- | --- |
 | `PQexec` | Mapped | Blocking query returns all successful result sets, not only libpq's final result; SQL failures propagate |
 | `PQexecParams` | Mapped | Blocking execute with owned nullable text/binary parameters, OIDs and result format |
@@ -159,24 +147,23 @@ Mappings: [query guide](usage.md), [pipeline guide](advanced.md#pipelines),
 | `PQsendPrepare` | Mapped | Async prepare or Pipeline::prepare queueing |
 | `PQsendQueryPrepared` | Mapped | Async execute_prepared or Pipeline::execute_prepared queueing |
 | `PQsetSingleRowMode` | Mapped | start_rows/read_row; pipeline RowOptions.chunk_rows = 1 for extended-query delivery |
-| `PQsetChunkedRowsMode` | Mapped | Extended pipelines and standalone exchange(sql, RowOptions) yield owning bounded chunks; no post-submission setter, native status enum or identical command-tag placement |
+| `PQsetChunkedRowsMode` | Mapped | `RowOptions::chunk_rows` on pipelines and `exchange`. Set it before sending |
 | `PQgetResult` | Mapped | Await query, Exchange::next, Pipeline::next or read_row; owning typed events replace PGresult/null cycles |
 | `PQisBusy` | Different | Task completion and busy admission errors, not a pollable ordinary-session progress flag |
 | `PQconsumeInput` | Different | Await operations drive input; no arbitrary nonblocking consume-only call |
 | `PQenterPipelineMode` | Mapped | Synchronous pipeline() returns an owning exclusive session lease |
 | `PQexitPipelineMode` | Mapped | Pipeline::finish requires synchronization, consumed results and drained borrowing Tasks |
 | `PQpipelineSync` | Mapped | Queue sync then drive flush/send and consume its correlated barrier; queueing alone is not dispatch |
-| `PQsendFlushRequest` | Mapped | Synchronous Pipeline/BlockingPipeline::request_flush queues a bounded marker without I/O, ID or result; drive transport explicitly using send/receive/flush, not libpq polling |
+| `PQsendFlushRequest` | Mapped | `Pipeline::request_flush`. Only queues the request; `send` or `flush` sends it |
 | `PQsendPipelineSync` | Mapped | Synchronous Pipeline::sync queueing without implicit transport flush |
 | `PQnotifies` | Mapped | Owning take_notifications, explicit wait_notification or consuming on_notification observer |
 
 ## COPY, Progress And Fast Path
 
-[COPY reference](https://www.postgresql.org/docs/18/libpq-copy.html),
-[raw replication scope](advanced.md#replication) and
-[mixed result/COPY API](advanced.md#mixed-exchanges).
+Guides: [COPY](usage.md#streaming-and-copy), [replication](advanced.md#replication). PostgreSQL docs:
+[COPY](https://www.postgresql.org/docs/18/libpq-copy.html).
 
-| libpq function | Status | Weave mapping or remaining difference |
+| libpq function | Status | In Weave |
 | --- | --- | --- |
 | `PQputCopyData` | Mapped | Await write_copy/Exchange::write; borrowed input survives actual transport completion |
 | `PQputCopyEnd` | Mapped | end_copy(error) or Exchange::finish_send(error); finish_copy_send provides COPY BOTH send-half closure |
@@ -189,30 +176,28 @@ Mappings: [query guide](usage.md), [pipeline guide](advanced.md#pipelines),
 | `PQsetnonblocking` | Different | Choose Connection Tasks or BlockingConnection; no mode mutation on a shared session |
 | `PQisnonblocking` | Different | API type identifies execution model; no mutable mode bit |
 | `PQisthreadsafe` | External | No libpq global predicate; Connection remains single execution owner, not a shared thread-safe session |
-| `PQping` | Mapped | ping/ping_blocking with explicit Options parsing/loading; recovering-host, wire/TLS, real-server and Linux protected-GSS controls qualified across Windows/Linux profiles; broader domain/deployment qualification remains separate |
-| `PQpingParams` | Mapped | Typed Options probe distinguishes accepting/rejecting/no_response; configuration/security/cancellation remain Task/Result errors; strict protocol validation and startup-EOF retry deliberately differ from native libpq; [scope](connections.md#host-selection-and-liveness) |
+| `PQping` | Mapped | `ping` or `ping_blocking`, after parsing or loading `Options` |
+| `PQpingParams` | Mapped | `ping` with typed `Options`. Bad settings and security failures are errors, not ping results; see [health checks](connections.md#host-selection-and-liveness) |
 | `PQflush` | Different | Await writes or Pipeline send/duplex flush; no ordinary-session partial-write polling status |
 | `PQfn` | Mapped | call_function with owned nullable values and text/binary formats; SQL failures preserve SQLSTATE |
 
 ## Result Inspection
 
-Storage is [ResultSet, Column, Value and Outcome](../include/weave/postgres/connection.hpp).
-An explicit failure need not be an error ResultSet, and all successful results
-retain their own data. Do not infer a result kind from row count alone: an empty
-SELECT can have columns and no rows; a description is not query completion.
+Guide: [results](observability.md#results). A `SELECT` that finds nothing still has columns, so check the
+result kind rather than the row count.
 
-| libpq function | Status | Weave mapping or remaining difference |
+| libpq function | Status | In Weave |
 | --- | --- | --- |
-| `PQresultStatus` | Mapped | Protocol-derived ResultSet.kind, Outcome diagnostics/aborted, and typed COPY/pipeline events; no fabricated error ResultSet |
-| `PQresStatus` | Mapped | Nonallocating status_name overloads span result/outcome, diagnostic, COPY, pipeline and error-code values; typed Weave names, not PGRES aliases or fabricated error ResultSets |
-| `PQresultErrorMessage` | Mapped | Owning query_outcomes/execute_outcome/execute_prepared_outcome diagnostics, batch/pipeline errors and last_error snapshots |
-| `PQresultVerboseErrorMessage` | Mapped | Diagnostic::format supplies bounded owning text, verbosity/context/encoding and optional explicit query; stricter input validation, safe defaults and fixed-English labels documented |
+| `PQresultStatus` | Mapped | `ResultSet` kind and `Outcome`. Errors are not results |
+| `PQresStatus` | Mapped | `status_name()`. Uses Weave's names, not `PGRES_*` |
+| `PQresultErrorMessage` | Mapped | Diagnostics from `query_outcomes` and similar, or `last_error()` |
+| `PQresultVerboseErrorMessage` | Mapped | `Diagnostic::format` with verbosity, context and an optional query. Labels are always in English |
 | `PQresultErrorField` | Mapped | Diagnostic::field with owning Diagnostic lifetime; SQLSTATE also encoded in error_code |
 | `PQntuples` | Mapped | ResultSet.rows.size() |
 | `PQnfields` | Mapped | ResultSet.columns.size() |
 | `PQbinaryTuples` | Mapped | Inspect Column/Value Format; no legacy aggregate flag |
 | `PQfname` | Mapped | Column.name |
-| `PQfnumber` | Mapped | Synchronous column_index returns a checked optional first index; explicit encoding, strict complete identifiers, ASCII-only folding and bounded normalization; malformed partial quoting and locale-dependent byte folding deliberately differ |
+| `PQfnumber` | Mapped | `column_index()`. Same quoting and case rules, but folds only ASCII and rejects malformed quoting |
 | `PQftable` | Mapped | Column.table OID |
 | `PQftablecol` | Mapped | Column.attribute |
 | `PQfformat` | Mapped | Column.format |
@@ -231,7 +216,7 @@ SELECT can have columns and no rows; a description is not query completion.
 
 ## Prepared Statements And Portals
 
-| libpq function | Status | Weave mapping or remaining difference |
+| libpq function | Status | In Weave |
 | --- | --- | --- |
 | `PQdescribePrepared` | Mapped | Connection::describe, including parameter/column metadata |
 | `PQdescribePortal` | Mapped | Connection/BlockingConnection::describe_portal returns owning metadata without executing the portal |
@@ -244,26 +229,24 @@ SELECT can have columns and no rows; a description is not query completion.
 
 ## Result Ownership And Construction
 
-[Lifecycle event contracts](observability.md#lifecycle-events) describe observer behavior on
-actual query results, copies and application-built values.
+Guide: [copies and storage](observability.md#copies-and-storage).
 
-| libpq function | Status | Weave mapping or remaining difference |
+| libpq function | Status | In Weave |
 | --- | --- | --- |
 | `PQclear` | Different | Owning ResultSet destruction; results can outlive the Connection |
 | `PQfreemem` | Different | Standard owning values/deleters instead of public C allocations |
-| `PQmakeEmptyPGresult` | Different | Application ResultSet construction and checked Outcome::failure(Diagnostic) own their data; no fabricated native wire status or automatic pending result-observer lifecycle |
-| `PQcopyResult` | Mapped | Synchronous ResultSet::copy selects columns/rows/observers; rows imply schema, hooks choose clone/share and can reject their destination registration; Weave preserves actual kind/metadata instead of forcing TUPLES_OK, and notice handlers remain Connection-owned; [contracts](observability.md#results) |
+| `PQmakeEmptyPGresult` | Different | Build a `ResultSet`, or use `Outcome::failure(Diagnostic)` for errors |
+| `PQcopyResult` | Mapped | `ResultSet::copy()` with `ResultCopyOptions`. Keeps the real result kind instead of forcing `TUPLES_OK` |
 | `PQsetResultAttrs` | Mapped | Application-owned columns can be populated directly |
 | `PQresultAlloc` | Different | Application-owned C++ allocations; no public result arena allocator |
-| `PQresultMemorySize` | Mapped | Synchronous memory_size reports distinct reachable retained backing requests; permanent and real-server regressions pass; shared pools are nonexclusive, inspection may allocate scratch, and opaque receiver/application allocations are excluded; not RSS or libpq byte identity; [boundary](observability.md#copies-and-storage) |
+| `PQresultMemorySize` | Mapped | `ResultSet::memory_size()`. An estimate that counts differently from libpq; see [storage](observability.md#copies-and-storage) |
 | `PQsetvalue` | Mapped | Application-owned Row/Value storage can be populated directly |
 
 ## Escaping And Display
 
-[Encoding and quoting contracts](observability.md#encoding) require actual client
-encoding and deliberately reject unsafe NUL/continuation-quote cases.
+Guide: [encoding](observability.md#encoding). Escaping needs the right client encoding.
 
-| libpq function | Status | Weave mapping or remaining difference |
+| libpq function | Status | In Weave |
 | --- | --- | --- |
 | `PQescapeStringConn` | Different | Complete quoted escape_literal, not unquoted fragments dependent on standard_conforming_strings |
 | `PQescapeLiteral` | Mapped | Encoding-aware Connection::escape_literal |
@@ -272,19 +255,16 @@ encoding and deliberately reject unsafe NUL/continuation-quote cases.
 | `PQunescapeBytea` | Mapped | Bounded owning decode_bytea accepts hex and legacy bytea representations |
 | `PQescapeString` | Different | Standalone escape_literal requires explicit/default UTF8 encoding; no ambient mutable encoding |
 | `PQescapeBytea` | Different | Bounded owning encode_bytea; no legacy C SQL-fragment allocation |
-| `PQprint` | Different | Bounded owning ResultSet::format supports table/delimited/HTML; no FILE handles, pager or byte-exact legacy rendering |
+| `PQprint` | Different | `ResultSet::format`. No pager, and output differs from libpq |
 | `PQdisplayTuples` | Different | Owning table/expanded display; encoding-width policy and safe control rendering differ |
 | `PQprintTuples` | Different | Owning configurable headings/separators/NULL/count display; no native output stream mutation |
 
 ## Large Objects
 
-[Public APIs](../include/weave/postgres/large_object.hpp),
-[ownership and client-file guide](advanced.md#large-objects) and
-[large-object reference](https://www.postgresql.org/docs/18/lo-interfaces.html).
-Both async and blocking overloads exist except client-file operations, which
-are deliberately blocking. Descriptors remain transaction/session-bound.
+Guide: [large objects](advanced.md#large-objects). Importing and exporting files always blocks. PostgreSQL docs:
+[large objects](https://www.postgresql.org/docs/18/lo-interfaces.html).
 
-| libpq function | Status | Weave mapping or remaining difference |
+| libpq function | Status | In Weave |
 | --- | --- | --- |
 | `lo_open` | Mapped | lo::open with typed Access |
 | `lo_close` | Mapped | lo::close |
@@ -305,13 +285,10 @@ are deliberately blocking. Descriptors remain transaction/session-bound.
 
 ## Utilities And Authentication Hooks
 
-[Encoding API](../include/weave/postgres/encoding.hpp),
-[password API](connections.md#passwords), [OAuth provider API](connections.md#oauth)
-and [TLS credentials](../../tls/README.md).
-[Miscellaneous reference](https://www.postgresql.org/docs/18/libpq-misc.html) and
-[OAuth reference](https://www.postgresql.org/docs/18/libpq-oauth.html).
+Guides: [passwords](connections.md#passwords), [OAuth](connections.md#oauth). PostgreSQL docs:
+[utilities](https://www.postgresql.org/docs/18/libpq-misc.html), [OAuth](https://www.postgresql.org/docs/18/libpq-oauth.html).
 
-| libpq function | Status | Weave mapping or remaining difference |
+| libpq function | Status | In Weave |
 | --- | --- | --- |
 | `PQlibVersion` | External | Weave does not wrap/link libpq and has no libpq runtime version to report |
 | `PQsocketPoll` | External | No native libpq descriptor; Weave uses IOCP/io_uring rather than a caller polling helper |
@@ -330,56 +307,40 @@ and [TLS credentials](../../tls/README.md).
 | `pg_encoding_to_char` | Mapped | encoding_info supplies canonical name |
 | `pg_valid_server_encoding_id` | Mapped | encoding_info.server distinguishes frontend-only encodings |
 | `PQgetSSLKeyPassHook_OpenSSL` | Different | No global native password-hook registration; explicit owned TLS credential options |
-| `PQsetSSLKeyPassHook_OpenSSL` | Different | Owned per-credential TlsPasswordProvider handles PEM/DER/configured STORE loading; no process-global hook, PGconn callback argument, legacy ENGINE setup or stdin fallback; [contracts](../../tls/README.md#credentials) |
+| `PQsetSSLKeyPassHook_OpenSSL` | Different | `TlsPasswordProvider`, set per credential rather than for the whole process; see [credentials](../../tls/README.md#credentials) |
 | `PQdefaultSSLKeyPassHook_OpenSSL` | Different | Credential factory never prompts on stdin; applications supply credentials explicitly |
 
 ## Lifecycle Events
 
-[Owning lifecycle API](observability.md#lifecycle-events) maps real result lifetimes rather
-than manufacturing PGresult objects for unrelated errors, rows and COPY events.
-[Event-system reference](https://www.postgresql.org/docs/18/libpq-events.html).
+Guide: [lifecycle events](observability.md#lifecycle-events). PostgreSQL docs: [events](https://www.postgresql.org/docs/18/libpq-events.html).
 
-| libpq function | Status | Weave mapping or remaining difference |
+| libpq function | Status | In Weave |
 | --- | --- | --- |
 | `PQregisterEventProc` | Mapped | on_event with unique name, owning noexcept handler and stable EventId |
 | `PQsetInstanceData` | Mapped | Connection::set_event_data with owning application state |
 | `PQinstanceData` | Mapped | Connection::event_data |
 | `PQresultSetInstanceData` | Mapped | ResultSet::set_event_data |
 | `PQresultInstanceData` | Mapped | ResultSet::event_data |
-| `PQfireResultCreateEvents` | Mapped | Synchronous Connection/BlockingConnection::attach_events invokes current registrations on populated application results, skips accepted IDs and retries rejected hooks; no two-stage pending registry; nine-profile native/regression/real-server/packaging controls passed |
+| `PQfireResultCreateEvents` | Mapped | `attach_events` on a result you built. Skips handlers it already has and retries ones that refused |
 
 ## Compatibility Macros
 
-| libpq macro | Status | Weave mapping or remaining difference |
+| libpq macro | Status | In Weave |
 | --- | --- | --- |
 | `PQsetdb` | Mapped | Typed Options and BlockingConnection::connect |
 | `PQfreeNotify` | Different | Owning Notification destruction |
-| `PQnoPasswordSupplied` | Different | No dependency on libpq's deprecated diagnostic string; structured missing-password reporting remains open |
+| `PQnoPasswordSupplied` | Different | `authentication.password_missing` in the connection report |
 
-Enum/status constants are not callable functions. Format, authentication,
-transaction, COPY direction, pipeline kind/outcome and typed errors cover many
-uses; the partial rows above explicitly retain missing states. Feature-test
-macros and trace/result-copy flags are not reproduced as compatibility aliases.
+Weave has its own types for libpq's status constants. Feature-test macros have no equivalent.
 
 ## Capability Boundaries
 
-The current inventory is **130 Mapped, eight Partial, zero Open, 47 Different
-and eight External** (193 functions). These are API mappings, not a completion
-percentage or a claim that every deployment is qualified.
+The partial rows come down to these differences:
 
-Remaining Partial rows describe explicit model boundaries: configuration does not
-silently read ambient state; cancellation is not an async-signal-safe native C
-operation; connection status and error snapshots are not libpq's mutable polling
-objects; Unicode display width and OAuth callbacks use different contracts. Read
-the individual rows rather than treating a broad category as drop-in parity.
+- Configuration never reads the environment unless you ask it to.
+- Cancelling isn't safe inside a signal handler.
+- Connection status and errors are snapshots, not objects you poll.
+- Text width and OAuth callbacks follow different rules.
 
-INSERT-OID extraction, bounded result display, application-created failures,
-hashed CRL directories and PEM/DER/configured OpenSSL STORE keys are implemented.
-STORE does not reproduce legacy ENGINE installation and redacts secret-bearing
-locators. [Result contracts](observability.md#results) and [TLS contracts](../../tls/README.md)
-document ownership, security and output differences.
-
-Deployment-specific domain/HSM/provider/FIPS behavior and independent security
-review are not established by this inventory. See [testing boundaries](../../../development/testing/README.md)
-and [configuration policies](connections.md), including the explicit
-libpq migration subset. Pooling is a Weave capability, not a new libpq alias.
+Your own Kerberos domain, hardware keys and FIPS setup need their own testing. See the
+[deployment limits](../../../development/testing/README.md#deployment-limits).

@@ -1,5 +1,7 @@
 # Cluster
 
-[Source](main.cpp): `redis_cluster [seed-port] [--plaintext]`.
-Routes a key/value operation through a Cluster seed. Uses `REDIS_USER` / `REDIS_PASSWORD` and system TLS trust by default.
-See [routing and retry limits](../../docs/cluster.md).
+`redis_cluster [seed-port] [--plaintext]` ([source](main.cpp)) writes and reads a key through a cluster.
+
+Reads `REDIS_USER` and `REDIS_PASSWORD`. TLS is verified unless you pass `--plaintext`.
+
+See the [cluster guide](../../docs/cluster.md).

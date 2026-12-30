@@ -1,9 +1,7 @@
 # MySQL
 
-Native MySQL classic wire-protocol client. Include `<weave/mysql.hpp>` and link
-`weave::mysql`; no libmysqlclient or Runtime dependency.
-
-## Struct Queries
+A native MySQL client. It doesn't use libmysqlclient or need a Runtime. Include `<weave/mysql.hpp>` and link
+`weave::mysql`.
 
 ```cpp
 #include <weave/mysql.hpp>
@@ -33,35 +31,16 @@ weave::Task<void> example(weave::mysql::Options options)
 }
 ```
 
-Member names select matching columns automatically; no registration is needed.
-`std::string` members own their values. Decoding returns a synchronous
-`Result<Shipment>`; query failures propagate through the Task.
+Struct members are matched to columns by name, so there is nothing to register.
 
-Pass connection settings in `Options` and run the Task with
-[Context or Runtime](../io/README.md). The query needs no application tables.
-[Complete program and connection setup](examples/README.md).
+- **TLS is required and verified by default.**
+- One connection runs one query at a time. Use a [pool](docs/usage.md#pooling) for more.
+- Finish every query before you destroy its connection.
 
-## More Examples
+## Learn More
 
-| Example | Shows |
-| --- | --- |
-| [Struct query](examples/query.cpp) | Connect, execute, map rows and disconnect |
-| [Parameters](examples/prepared.cpp) | Reusable statements and borrowed inputs |
-| [Primitive values](examples/primitives.cpp) | Individual fields, views and NULL |
-| [Streaming](examples/stream.cpp) | Incremental rows and explicit draining |
-| [Pooling](examples/pool.cpp) | Scoped checkout and automatic return |
-| [Blocking](examples/blocking.cpp) | Synchronous calls |
-| [Batch outcomes](examples/batch.cpp) | Ordered commands and SQL errors |
-| [TLS](examples/tls.cpp) | Private CA configuration |
-| [Migrations](examples/migrations/main.cpp) | Per-file schema changes |
+- [Examples](examples/README.md)
+- [Usage](docs/usage.md): parameters, streaming, pooling, security and limits
+- [Migrations](../database/docs/migrations.md)
 
-## Contracts
-
-TLS verifies certificates and hostnames by default. Use one connection per
-concurrent operation, or a pool. Drain outstanding Tasks and handles before
-destroying a connection; `disconnect()` performs graceful shutdown.
-
-Experimental, not production-certified or a full native C API replacement.
-[Detailed APIs, security, lifetimes and limits](docs/usage.md) |
-[Qualification and benchmarks](docs/usage.md#qualification-and-benchmarks) |
-[Migration guide](../database/docs/migrations.md).
+The client is experimental and doesn't cover everything in MySQL's C API.

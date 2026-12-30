@@ -1,9 +1,7 @@
 # PostgreSQL
 
-Native PostgreSQL wire-protocol client. Include `<weave/postgres.hpp>` and link
-`weave::postgres`; no libpq or Runtime dependency.
-
-## Struct Queries
+A native PostgreSQL client. It doesn't use libpq or need a Runtime. Include `<weave/postgres.hpp>` and link
+`weave::postgres`.
 
 ```cpp
 #include <weave/postgres.hpp>
@@ -27,10 +25,16 @@ weave::Task<void> example(weave::pg::Options options)
 }
 ```
 
-Member names select matching columns automatically; no registration is needed.
-These shortcuts return owning values, not views into a temporary result.
-SQL and arguments are captured when the call is made. The connection is borrowed
-until the Task is dropped or drained. Query and decode errors propagate through the Task.
+Struct members are matched to columns by name, so there is nothing to register.
+
+## Choose A Query
+
+| Call | Returns | Rows |
+| --- | --- | --- |
+| `query_one<T>(sql, args...)` | `T` | Exactly one |
+| `query_optional<T>(sql, args...)` | `std::optional<T>` | None or one |
+| `scalar<T>(sql, args...)` | One value | Exactly one, with one column |
+| `execute(sql, params(...))` | Every row | Any number |
 
 ```cpp
 auto shipment = co_await db.query_optional<Shipment>("SELECT id, recipient FROM shipments WHERE id = $1", id);
@@ -38,46 +42,34 @@ auto count = co_await db.scalar<weave::i64>("SELECT count(*) FROM shipments WHER
 auto rows = co_await db.execute("SELECT * FROM shipments WHERE id > $1", weave::pg::params(id));
 ```
 
-`query_one<T>` requires one row; `scalar<T>` also requires a single column.
-`query_optional<T>` accepts records or scalars and returns an empty optional for
-no row. All three reject multiple rows; they do not silently add a LIMIT.
-Use `query_optional<std::optional<int>>` for separate missing-row and SQL NULL states.
-For multiple rows or borrowed `string_view` fields, keep the result of `execute`
-alive and check each synchronous `row.as<T>()`.
+- The first three fail if there are too many rows. They don't add a `LIMIT`.
+- Convert rows from `execute` with `row.as<T>()`, and check each result.
+- Arguments are sent separately from the SQL, so they are safe from injection. `nullptr` and empty
+  optionals become NULL.
+- If PostgreSQL can't work out an argument's type, cast it in the SQL: `$1::bigint`.
 
-Parameters travel separately from SQL. Text is owned, numbers and booleans bind
-as text with server-inferred types, and empty optionals, `nullopt` and `nullptr`
-bind SQL NULL. Cast placeholders in SQL when inference needs help, or supply a
-`pg::Parameter` for an explicit type OID or binary format.
+## Connect
 
-Pass connection settings in `Options` and run the Task with
-[Context or Runtime](../io/README.md). The query needs no application tables.
-[Complete program and connection setup](examples/README.md).
+```cpp
+auto options = weave::pg::Options::parse(
+  "postgresql://app@db.example/app?sslmode=verify-full&sslrootcert=ca.pem");
+```
 
-## More Examples
+- **TLS is required and verified by default.** libpq is less strict, so an existing connection string may
+  need a trusted CA.
+- `Options::parse` ignores `PG*` environment variables and password files. `Options::load` reads them.
+- One connection runs one query at a time. Use a [pool](docs/usage.md#pooling) for more.
+- Finish every query before you destroy its connection.
 
-| Example | Shows |
-| --- | --- |
-| [Struct query](examples/queries/simple_struct.cpp) | Connect, execute, map rows and disconnect |
-| [Parameters](examples/queries/borrowed.cpp) | Prepared statements, borrowed inputs and caller-buffer COPY |
-| [Primitive values](examples/queries/primitives.cpp) | Individual fields, views and NULL |
-| [Cached mapping](examples/queries/struct.cpp) | Reusable column binding and text/binary results |
-| [Column aliases](examples/queries/shared_mapping.cpp) | Explicit mappings when member and column names differ |
-| [Pooling](examples/connections/pool.cpp) | Scoped checkout and automatic return |
-| [Migrations](examples/migrations/main.cpp) | Per-file schema changes |
+## Learn More
 
-## Contracts
+- [Examples](examples/README.md)
+- [Usage](docs/usage.md): prepared statements, pooling, streaming and COPY
+- [Connections](docs/connections.md): configuration, TLS, passwords, OAuth, Kerberos and failover
+- [Results and diagnostics](docs/observability.md): conversion, errors, notifications and tracing
+- [Advanced](docs/advanced.md): pipelines, portals, replication and large objects
+- [Migrations](../database/docs/migrations.md)
+- [Coming from libpq](docs/api-audit.md)
+- [Benchmarks](benchmarks/README.md)
 
-TLS verifies certificates and hostnames by default. Use one connection per
-concurrent operation, or a pool. Drain outstanding Tasks and handles before
-destroying a connection; `disconnect()` performs graceful shutdown.
-
-Experimental, not production-certified, independently security audited or a
-drop-in libpq replacement. OpenSSL Crypto and ICU provide authentication primitives.
-[Detailed APIs and lifetimes](docs/usage.md) |
-[Configuration and authentication](docs/connections.md) |
-[Streaming, pipelines and COPY](docs/usage.md#streaming-and-copy) |
-[Results and diagnostics](docs/observability.md) |
-[API mapping](docs/api-audit.md) |
-[Qualification](../../development/testing/README.md) |
-[Benchmarks](benchmarks/README.md).
+The client is experimental and hasn't had an independent security audit.
