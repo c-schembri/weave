@@ -2,6 +2,7 @@
 
 #include "secret.hpp"
 #include <weave/json.hpp>
+#include <variant>
 #include <map>
 
 namespace weave::pg::detail {

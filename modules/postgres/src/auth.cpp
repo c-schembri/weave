@@ -5,6 +5,7 @@
 #include <openssl/rand.h>
 #include <unicode/usprep.h>
 #include <unicode/ustring.h>
+#include <charconv>
 #include <array>
 #include <map>
 #include <algorithm>

@@ -2,7 +2,6 @@
 
 #include <weave/postgres/connection.hpp>
 #include <concepts>
-#include <functional>
 #include <type_traits>
 
 namespace weave::pg {
@@ -47,7 +46,7 @@ template <class T, class F>
 Task<T> run_transaction(Connection &connection, Task<void> begin, F body)
 {
   co_await std::move(begin);
-  auto result = co_await as_result(std::invoke(body, connection));
+  auto result = co_await as_result(weave::detail::invoke(body, connection));
   if (result) {
     auto committed = co_await as_result(TransactionAccess::commit(connection));
     if (!committed) {

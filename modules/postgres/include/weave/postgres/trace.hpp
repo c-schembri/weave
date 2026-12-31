@@ -1,7 +1,7 @@
 #pragma once
 
 #include <weave/types.hpp>
-#include <functional>
+#include <weave/core/detail/function.hpp>
 #include <span>
 #include <cstddef>
 
@@ -33,7 +33,7 @@ struct TraceMessage {
 };
 
 /// Owned inline noexcept observer; its message and payload span are borrowed for one invocation.
-using TraceHandler = std::move_only_function<void(const TraceMessage &) noexcept>;
+using TraceHandler = weave::detail::MoveFunction<void(const TraceMessage &) noexcept>;
 
 /// Owned trace callback and bounded payload prefix policy; capture references must remain valid.
 struct Trace {

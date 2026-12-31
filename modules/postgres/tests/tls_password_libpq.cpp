@@ -1,5 +1,6 @@
 #include <libpq-fe.h>
 #include "tls_encrypted_certificates.hpp"
+#include <algorithm>
 #include <filesystem>
 #include <atomic>
 #include <cstdio>

@@ -2,9 +2,9 @@
 
 #include <weave/postgres/detail/value.hpp>
 #include <weave/database/next_row.hpp>
+#include <weave/core/detail/number.hpp>
 #include <weave/task.hpp>
 #include <bit>
-#include <charconv>
 #include <cmath>
 #include <limits>
 #include <optional>
@@ -144,11 +144,11 @@ struct Value {
           if (text.empty()) {
             return std::unexpected(make_error_code(DecodeError::invalid_value));
           }
-          auto decoded = std::from_chars(text.data(), text.data() + text.size(), number);
-          if (decoded.ec == std::errc::result_out_of_range) {
+          const auto error = weave::detail::parse_number(text, number);
+          if (error == std::errc::result_out_of_range) {
             return std::unexpected(make_error_code(DecodeError::out_of_range));
           }
-          if (decoded.ec != std::errc{} || decoded.ptr != text.data() + text.size()) {
+          if (error != std::errc{}) {
             return std::unexpected(make_error_code(DecodeError::invalid_value));
           }
         }
@@ -185,11 +185,11 @@ struct Value {
           if (text.empty()) {
             return std::unexpected(make_error_code(DecodeError::invalid_value));
           }
-          auto decoded = std::from_chars(text.data(), text.data() + text.size(), number);
-          if (decoded.ec == std::errc::result_out_of_range) {
+          const auto error = weave::detail::parse_number(text, number);
+          if (error == std::errc::result_out_of_range) {
             return std::unexpected(make_error_code(DecodeError::out_of_range));
           }
-          if (decoded.ec != std::errc{} || decoded.ptr != text.data() + text.size()) {
+          if (error != std::errc{}) {
             return std::unexpected(make_error_code(DecodeError::invalid_value));
           }
         }
@@ -210,8 +210,7 @@ struct Value {
       return std::unexpected(std::make_error_code(std::errc::invalid_argument));
     }
     T value{};
-    auto parsed = std::from_chars(data->data(), data->data() + data->size(), value);
-    if (parsed.ec != std::errc{} || parsed.ptr != data->data() + data->size()) {
+    if (weave::detail::parse_number(std::string_view{*data}, value) != std::errc{}) {
       return std::unexpected(std::make_error_code(std::errc::invalid_argument));
     }
     return value;

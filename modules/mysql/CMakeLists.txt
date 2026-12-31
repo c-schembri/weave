@@ -2,6 +2,7 @@ find_package(OpenSSL 3.5 REQUIRED COMPONENTS Crypto)
 add_library(weave_mysql src/connection.cpp src/row.cpp src/pool.cpp src/blocking.cpp
   src/migration_compiler.cpp src/migrations.cpp)
 weave_module(mysql)
+weave_precompile(mysql <weave/mysql.hpp> <weave/timer.hpp> <algorithm> <charconv>)
 target_link_libraries(weave_mysql PUBLIC weave::database weave::tls PRIVATE OpenSSL::Crypto)
 target_link_libraries(weave_mysql PRIVATE $<BUILD_INTERFACE:weave_database_async>)
 

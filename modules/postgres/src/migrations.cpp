@@ -3,6 +3,7 @@
 #include <weave/timer.hpp>
 #include "migration_access.hpp"
 #include <openssl/evp.h>
+#include <variant>
 #include <algorithm>
 #include <charconv>
 #include <cmath>

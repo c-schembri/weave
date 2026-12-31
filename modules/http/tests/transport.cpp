@@ -2,6 +2,7 @@
 #include <weave/sync.hpp>
 #include <weave/timer.hpp>
 #include <doctest/doctest.h>
+#include <algorithm>
 #include <chrono>
 #include <cstring>
 #include <random>

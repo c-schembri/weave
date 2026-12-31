@@ -1,6 +1,8 @@
 #pragma once
 
 #include <weave/core/detail/frame_allocator.hpp>
+#include <weave/core/detail/invoke.hpp>
+#include <weave/core/detail/monostate.hpp>
 #include <weave/cancellation.hpp>
 #include <array>
 #include <coroutine>
@@ -10,12 +12,10 @@
 #include <concepts>
 #include <cstdio>
 #include <expected>
-#include <functional>
 #include <source_location>
 #include <system_error>
 #include <tuple>
 #include <type_traits>
-#include <variant>
 
 namespace weave {
 
@@ -89,9 +89,8 @@ inline void require(
 }
 
 template <class F>
-concept ErrorObserver = std::is_nothrow_move_constructible_v<F> && requires(F &observer, const Error &error) {
-  { std::invoke(observer, error) } noexcept -> std::same_as<void>;
-};
+concept ErrorObserver = std::is_nothrow_move_constructible_v<F> && std::is_nothrow_invocable_v<F &, const Error &> &&
+  std::same_as<std::invoke_result_t<F &, const Error &>, void>;
 
 struct Owner;
 struct TaskAccess;
@@ -666,7 +665,7 @@ Task<T> observe_error(Task<T> task, F observer)
 {
   auto result = co_await as_result(std::move(task));
   if (!result) {
-    std::invoke(observer, std::as_const(result).error());
+    detail::invoke(observer, std::as_const(result).error());
   }
 
   if (!result) {
@@ -935,15 +934,15 @@ Task<void> invoke_cleanup(F cleanup)
 {
   using Return = std::invoke_result_t<F &>;
   if constexpr (std::same_as<Return, Task<void>>) {
-    co_await std::invoke(cleanup);
+    co_await detail::invoke(cleanup);
   } else if constexpr (std::same_as<Return, Result<void>>) {
-    auto result = std::invoke(cleanup);
+    auto result = detail::invoke(cleanup);
     if (!result) {
       co_await fail(result.error());
     }
   } else {
     static_assert(std::same_as<Return, void>, "Cleanup must return void, Result<void> or Task<void>");
-    std::invoke(cleanup);
+    detail::invoke(cleanup);
   }
   co_return;
 }

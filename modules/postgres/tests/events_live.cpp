@@ -1,4 +1,5 @@
 #include <weave/postgres.hpp>
+#include <variant>
 #include <chrono>
 #if defined(WEAVE_POSTGRES_TEST_RUNTIME)
 #include <weave/runtime.hpp>

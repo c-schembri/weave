@@ -17,9 +17,9 @@ struct TcpServeClient {
 
   Task<void> operator()()
   {
-    auto result = co_await as_result(std::invoke(handler, std::move(client)));
+    auto result = co_await as_result(detail::invoke(handler, std::move(client)));
     if (!result) {
-      std::invoke(on_error, std::as_const(result).error());
+      detail::invoke(on_error, std::as_const(result).error());
     }
   }
 };

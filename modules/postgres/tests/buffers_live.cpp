@@ -4,6 +4,7 @@
 #include <weave/log.hpp>
 #include <weave/timer.hpp>
 #include "tls_certificates.hpp"
+#include <variant>
 #ifdef WEAVE_POSTGRES_TEST_RUNTIME
 #include "runtime_fixture.hpp"
 #endif

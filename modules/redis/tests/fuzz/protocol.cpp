@@ -3,6 +3,7 @@
 #include "../../src/sentinel_wire.hpp"
 #include "../memory_stream.hpp"
 #include <weave/io.hpp>
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 

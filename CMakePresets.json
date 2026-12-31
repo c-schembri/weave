@@ -48,7 +48,7 @@
       "name": "asan-postgres",
       "inherits": "windows-postgres",
       "binaryDir": "${sourceDir}/build/asan-postgres",
-      "cacheVariables": {"WEAVE_ENABLE_ASAN": "ON"}
+      "cacheVariables": {"WEAVE_ENABLE_ASAN": "ON", "CMAKE_DISABLE_PRECOMPILE_HEADERS": "ON"}
     },
     {
       "name": "asan-tls",
@@ -98,7 +98,7 @@
       "name": "linux-full-release",
       "inherits": "linux-full-debug",
       "binaryDir": "${sourceDir}/build/linux-full-release",
-      "cacheVariables": {"CMAKE_BUILD_TYPE": "Release"}
+      "cacheVariables": {"CMAKE_BUILD_TYPE": "Release", "CMAKE_DISABLE_PRECOMPILE_HEADERS": "ON"}
     },
     {
       "name": "linux-full-asan",

@@ -1,6 +1,7 @@
 #include "gss_pool.hpp"
 #include "gss_acceptor.hpp"
 #include <weave/io/context.hpp>
+#include <algorithm>
 #if defined(WEAVE_POSTGRES_TEST_RUNTIME)
 #include <weave/runtime.hpp>
 #endif

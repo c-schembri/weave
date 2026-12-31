@@ -1,6 +1,7 @@
 #include "echo.hpp"
 #include "clients.hpp"
 #include "measurement.hpp"
+#include <algorithm>
 #ifdef _WIN32
 #include "rio.hpp"
 #else

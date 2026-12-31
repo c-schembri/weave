@@ -2,6 +2,8 @@
 #include <weave/tls.hpp>
 #include <weave/channel.hpp>
 #include <weave/scope.hpp>
+#include <algorithm>
+#include <charconv>
 #include <chrono>
 #if defined(WEAVE_MYSQL_TEST_RUNTIME)
 #include <weave/runtime.hpp>

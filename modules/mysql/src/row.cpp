@@ -1,5 +1,6 @@
 #include <weave/mysql/row.hpp>
 #include <weave/database/selection.hpp>
+#include <charconv>
 #include <algorithm>
 #include <array>
 

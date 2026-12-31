@@ -3,6 +3,7 @@
 #include <weave/database/detail/migration_plan.hpp>
 #include <weave/database/detail/migration_manifest.hpp>
 #include <doctest/doctest.h>
+#include <variant>
 
 namespace db = weave::db;
 namespace schema = weave::db::schema;

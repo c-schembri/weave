@@ -1,5 +1,6 @@
 #include "migration_compiler.hpp"
 #include <weave/database/detail/migration_plan.hpp>
+#include <variant>
 #include <algorithm>
 #include <cmath>
 #include <charconv>

@@ -2,6 +2,8 @@
 #include "oauth_http.hpp"
 #include "oauth_device.hpp"
 #include "oauth_json_types.hpp"
+#include <algorithm>
+#include <variant>
 #include <cstddef>
 
 namespace weave::pg::detail {

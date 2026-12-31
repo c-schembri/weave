@@ -1,5 +1,7 @@
 #include <weave/redis/connection.hpp>
 #include "numbers.hpp"
+#include <charconv>
+#include <cmath>
 #include <algorithm>
 #include <iterator>
 

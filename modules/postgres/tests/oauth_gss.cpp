@@ -2,6 +2,7 @@
 #include <weave/io.hpp>
 #include <weave/port.hpp>
 #include <weave/log.hpp>
+#include <algorithm>
 #include <chrono>
 #if defined(WEAVE_POSTGRES_TEST_RUNTIME)
 #include <weave/runtime.hpp>

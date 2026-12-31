@@ -5,6 +5,8 @@
 #include <weave/io/detail/context_access.hpp>
 #include <openssl/evp.h>
 #include <openssl/crypto.h>
+#include <variant>
+#include <cmath>
 #include <algorithm>
 #include <atomic>
 #include <cstring>

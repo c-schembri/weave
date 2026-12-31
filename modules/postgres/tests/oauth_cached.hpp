@@ -1,5 +1,7 @@
 #pragma once
 
+#include <algorithm>
+
 #if defined(WEAVE_POSTGRES_TEST_RUNTIME)
 #include <weave/runtime.hpp>
 #endif

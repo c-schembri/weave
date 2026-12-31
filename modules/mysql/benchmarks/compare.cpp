@@ -3,6 +3,7 @@
 #include <weave/channel.hpp>
 #include <weave/port.hpp>
 #include <mysql.h>
+#include <charconv>
 #include <algorithm>
 #include <atomic>
 #include <barrier>

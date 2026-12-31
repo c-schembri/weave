@@ -28,9 +28,11 @@ class SourceLayoutTests(unittest.TestCase):
                     self.assertTrue((document.parent / path).exists(), "Missing local documentation target")
 
     def test_public_headers_avoid_slow_standard_headers(self):
-        slow = r"#include <(chrono|format|filesystem|iostream|sstream|fstream|iomanip|locale|regex|random|future)>"
-        # The first two fall back to the full header when a standard library has no small one.
-        allowed = {"core/detail/chrono.hpp", "core/detail/format.hpp", "postgres/large_object_file.hpp"}
+        slow = r"#include <(chrono|format|filesystem|iostream|sstream|fstream|iomanip|locale|regex|random|future|functional|charconv|algorithm)>"
+        # The first three fall back to the full header when a standard library has no small one.
+        # Only the drivers' own sources include migration_plan.hpp.
+        allowed = {"core/detail/chrono.hpp", "core/detail/format.hpp", "core/detail/invoke.hpp",
+                   "database/detail/migration_plan.hpp", "postgres/large_object_file.hpp"}
         headers = [ROOT / "modules" / "core" / "umbrella" / "weave"]
         for path in (ROOT / "modules").rglob("*.hpp"):
             parts = path.relative_to(ROOT / "modules").parts

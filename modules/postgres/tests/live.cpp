@@ -8,6 +8,7 @@
 #include "pipeline_live.hpp"
 #include "replication_live.hpp"
 #include "authentication_live.hpp"
+#include <algorithm>
 #include <filesystem>
 #include <cstdio>
 #include <iostream>

@@ -1,9 +1,9 @@
 #pragma once
 
 #include <weave/mysql/error.hpp>
+#include <weave/core/detail/number.hpp>
 #include <weave/task.hpp>
 #include <weave/database/detail/result_storage.hpp>
-#include <charconv>
 #include <cmath>
 #include <optional>
 #include <memory>
@@ -246,11 +246,11 @@ public:
         }
 
         T value{};
-        auto parsed = std::from_chars(text.data(), text.data() + text.size(), value);
-        if (parsed.ec == std::errc::result_out_of_range) {
+        const auto error = weave::detail::parse_number(text, value);
+        if (error == std::errc::result_out_of_range) {
           return std::unexpected(make_error_code(ClientError::out_of_range));
         }
-        if (parsed.ec != std::errc{} || parsed.ptr != text.data() + text.size()) {
+        if (error != std::errc{}) {
           return std::unexpected(make_error_code(ClientError::invalid_value));
         }
         if constexpr (std::floating_point<T>) {

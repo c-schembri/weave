@@ -3,7 +3,7 @@
 #include <weave/task.hpp>
 #include <weave/types.hpp>
 #include <weave/tls/context.hpp>
-#include <functional>
+#include <weave/core/detail/function.hpp>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -121,11 +121,12 @@ class OAuthProvider {
 
 public:
   /// Acquire asynchronously from an owned request; return an owned token or task error.
-  using Factory = std::move_only_function<Task<OAuthToken>(OAuthRequest) const noexcept>;
+  using Factory = weave::detail::MoveFunction<Task<OAuthToken>(OAuthRequest) const noexcept>;
   /// Present/approve an owned device prompt asynchronously; cancellation must be cooperative.
-  using DeviceHandler = std::move_only_function<Task<void>(OAuthDevicePrompt) const noexcept>;
+  using DeviceHandler = weave::detail::MoveFunction<Task<void>(OAuthDevicePrompt) const noexcept>;
   /// Memory-only synchronous cache lookup; request is borrowed for the invocation only.
-  using CacheLookup = std::move_only_function<Result<std::optional<OAuthToken>>(const OAuthRequest &) const noexcept>;
+  using CacheLookup = weave::detail::MoveFunction<Result<std::optional<OAuthToken>>(const OAuthRequest &)
+      const noexcept>;
 
   /// Own factory/cache callbacks in shared state; reject invalid callbacks without starting acquisition.
   [[nodiscard]] static Result<OAuthProvider> create(Factory factory, CacheLookup cached = {});

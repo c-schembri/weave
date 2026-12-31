@@ -4,7 +4,6 @@
 #include <array>
 #include <concepts>
 #include <cstddef>
-#include <functional>
 #include <span>
 #include <type_traits>
 #include <utility>
@@ -24,7 +23,7 @@ struct TcpDataHandler {
   {
     std::array<std::byte, BufferSize> buffer;
     while (auto received = co_await client.read(buffer)) {
-      co_await std::invoke(handler, client, std::span<const std::byte>{buffer}.first(received));
+      co_await detail::invoke(handler, client, std::span<const std::byte>{buffer}.first(received));
     }
   }
 };

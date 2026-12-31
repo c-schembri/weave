@@ -3,6 +3,7 @@
 #include "gss.hpp"
 #include "secret.hpp"
 #include <openssl/crypto.h>
+#include <charconv>
 #include <algorithm>
 #include <array>
 #include <map>

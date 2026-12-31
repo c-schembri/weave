@@ -4,6 +4,7 @@
 #include <weave/scope.hpp>
 #include <weave/io/detail/context_access.hpp>
 #include <openssl/crypto.h>
+#include <variant>
 #include <algorithm>
 #include <array>
 #include <atomic>

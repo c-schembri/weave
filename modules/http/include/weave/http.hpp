@@ -2,9 +2,9 @@
 
 #include <weave/tls.hpp>
 #include <weave/core/detail/chrono.hpp>
-#include <charconv>
+#include <weave/core/detail/function.hpp>
+#include <weave/core/detail/number.hpp>
 #include <span>
-#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -69,10 +69,7 @@ void add_query_fields(Query &out, std::string_view name, T &&value, Rest &&...re
   if constexpr (std::same_as<U, bool>) {
     text = value ? "true" : "false";
   } else if constexpr (std::is_arithmetic_v<U>) {
-    char buffer[64];
-    auto result = std::to_chars(buffer, buffer + sizeof(buffer), value);
-    weave::detail::require(result.ec == std::errc{});
-    text.assign(buffer, result.ptr);
+    text = weave::detail::number_text(value);
   } else {
     static_assert(std::convertible_to<T, std::string_view>, "Expected text, a number or a boolean query value");
     if constexpr (std::is_pointer_v<U>) {
@@ -103,10 +100,10 @@ Query query(Args &&...args)
 }
 
 /// Fill a borrowed buffer asynchronously; return zero at EOF. Never retain the span.
-using BodySource = std::function<Task<std::size_t>(std::span<std::byte>)>;
+using BodySource = weave::detail::CopyFunction<Task<std::size_t>(std::span<std::byte>)>;
 
 /// Consume borrowed response bytes before returning. Failure aborts this exchange.
-using BodySink = std::function<Task<void>(std::span<const std::byte>)>;
+using BodySink = weave::detail::CopyFunction<Task<void>(std::span<const std::byte>)>;
 
 /// Supply an origin-form target including the query. Use either body or source.
 /// The client assigns authority and version. Servers receive these from the wire.
@@ -198,7 +195,7 @@ struct Event {
 
 /// Produce events lazily until nullopt. Own the callback, not its reference captures.
 /// The producer must cooperate with cancellation and own any state used after handler return.
-Response events(std::function<Task<std::optional<Event>>()> next);
+Response events(weave::detail::CopyFunction<Task<std::optional<Event>>()> next);
 
 /// Immutable snapshot for serving a trusted, explicitly chosen file. Copies share the snapshot.
 class StaticFile {
@@ -325,11 +322,11 @@ Task<Response> get(std::string url, Query fields, Headers headers = {});
 Task<Response> post(std::string url, std::string body, Headers headers = {});
 
 /// The request reference is valid only until the handler Task finishes.
-using Handler = std::move_only_function<Task<Response>(Request &)>;
+using Handler = weave::detail::MoveFunction<Task<Response>(Request &)>;
 
 /// A filter may return a response directly or await next(request) once. Both references
 /// are borrowed for the call only. Do not move, replace or retain the next handler.
-using Middleware = std::move_only_function<Task<Response>(Request &, Handler &)>;
+using Middleware = weave::detail::MoveFunction<Task<Response>(Request &, Handler &)>;
 
 /// Move-only handler for literal paths and :name segments. Configure before serving;
 /// callbacks are owned, their reference captures are not. Different connections may
@@ -388,7 +385,7 @@ struct ServerOptions {
   CancelToken drain;
   /// Optional listener observer for isolated connection failures. It may run concurrently;
   /// captured references must outlive the server. Never throw from this callback.
-  std::function<void(std::error_code)> on_error;
+  weave::detail::CopyFunction<void(std::error_code)> on_error;
 };
 
 /// Borrow a pre-bound listener until completion. A drain request leaves it open.

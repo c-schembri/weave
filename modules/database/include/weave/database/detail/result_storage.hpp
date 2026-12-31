@@ -2,13 +2,11 @@
 
 #include <weave/task.hpp>
 #include <atomic>
-#include <algorithm>
 #include <cstddef>
 #include <concepts>
 #include <cstring>
 #include <cstdlib>
 #include <weave/core/detail/format.hpp>
-#include <functional>
 #include <limits>
 #include <memory>
 #include <mutex>
@@ -220,7 +218,7 @@ public:
   {
     require(heap.allocate != nullptr && heap.deallocate != nullptr);
     require(alignment && (alignment & (alignment - 1)) == 0);
-    alignment = std::max({alignment, alignof(ResultStorage), alignof(Block)});
+    alignment = (std::max)((std::max)(alignment, alignof(ResultStorage)), alignof(Block));
     const auto control = aligned_size(sizeof(ResultStorage), alignment);
     const auto offset = aligned_size(sizeof(Block) + sizeof(Block *), alignment);
     const auto maximum = std::numeric_limits<std::size_t>::max();
@@ -292,7 +290,7 @@ public:
   void *allocate(std::size_t size, std::size_t alignment)
   {
     require(alignment && (alignment & (alignment - 1)) == 0);
-    alignment = std::max(alignment, alignof(Block));
+    alignment = (std::max)(alignment, alignof(Block));
     retain();
     std::lock_guard lock{mutex_};
     return shareable(size, alignment) ? allocate_shared(size, alignment) : allocate_dedicated(size, alignment);
@@ -636,7 +634,7 @@ public:
 
   friend bool operator==(const ResultList &left, const std::vector<T> &right)
   {
-    return std::ranges::equal(left, right);
+    return left.size() == right.size() && std::equal(left.begin(), left.end(), right.begin());
   }
 };
 

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "peer.hpp"
+#include <algorithm>
 #include <limits>
 #include <cmath>
 

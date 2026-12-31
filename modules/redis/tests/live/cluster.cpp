@@ -1,4 +1,5 @@
 #include "client.hpp"
+#include <algorithm>
 
 namespace live {
 

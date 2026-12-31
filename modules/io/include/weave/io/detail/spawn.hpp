@@ -1,7 +1,6 @@
 #pragma once
 
 #include <weave/io/join_handle.hpp>
-#include <functional>
 
 namespace weave::detail {
 
@@ -23,14 +22,14 @@ template <class F>
   requires std::invocable<F &, Context &>
 auto invoke_factory(F &factory, Context &context) -> std::invoke_result_t<F &, Context &>
 {
-  return std::invoke(factory, context);
+  return detail::invoke(factory, context);
 }
 
 template <class F>
   requires(!std::invocable<F &, Context &> && std::invocable<F &>)
 auto invoke_factory(F &factory, Context &) -> std::invoke_result_t<F &>
 {
-  return std::invoke(factory);
+  return detail::invoke(factory);
 }
 
 template <class T>
@@ -105,7 +104,7 @@ struct SpawnTask : Base, JoinState<SpawnResult<F>> {
 
   void report_error(const Error &error) noexcept
   {
-    std::invoke(*error_handler, error);
+    detail::invoke(*error_handler, error);
   }
 
   static void start(void *state) noexcept

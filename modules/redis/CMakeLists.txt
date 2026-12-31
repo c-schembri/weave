@@ -2,6 +2,7 @@ find_package(OpenSSL 3.5 REQUIRED COMPONENTS Crypto)
 add_library(weave_redis src/connection.cpp src/commands.cpp src/blocking.cpp
   src/pubsub.cpp src/cluster.cpp src/sentinel.cpp src/pool.cpp)
 weave_module(redis)
+weave_precompile(redis <weave/redis.hpp> <weave/timer.hpp> <algorithm> <charconv>)
 target_link_libraries(weave_redis PUBLIC weave::tls weave::database
   PRIVATE OpenSSL::Crypto "$<BUILD_INTERFACE:weave_database_async>")
 

@@ -2,7 +2,7 @@
 
 #include <weave/task.hpp>
 #include <weave/types.hpp>
-#include <functional>
+#include <weave/core/detail/function.hpp>
 #include <memory>
 #include <string_view>
 
@@ -45,6 +45,6 @@ struct Event {
 
 /// Owned noexcept lifecycle callback. Captured references are not owned; destruction notifications
 /// cannot undo destruction. Return errors for fallible lifecycle setup/copy operations.
-using EventHandler = std::move_only_function<Result<void>(Event &) noexcept>;
+using EventHandler = weave::detail::MoveFunction<Result<void>(Event &) noexcept>;
 
 } // namespace weave::pg

@@ -10,11 +10,10 @@
 #include <weave/postgres/trace.hpp>
 #include <weave/postgres/events.hpp>
 #include <weave/postgres/detail/result_storage.hpp>
-#include <charconv>
+#include <weave/core/detail/function.hpp>
 #include <bit>
 #include <memory>
 #include <variant>
-#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -457,7 +456,7 @@ struct ConnectionReport {
 
 /// Owned noexcept callback; its diagnostic argument is borrowed for the invocation only.
 /// Runs inline during protocol processing; do not re-enter conflicting session operations.
-using NoticeHandler = std::move_only_function<void(const Diagnostic &) noexcept>;
+using NoticeHandler = weave::detail::MoveFunction<void(const Diagnostic &) noexcept>;
 
 /// Wire result classification; row_chunk is partial delivery, not final command success.
 enum class ResultKind {
@@ -593,7 +592,7 @@ struct Notification {
 };
 
 /// Owned inline noexcept observer; notification is borrowed for this invocation only.
-using NotificationHandler = std::move_only_function<void(const Notification &) noexcept>;
+using NotificationHandler = weave::detail::MoveFunction<void(const Notification &) noexcept>;
 
 namespace detail {
 
@@ -945,7 +944,7 @@ class Connection {
     co_await connection.start_rows(std::move(sql));
     while (auto row = co_await connection.read_row()) {
       const auto &columns = connection.row_columns();
-      co_await std::invoke(handler, std::as_const(columns), *row);
+      co_await weave::detail::invoke(handler, std::as_const(columns), *row);
     }
 
     cleanup.completed = true;

@@ -2,6 +2,7 @@
 
 #include <weave/postgres/connection.hpp>
 #include <weave/postgres/detail/row_shape.hpp>
+#include <weave/core/detail/number.hpp>
 #include <weave/database/record.hpp>
 #include <weave/database/selection.hpp>
 
@@ -22,10 +23,7 @@ Parameter bind_parameter(T &&value)
   } else if constexpr (std::same_as<U, bool>) {
     return {.data = value ? "true" : "false"};
   } else if constexpr (primitive_value<U> && std::is_arithmetic_v<U>) {
-    char buffer[64];
-    auto converted = std::to_chars(buffer, buffer + sizeof(buffer), value);
-    weave::detail::require(converted.ec == std::errc{});
-    return {.data = std::string(buffer, converted.ptr)};
+    return {.data = weave::detail::number_text(value)};
   } else {
     static_assert(std::convertible_to<T, std::string_view>, "Expected a PostgreSQL parameter or text value");
     if constexpr (std::is_pointer_v<U>) {

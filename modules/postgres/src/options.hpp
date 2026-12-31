@@ -1,6 +1,7 @@
 #pragma once
 
 #include <weave/postgres/connection.hpp>
+#include <functional>
 #include <map>
 #include "secret.hpp"
 

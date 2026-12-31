@@ -65,7 +65,10 @@ target_precompile_headers(my_app PRIVATE <weave>)
 
 - Add other headers that most of your files use, such as `<chrono>`, to the same line.
 - Weave's headers avoid the slowest standard headers. Include `<chrono>` yourself for literals such as `10s`,
-  dates or `system_clock`, and `<format>` for `std::format`.
+  dates or `system_clock`, `<format>` for `std::format`, and `<algorithm>`, `<charconv>` or `<functional>` when you
+  use them.
+- Weave precompiles its own headers while it builds, which never affects your targets. Configure with
+  `-DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON` to turn that off.
 - JSON is the slowest module to compile, because the bundled Glaze library is all headers. Without precompiling,
   keep JSON code in as few source files as you can.
 

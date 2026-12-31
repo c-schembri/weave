@@ -31,6 +31,13 @@ function(weave_module name)
     DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/weave")
 endfunction()
 
+# Compile headers that most of a module's sources need only once. Private, so consumers never see it.
+# Modules with one or two sources don't use it, because it would cost more than it saves.
+function(weave_precompile name)
+  list(TRANSFORM ARGN REPLACE "(.+)" "$<$<COMPILE_LANGUAGE:CXX>:\\1>" OUTPUT_VARIABLE headers)
+  target_precompile_headers(weave_${name} PRIVATE ${headers})
+endfunction()
+
 function(weave_add_test target)
   add_executable(${target} ${ARGN})
   target_link_libraries(${target} PRIVATE doctest::doctest)

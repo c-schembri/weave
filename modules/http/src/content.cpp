@@ -74,7 +74,7 @@ bool parse_range_header(std::string_view value, Range &range)
 }
 
 struct EventSource {
-  std::function<Task<std::optional<Event>>()> next;
+  weave::detail::CopyFunction<Task<std::optional<Event>>()> next;
   std::string pending;
   std::size_t offset = 0;
 
@@ -315,7 +315,7 @@ Result<Header> set_cookie(std::string name, std::string value, bool secure, std:
   return result;
 }
 
-Response events(std::function<Task<std::optional<Event>>()> next)
+Response events(weave::detail::CopyFunction<Task<std::optional<Event>>()> next)
 {
   Response response;
   response.headers = {{"content-type", "text/event-stream"}, {"cache-control", "no-cache"}};

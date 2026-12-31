@@ -1,4 +1,5 @@
 #include "gss_stream.hpp"
+#include <variant>
 #include <cstring>
 
 namespace weave::pg::detail {

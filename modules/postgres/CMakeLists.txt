@@ -5,6 +5,7 @@ add_library(weave_postgres src/wire.cpp src/row.cpp src/diagnostic.cpp src/resul
   src/oauth_json.cpp src/oauth_url.cpp src/oauth_http.cpp src/oauth_device.cpp src/events.cpp src/ldap.cpp src/pool.cpp
   src/migrations.cpp src/conditions.cpp src/transaction.cpp)
 weave_module(postgres)
+weave_precompile(postgres <weave/postgres.hpp> <weave/timer.hpp> <algorithm> <charconv>)
 target_link_libraries(weave_postgres PRIVATE weave::json)
 set(WEAVE_POSTGRES_SYSCONFDIR "${CMAKE_INSTALL_FULL_SYSCONFDIR}" CACHE PATH
   "Compiled-in PostgreSQL service directory; empty disables automatic system-file discovery")

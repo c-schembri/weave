@@ -6,9 +6,9 @@
 #include <string>
 #include <vector>
 #include <weave/core/detail/chrono.hpp>
+#include <weave/core/detail/function.hpp>
 #include <span>
 #include <optional>
-#include <functional>
 #include <string_view>
 
 namespace weave {
@@ -166,7 +166,7 @@ class TlsPasswordProvider {
 public:
   /// Invoked synchronously by the key loader; path/URI is borrowed for this invocation only.
   /// Copies share the const callable; callers synchronize mutable captured state.
-  using Handler = std::move_only_function<Result<std::string>(std::string_view private_key_file) const noexcept>;
+  using Handler = detail::MoveFunction<Result<std::string>(std::string_view private_key_file) const noexcept>;
 
   /// Consume a noexcept handler or return a validation/setup error. No stdin fallback on failure.
   [[nodiscard]] static Result<TlsPasswordProvider> create(Handler handler);

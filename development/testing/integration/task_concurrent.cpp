@@ -4,6 +4,7 @@
 #include "async_echo_peer.hpp"
 #include "runtime_fixture.hpp"
 #include "native_errors.hpp"
+#include <algorithm>
 
 namespace test_task_concurrent {
 

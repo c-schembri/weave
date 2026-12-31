@@ -1,4 +1,5 @@
 #include "oauth.hpp"
+#include <algorithm>
 
 namespace weave::pg::detail {
 

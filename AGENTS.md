@@ -66,10 +66,14 @@ These rules apply everywhere. **Before changing an area below, read its own rule
   - It stays in `modules/core/umbrella`, because it can't sit beside the `weave/` folder.
   - Examples and docs use it. Library sources, tests and benchmarks use focused headers.
 - Public headers compile on their own and contain no operating system, OpenSSL, ICU or libpq types.
-- Keep public headers fast to compile. They never include `<chrono>`, `<format>`, `<filesystem>` or stream headers;
-  use `weave/core/detail/chrono.hpp` and `weave/core/detail/format.hpp`, and put code that needs the full headers in
-  a source file. The layout test checks this. Files that use `10s`, dates or `std::format` include those headers
-  themselves.
+- Keep public headers fast to compile. The layout test checks the first rule:
+  - They never include `<chrono>`, `<format>`, `<filesystem>`, `<functional>`, `<charconv>`, `<algorithm>` or stream
+    headers. Use `chrono`, `format`, `function`, `invoke` and `number` from `weave/core/detail/`.
+  - Include `<variant>` only where a public type is a `std::variant`. `monostate.hpp` covers `std::monostate`.
+  - Put code that isn't a template in a source file, and add an `extern template` for the usual instantiation.
+  - Files that use `10s`, dates or `std::format` include those headers themselves.
+- Modules with many sources use `weave_precompile`. Sources still include what they use: the `linux-full-release` and
+  `asan-postgres` presets build without precompiled headers to check that.
 - Installed template code goes in `<name>/detail/`. Private headers stay in `src/` and are never installed.
 - Platform code goes in the owner's `src/windows/` and `src/linux/`.
 - Tests, examples and benchmarks are opt-in for consumers. A library-only build fetches nothing. Example and

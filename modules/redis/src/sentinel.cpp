@@ -2,6 +2,7 @@
 #include <weave/io.hpp>
 #include <weave/timer.hpp>
 #include <weave/io/detail/context_access.hpp>
+#include <algorithm>
 #include <atomic>
 #include <type_traits>
 #include "sentinel_wire.hpp"

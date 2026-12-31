@@ -1,5 +1,8 @@
 #include "wire.hpp"
 #include "row_schema.hpp"
+#include <algorithm>
+#include <charconv>
+#include <variant>
 #include <array>
 #include <cstring>
 

@@ -41,6 +41,7 @@
 #error Public header leaked Windows headers
 #endif
 
+#include <variant>
 #include <array>
 #include <cstdio>
 #include <cstdlib>

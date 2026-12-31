@@ -2,7 +2,6 @@
 
 #include <weave/postgres/detail/result_storage.hpp>
 #include <weave/core/detail/format.hpp>
-#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>

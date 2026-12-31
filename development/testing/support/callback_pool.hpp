@@ -1,5 +1,6 @@
 #pragma once
 #include "callback_clients.hpp"
+#include <algorithm>
 #include <future>
 #include <memory>
 #include <optional>

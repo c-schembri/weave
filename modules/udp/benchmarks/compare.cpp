@@ -1,5 +1,6 @@
 #include "echo.hpp"
 #include "benchmark_affinity.hpp"
+#include <algorithm>
 
 namespace {
 
@@ -82,7 +83,8 @@ void load(unsigned short port, std::size_t bytes, std::size_t window, experiment
   }
   std::sort(rtts.begin(), rtts.end());
   std::printf(
-    R"({"server_mask":%llu,"client_mask":%llu,"seconds":%.9f,"echoes":%zu,"p50_us":%.3f,"p99_us":%.3f})" "\n",
+    R"({"server_mask":%llu,"client_mask":%llu,"seconds":%.9f,"echoes":%zu,"p50_us":%.3f,"p99_us":%.3f})"
+    "\n",
     static_cast<unsigned long long>(masks.peer),
     static_cast<unsigned long long>(masks.client),
     elapsed,

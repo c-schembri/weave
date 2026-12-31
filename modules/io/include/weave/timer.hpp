@@ -2,7 +2,6 @@
 
 #include <weave/task.hpp>
 #include <weave/core/detail/chrono.hpp>
-#include <cmath>
 
 namespace weave {
 
@@ -12,28 +11,10 @@ namespace weave {
 
 namespace detail {
 
-template <class Rep, class Period>
-Result<std::chrono::steady_clock::time_point> deadline_after(std::chrono::duration<Rep, Period> duration) noexcept
-{
-  using Clock = std::chrono::steady_clock;
-  using Ticks = std::chrono::duration<long double, Clock::period>;
-  const auto ticks = std::ceil(Ticks(duration).count());
-  if (std::isnan(ticks)) {
-    return std::unexpected(std::make_error_code(std::errc::invalid_argument));
-  }
-  const auto now = Clock::now();
-  if (ticks <= 0) {
-    return now;
-  }
-  if (ticks >= static_cast<long double>(Clock::duration::max().count())) {
-    return Clock::time_point::max();
-  }
-  const auto delay = Clock::duration{static_cast<Clock::rep>(ticks)};
-  if (now > Clock::time_point::max() - delay) {
-    return Clock::time_point::max();
-  }
-  return now + delay;
-}
+using ClockTicks = std::chrono::duration<long double, std::chrono::steady_clock::period>;
+
+// Round up, stop at the clock's maximum and reject NaN.
+Result<std::chrono::steady_clock::time_point> deadline_after(ClockTicks duration) noexcept;
 
 } // namespace detail
 

@@ -16,71 +16,9 @@ class TaskScope {
   detail::Posted *waiting_ = nullptr;
   bool closing_ = false;
 
-  static void finished(void *state, Result<void> result) noexcept
-  {
-    auto &scope = *static_cast<TaskScope *>(state);
-    detail::Posted *waiting = nullptr;
-    {
-      std::lock_guard lock(scope.mutex_);
-      detail::require(scope.active_ != 0);
-      if (!scope.error_ && !result) {
-        scope.error_.emplace(result.error());
-      }
-      if (--scope.active_ == 0) {
-        waiting = std::exchange(scope.waiting_, nullptr);
-      }
-    }
-    if (waiting) {
-      detail::post(*waiting->target, *waiting);
-    }
-  }
-
-  struct Drain {
-    TaskScope &scope;
-    detail::Posted event{};
-
-    bool await_ready() const noexcept
-    {
-      return false;
-    }
-
-    bool await_suspend(std::coroutine_handle<> continuation) noexcept
-    {
-      detail::require(detail::current_context != nullptr, "a TaskScope needs a running Context");
-      event.target = detail::current_context;
-      event.executor = detail::current_executor;
-      event.state = continuation.address();
-      event.invoke = [](void *address) noexcept {
-        std::coroutine_handle<>::from_address(address).resume();
-      };
-      std::lock_guard lock(scope.mutex_);
-      scope.closing_ = true;
-      detail::require(scope.waiting_ == nullptr);
-      if (scope.active_ == 0) {
-        return false;
-      }
-      scope.waiting_ = &event;
-      return true;
-    }
-
-    Result<void> await_resume() noexcept
-    {
-      std::lock_guard lock(scope.mutex_);
-      detail::require(scope.active_ == 0);
-      if (scope.error_) {
-        return std::unexpected(*scope.error_);
-      }
-      return {};
-    }
-  };
-
-  static Task<void> drain(TaskScope &scope)
-  {
-    auto result = co_await Drain{scope};
-    if (!result) {
-      co_await fail(result.error());
-    }
-  }
+  struct Drain;
+  static void finished(void *state, Result<void> result) noexcept;
+  static Task<void> drain(TaskScope &scope);
 
 public:
   TaskScope() = default;
@@ -105,12 +43,7 @@ public:
 
   /// Close further submission and await all accepted children, returning their recorded failure if any.
   /// Shielded from caller cancellation so cleanup cannot bypass draining; only one join waiter is allowed.
-  Task<void> join()
-  {
-    auto task = drain(*this);
-    detail::TaskAccess::bind(task, {});
-    return task;
-  }
+  Task<void> join();
 
   /// Own a child factory through completion and submit using active execution; returns a join handle.
   /// Requires an open scope. Children use this scope's token; referenced captures remain caller-owned.
@@ -222,7 +155,7 @@ Task<void> scope(F body)
   };
 
   std::stop_callback callback(parent.native_token(), CancelChildren{&children});
-  auto operation = std::invoke(body, children);
+  auto operation = detail::invoke(body, children);
   detail::TaskAccess::bind(operation, children.token());
   co_await detail::RetainedTask<void>{operation};
   // Retain the body frame until children drain, including its failed await chain.

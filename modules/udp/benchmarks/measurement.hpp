@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
 #ifdef _WIN32
 #include "benchmark_affinity.hpp"

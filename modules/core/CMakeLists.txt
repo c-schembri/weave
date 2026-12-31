@@ -1,4 +1,4 @@
-add_library(weave_core STATIC src/log.cpp)
+add_library(weave_core STATIC src/log.cpp src/number.cpp)
 weave_module(core)
 target_compile_features(weave_core PUBLIC cxx_std_23)
 # <weave> cannot sit beside the weave/ header directory, so it has a directory of its own.
@@ -24,6 +24,7 @@ if(WEAVE_ENABLE_ASAN)
 endif()
 if(WEAVE_BUILD_TESTS)
   find_package(Threads REQUIRED)
-  weave_add_test(weave_core_tests tests/task.cpp tests/frame_allocator.cpp tests/log.cpp tests/port.cpp tests/stream.cpp)
+  weave_add_test(weave_core_tests tests/task.cpp tests/frame_allocator.cpp tests/log.cpp tests/port.cpp tests/stream.cpp
+    tests/function.cpp tests/number.cpp)
   target_link_libraries(weave_core_tests PRIVATE weave::core Threads::Threads)
 endif()

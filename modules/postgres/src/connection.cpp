@@ -17,6 +17,8 @@
 #include <weave/local.hpp>
 #include <openssl/crypto.h>
 #include <openssl/rand.h>
+#include <charconv>
+#include <functional>
 #include <array>
 #include <algorithm>
 #include <atomic>
