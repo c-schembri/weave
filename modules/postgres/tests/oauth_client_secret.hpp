@@ -1,6 +1,7 @@
 #pragma once
 
 #include "options.hpp"
+#include <filesystem>
 #if defined(WEAVE_POSTGRES_TEST_LIBPQ)
 #include <libpq-fe.h>
 #endif

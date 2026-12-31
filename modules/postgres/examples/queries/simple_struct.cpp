@@ -14,7 +14,7 @@ static weave::Task<void> example(weave::pg::Options options)
   auto shipments = co_await db.query_all<Shipment>("SELECT 42 AS id, 'Ada' AS recipient");
 
   for (const auto &shipment : shipments) {
-    WEAVE_LOG_INFO("Shipment %lld for %s", static_cast<long long>(shipment.id), shipment.recipient.c_str());
+    WEAVE_LOG_INFO("Shipment {} for {}", shipment.id, shipment.recipient);
   }
 
   co_await db.disconnect();
@@ -29,7 +29,7 @@ int main(int argc, char **argv)
 
   auto options = weave::pg::Options::load(argc == 2 ? argv[1] : "");
   if (!options) {
-    return weave::report_error(options.error());
+    return weave::report_error(options);
   }
 
   return weave::run_main(example(std::move(*options)));

@@ -8,7 +8,7 @@ static weave::Task<void> borrower(weave::redis::Pool &pool, std::string key, std
   co_await db->set(key, std::move(value));
   auto recipient = co_await db->get(std::move(key));
   if (recipient) {
-    WEAVE_LOG_INFO("Recipient: %s", recipient->c_str());
+    WEAVE_LOG_INFO("Recipient: {}", *recipient);
   }
 }
 

@@ -1,4 +1,5 @@
 #include <weave/postgres.hpp>
+#include <chrono>
 #if defined(WEAVE_POSTGRES_TEST_RUNTIME)
 #include <weave/runtime.hpp>
 #endif
@@ -18,7 +19,7 @@ static_assert(!std::constructible_from<pg::NotificationHandler, decltype([](cons
 static void check(bool value, std::source_location where = std::source_location::current())
 {
   if (!value) {
-    WEAVE_LOG_ERROR("Notification: %s:%u", where.file_name(), where.line());
+    WEAVE_LOG_ERROR("Notification: {}:{}", where.file_name(), where.line());
     std::abort();
   }
 }
@@ -279,7 +280,7 @@ int main(int argc, char **argv)
     for (auto &job : jobs) {
       auto result = std::move(job).get();
       if (!result) {
-        return weave::report_error(result.error());
+        return weave::report_error(result);
       }
     }
   }
@@ -290,8 +291,8 @@ int main(int argc, char **argv)
     auto operation = dispatch(options, mode);
     auto result = ctx->run(weave::timeout(10s, std::move(operation)));
     if (!result) {
-      return weave::report_error(result.error());
+      return weave::report_error(result);
     }
   }
-  WEAVE_LOG_INFO("Notification mode %s passed", mode.c_str());
+  WEAVE_LOG_INFO("Notification mode {} passed", mode);
 }

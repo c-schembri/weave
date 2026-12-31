@@ -58,7 +58,7 @@ int main(int argc, char **argv)
 
   auto ctx = weave::Context::create();
   if (!ctx) {
-    return weave::report_error(ctx.error());
+    return weave::report_error(ctx);
   }
 
   weave::pg::Options options;
@@ -115,7 +115,7 @@ int main(int argc, char **argv)
         "scram_client_key=Codc/xpog7iN42jX2M/Kzb0EYyzwnhS38XdLARZUmGc= "
         "scram_server_key=2MBPkZDzn+Pg6MZjW44WbB3uM/DpW2q3cpTa0wpqb8g=");
       if (!parsed) {
-        return weave::report_error(parsed.error());
+        return weave::report_error(parsed);
       }
       options = std::move(*parsed);
       options.port = *port;
@@ -125,7 +125,7 @@ int main(int argc, char **argv)
   if (!options.plaintext) {
     auto tls = weave::TlsContext::client({.ca_file = certificates.ca});
     if (!tls) {
-      return weave::report_error(tls.error());
+      return weave::report_error(tls);
     }
 
     options.tls = *tls;
@@ -147,5 +147,5 @@ int main(int argc, char **argv)
     "keys_changed_salt"};
   bool expected_failure = std::ranges::find(successful_modes, mode) == successful_modes.end();
   auto result = ctx->run(check(std::move(options), expected_failure));
-  return result ? 0 : weave::report_error(result.error());
+  return result ? 0 : weave::report_error(result);
 }

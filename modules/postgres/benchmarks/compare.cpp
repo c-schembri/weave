@@ -614,11 +614,11 @@ static int result_memory(const Configuration &configuration)
   if (configuration.library == "weave") {
     auto ctx = weave::Context::create();
     if (!ctx) {
-      return weave::report_error(ctx.error());
+      return weave::report_error(ctx);
     }
     auto result = ctx->run(weave_memory(configuration, metrics, query));
     if (!result) {
-      return weave::report_error(result.error());
+      return weave::report_error(result);
     }
     retained = *result;
   } else {
@@ -717,7 +717,7 @@ int main(int argc, char **argv)
     auto credentials = weave::TlsContext::client(
       {.ca_file = configuration.ca, .min_version = weave::TlsVersion::tls13, .max_version = weave::TlsVersion::tls13});
     if (!credentials) {
-      return weave::report_error(credentials.error());
+      return weave::report_error(credentials);
     }
 
     configuration.database.tls = *credentials;
@@ -733,12 +733,12 @@ int main(int argc, char **argv)
   if (configuration.library != "libpq") {
     auto ctx = weave::Context::create();
     if (!ctx) {
-      return weave::report_error(ctx.error());
+      return weave::report_error(ctx);
     }
 
     auto result = ctx->run(weave_loop(configuration, metrics));
     if (!result) {
-      return weave::report_error(result.error());
+      return weave::report_error(result);
     }
   } else if (!pq_loop(configuration, metrics)) {
     return 1;

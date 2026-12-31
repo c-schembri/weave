@@ -4,7 +4,6 @@
 #include <span>
 #include <cstddef>
 #include <limits>
-#include <ranges>
 #include <type_traits>
 
 namespace weave {

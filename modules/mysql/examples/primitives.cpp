@@ -16,12 +16,8 @@ static weave::Task<void> query(weave::u16 port)
     auto recipient = co_await row["recipient"].unwrap_as<std::string_view>();
     auto notes = co_await row["notes"].unwrap_as<std::optional<std::string_view>>();
 
-    WEAVE_LOG_INFO("%lld: %.1f kg, delivered=%d", static_cast<long long>(id), weight, delivered);
-    WEAVE_LOG_INFO(
-      "Recipient: %.*s, notes present=%d",
-      static_cast<int>(recipient.size()),
-      recipient.data(),
-      notes.has_value());
+    WEAVE_LOG_INFO("{}: {:.1f} kg, delivered={}", id, weight, delivered);
+    WEAVE_LOG_INFO("Recipient: {}, notes present={}", recipient, notes.has_value());
   }
 
   co_await db.disconnect();

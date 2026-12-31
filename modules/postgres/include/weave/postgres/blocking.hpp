@@ -214,7 +214,7 @@ public:
   /// Own SQL and start single-row delivery; consume read_row() to completion.
   Result<void> start_rows(std::string sql);
   /// Block for a retained row; nullopt means ReadyForQuery completion, errors remain checked.
-  Result<std::optional<Row>> read_row();
+  Result<db::NextRow<Row>> read_row();
   /// Borrow active streaming schema until session/schema replacement or destruction.
   const std::vector<Column> &row_columns() const noexcept;
   /// Bind a session/transaction-scoped portal from owned inputs and return its description.

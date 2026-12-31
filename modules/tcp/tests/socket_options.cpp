@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 #include <weave/tcp.hpp>
+#include <chrono>
 #include <array>
 #include <limits>
 #include <utility>

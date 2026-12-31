@@ -55,6 +55,7 @@ struct Filter {
 } // namespace
 
 struct Router::State {
+  std::error_code failure;
   std::vector<Route> routes;
   std::vector<Filter> filters;
 
@@ -143,7 +144,7 @@ Router::Router() : state_(std::make_unique<State>())
 Router::Router(Router &&) noexcept = default;
 Router::~Router() = default;
 
-Result<void> Router::add(std::string method, std::string pattern, Handler handler)
+Result<void> Router::insert(std::string method, std::string pattern, Handler handler)
 {
   const auto invalid = std::unexpected(std::make_error_code(std::errc::invalid_argument));
   if (!state_ || !handler || !detail::valid_method(method) || !detail::valid_target(pattern) || pattern.contains('?')) {
@@ -177,36 +178,77 @@ Result<void> Router::add(std::string method, std::string pattern, Handler handle
   return {};
 }
 
-Result<void> Router::get(std::string pattern, Handler handler)
+void Router::record(const Result<void> &registered) noexcept
+{
+  if (!registered && state_ && !state_->failure) {
+    state_->failure = registered.error();
+  }
+}
+
+Router &Router::add(std::string method, std::string pattern, Handler handler)
+{
+  record(insert(std::move(method), std::move(pattern), std::move(handler)));
+  return *this;
+}
+
+Router &Router::get(std::string pattern, Handler handler)
 {
   return add("GET", std::move(pattern), std::move(handler));
 }
 
-Result<void> Router::post(std::string pattern, Handler handler)
+Router &Router::post(std::string pattern, Handler handler)
 {
   return add("POST", std::move(pattern), std::move(handler));
 }
 
-Result<void> Router::use(Middleware middleware)
+Router &Router::use(Middleware middleware)
 {
   if (!state_ || !middleware) {
-    return std::unexpected(std::make_error_code(std::errc::invalid_argument));
+    record(std::unexpected(std::make_error_code(std::errc::invalid_argument)));
+    return *this;
   }
 
   auto next = [state = state_.get(), index = state_->filters.size() + 1](Request &request) {
     return state->invoke(index, request);
   };
   state_->filters.push_back({std::move(middleware), std::move(next)});
+  return *this;
+}
+
+Result<void> Router::check() const noexcept
+{
+  if (!state_) {
+    return std::unexpected(std::make_error_code(std::errc::invalid_argument));
+  }
+  if (state_->failure) {
+    return std::unexpected(state_->failure);
+  }
   return {};
 }
 
 Task<Response> Router::operator()(Request &request)
 {
-  if (!state_) {
-    co_await fail(std::errc::invalid_argument);
-  }
+  co_await unwrap(check());
   request.params.clear();
   co_return co_await state_->invoke(0, request);
+}
+
+Task<void> serve(TcpListener &listener, Router router, ServerOptions options)
+{
+  co_await unwrap(router.check());
+  co_await serve(listener, Handler(std::move(router)), std::move(options));
+}
+
+Task<void> serve_connection(TcpStream stream, Router router, ServerOptions options)
+{
+  co_await unwrap(router.check());
+  co_await serve_connection(std::move(stream), Handler(std::move(router)), std::move(options));
+}
+
+Task<void> serve(std::string address, u16 port, Router router, ServerOptions options)
+{
+  co_await unwrap(router.check());
+  co_await serve(std::move(address), port, Handler(std::move(router)), std::move(options));
 }
 
 } // namespace weave::http

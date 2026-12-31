@@ -6,7 +6,7 @@
 static weave::Task<void> serve(weave::u16 port)
 {
   auto listener = co_await weave::tcp::listen("127.0.0.1", port);
-  WEAVE_LOG_INFO("Weave echo: 127.0.0.1:%u", static_cast<unsigned>(listener.local_port()));
+  WEAVE_LOG_INFO("Weave echo: 127.0.0.1:{}", listener.local_port());
 
   co_await weave::tcp::serve(
     listener,
@@ -15,7 +15,7 @@ static weave::Task<void> serve(weave::u16 port)
     }),
     {.no_delay = true},
     [](std::error_code error) noexcept {
-      WEAVE_LOG_ERROR("Client: %s", error.message().c_str());
+      WEAVE_LOG_ERROR("Client: {}", error);
     });
 }
 

@@ -1,6 +1,5 @@
 #include <weave>
 #include <array>
-#include <cstdio>
 
 struct Column {
   std::string_view name;
@@ -22,8 +21,8 @@ int main()
     return std::unexpected(std::make_error_code(error));
   });
   if (!indices) {
-    return weave::report_error(indices.error());
+    return weave::report_error(indices);
   }
 
-  std::printf("id: column %zu, recipient: column %zu\n", (*indices)[0], (*indices)[1]);
+  WEAVE_LOG_INFO("id: column {}, recipient: column {}", (*indices)[0], (*indices)[1]);
 }

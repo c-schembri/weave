@@ -4,6 +4,7 @@
 #include <weave/port.hpp>
 #include <weave/log.hpp>
 #include "credential_allocations.hpp"
+#include <chrono>
 #include <algorithm>
 #include <array>
 #include <cstdio>
@@ -147,7 +148,7 @@ int main(int argc, char **argv)
   check(ctx.has_value());
   auto result = ctx->run(weave::timeout(10s, exercise(*ctx, options, argv[2])));
   if (!result) {
-    return weave::report_error(result.error());
+    return weave::report_error(result);
   }
   std::printf("Password session controls passed: %u checks\n", checks);
 }

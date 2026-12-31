@@ -1,4 +1,5 @@
 #include <weave/postgres.hpp>
+#include <chrono>
 #if defined(WEAVE_POSTGRES_TEST_RUNTIME)
 #include <weave/runtime.hpp>
 #endif
@@ -18,7 +19,7 @@ static void check(bool value, std::source_location location = std::source_locati
 {
   ++checks;
   if (!value) {
-    WEAVE_LOG_ERROR("Live lifecycle control failed at line %u", location.line());
+    WEAVE_LOG_ERROR("Live lifecycle control failed at line {}", location.line());
     std::exit(1);
   }
 }
@@ -188,7 +189,7 @@ static weave::Task<pg::ResultSet> observe(pg::Options options, std::shared_ptr<C
 static void verify(weave::Result<pg::ResultSet> result, const std::shared_ptr<Counts> &counts)
 {
   if (!result) {
-    static_cast<void>(weave::report_error(result.error()));
+    static_cast<void>(weave::report_error(result));
     std::abort();
   }
   check(counts->closed == 1 && counts->created + counts->copied == counts->destroyed + 1);

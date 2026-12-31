@@ -46,8 +46,7 @@ int main()
 
 Not here yet: WebSocket, HTTP/3, gRPC, Kafka and [more](docs/features.md#planned).
 
-`#include <weave>` brings in every module you link. To compile faster, include only what a file uses, such
-as `<weave/tcp.hpp>`.
+`#include <weave>` brings in every module you link. Precompile it, as below, and rebuilds stay fast.
 
 ## Add It To Your Project
 
@@ -58,6 +57,7 @@ set(WEAVE_MODULES "http;runtime" CACHE STRING "" FORCE)
 add_subdirectory(external/weave)
 
 target_link_libraries(my_app PRIVATE weave::http weave::runtime)
+target_precompile_headers(my_app PRIVATE <weave>)
 ```
 
 TLS, HTTP and the database clients also need OpenSSL and a few other packages.

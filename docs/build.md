@@ -55,6 +55,20 @@ Weave builds the modules you list and whatever they depend on.
 
 If CMake can't find a dependency, set `OPENSSL_ROOT_DIR`, `ICU_ROOT` or `ZLIB_ROOT`.
 
+## Keep Your Builds Fast
+
+Precompile `<weave>` in your own targets, so an edit doesn't read every header again:
+
+```cmake
+target_precompile_headers(my_app PRIVATE <weave>)
+```
+
+- Add other headers that most of your files use, such as `<chrono>`, to the same line.
+- Weave's headers avoid the slowest standard headers. Include `<chrono>` yourself for literals such as `10s`,
+  dates or `system_clock`, and `<format>` for `std::format`.
+- JSON is the slowest module to compile, because the bundled Glaze library is all headers. Without precompiling,
+  keep JSON code in as few source files as you can.
+
 ## Install
 
 ```sh

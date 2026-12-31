@@ -10,7 +10,7 @@ static weave::Task<void> example(weave::redis::Options options)
   auto receive = [&]() -> weave::Task<void> {
     auto message = co_await subscription.next();
     if (message) {
-      WEAVE_LOG_INFO("%s: %s", message->channel.c_str(), message->payload.c_str());
+      WEAVE_LOG_INFO("{}: {}", message->channel, message->payload);
     }
   };
   auto publish = [&]() -> weave::Task<void> {

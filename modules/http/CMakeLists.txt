@@ -34,6 +34,10 @@ configure_file(${h2}/includes/nghttp2/nghttp2ver.h.in private/nghttp2/nghttp2ver
 file(GLOB h2_sources CONFIGURE_DEPENDS "${h2}/*.c")
 add_library(weave_http_nghttp2 OBJECT ${h2_sources})
 set_target_properties(weave_http_nghttp2 PROPERTIES POSITION_INDEPENDENT_CODE ON C_VISIBILITY_PRESET hidden)
+# Small files that never change here: compiling them together leaves the cores free for the rest of the build.
+set_target_properties(weave_http_nghttp2 PROPERTIES UNITY_BUILD ON UNITY_BUILD_BATCH_SIZE 0)
+# Repeats a table name from another file.
+set_source_files_properties(${h2}/nghttp2_http.c PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON)
 target_compile_features(weave_http_nghttp2 PRIVATE c_std_11)
 foreach(target IN ITEMS weave_http_nghttp2 weave_http)
   target_include_directories(${target} PRIVATE ${h2}/includes "${CMAKE_CURRENT_BINARY_DIR}/private")

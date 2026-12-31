@@ -1,7 +1,7 @@
 #pragma once
 
 #include <weave/types.hpp>
-#include <chrono>
+#include <weave/core/detail/chrono.hpp>
 #include <optional>
 #include <string>
 #include <utility>

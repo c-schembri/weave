@@ -1,4 +1,5 @@
 #include <weave/postgres.hpp>
+#include <chrono>
 #if defined(WEAVE_POSTGRES_TEST_RUNTIME)
 #include <weave/runtime.hpp>
 #endif
@@ -151,7 +152,7 @@ int main()
   for (const auto &profile : profiles) {
     auto result = ctx->run(weave::timeout(30s, session(profile)));
     if (!result) {
-      return weave::report_error(result.error());
+      return weave::report_error(result);
     }
     blocking(profile);
   }
@@ -169,7 +170,7 @@ int main()
     for (auto &job : jobs) {
       auto result = std::move(job).get();
       if (!result) {
-        return weave::report_error(result.error());
+        return weave::report_error(result);
       }
     }
   }

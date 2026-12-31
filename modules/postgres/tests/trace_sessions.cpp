@@ -1,4 +1,5 @@
 #include <weave/postgres.hpp>
+#include <chrono>
 #if defined(WEAVE_POSTGRES_TEST_RUNTIME)
 #include <weave/runtime.hpp>
 #endif
@@ -15,7 +16,7 @@ using namespace std::chrono_literals;
 static void check(bool value, const char *message)
 {
   if (!value) {
-    WEAVE_LOG_ERROR("Trace session: %s", message);
+    WEAVE_LOG_ERROR("Trace session: {}", message);
     std::abort();
   }
 }
@@ -202,7 +203,7 @@ int main(int argc, char **argv)
     check(bool(ctx), "Context");
     auto result = ctx->run(weave::timeout(15s, asynchronous(options)));
     if (!result) {
-      return weave::report_error(result.error());
+      return weave::report_error(result);
     }
   }
 #if defined(WEAVE_POSTGRES_TEST_RUNTIME)
@@ -220,7 +221,7 @@ int main(int argc, char **argv)
     for (auto &job : jobs) {
       auto result = std::move(job).get();
       if (!result) {
-        return weave::report_error(result.error());
+        return weave::report_error(result);
       }
     }
   } else {
@@ -231,5 +232,5 @@ int main(int argc, char **argv)
     check(false, "Runtime mode requires the Runtime module");
   }
 #endif
-  WEAVE_LOG_INFO("Trace mode %s passed", mode.c_str());
+  WEAVE_LOG_INFO("Trace mode {} passed", mode);
 }

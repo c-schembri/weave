@@ -1,5 +1,6 @@
 #include <weave/http.hpp>
 #include <weave/timer.hpp>
+#include <chrono>
 #ifdef WEAVE_HTTP_TEST_JSON
 #include <weave/http/json.hpp>
 #endif
@@ -99,6 +100,68 @@ static Task<void> browse(http::ClientOptions options)
   co_await client.close();
 }
 
+TEST_CASE("A router keeps its first registration error and serve reports it before listening")
+{
+  struct Case {
+    void (*setup)(http::Router &);
+    std::errc error;
+  };
+
+  const Case cases[] = {
+    {[](http::Router &router) {
+       router.get("/users/:other", current);
+     },
+      std::errc::file_exists},
+    {[](http::Router &router) {
+       router.get("/users/:id/:id", current);
+     },
+      std::errc::invalid_argument},
+    {[](http::Router &router) {
+       router.add("BAD METHOD", "/users", show);
+     },
+      std::errc::invalid_argument},
+    {[](http::Router &router) {
+       router.get("/users?name=x", show);
+     },
+      std::errc::invalid_argument},
+    {[](http::Router &router) {
+       router.get("/users/:", show);
+     },
+      std::errc::invalid_argument},
+    {[](http::Router &router) {
+       router.use({});
+     },
+      std::errc::invalid_argument}};
+
+  auto ctx = Context::create();
+  REQUIRE(bool(ctx));
+  if (!ctx) {
+    return;
+  }
+
+  for (const auto &item : cases) {
+    http::Router router;
+    router.get("/users/:id", show);
+    CHECK(bool(router.check()));
+    item.setup(router);
+    // Later registrations neither replace nor clear the first error.
+    router.get("/ok", current).get("/ok", current).get("bad", current);
+    auto checked = router.check();
+    CHECK((!checked && checked.error() == item.error));
+
+    // An address nothing can listen on proves the router is checked first.
+    auto served = ctx->run(http::serve("not an address", 0, std::move(router)));
+    CHECK((!served && served.error() == item.error));
+    CHECK(!router.check());
+  }
+
+  http::Router direct;
+  direct.get("missing slash", show);
+  http::Request request;
+  auto handled = ctx->run(direct(request));
+  CHECK((!handled && handled.error() == std::errc::invalid_argument));
+}
+
 TEST_CASE("Routing, parameters, middleware and POST use the same API over HTTP/1.1 and HTTP/2")
 {
   auto ctx = Context::create();
@@ -110,18 +173,13 @@ TEST_CASE("Routing, parameters, middleware and POST use the same API over HTTP/1
   constexpr http::Version versions[] = {http::Version::http1, http::Version::http2};
   for (auto version : versions) {
     http::Router router;
-    CHECK(bool(router.use(observe)));
-    CHECK(bool(router.use(authorize)));
-    CHECK(bool(router.get("/users/:id", show)));
-    CHECK(bool(router.get("/users/me", current)));
-    CHECK(bool(router.post("/users", create)));
-    CHECK(bool(router.post("/users/:id", create)));
-    CHECK(!router.get("/users/:other", current));
-    CHECK(!router.get("/users/:id/:id", current));
-    CHECK(!router.add("BAD METHOD", "/users", show));
-    CHECK(!router.get("/users?name=x", show));
-    CHECK(!router.get("/users/:", show));
-    CHECK(!router.use({}));
+    router.use(observe);
+    router.use(authorize);
+    router.get("/users/:id", show);
+    router.get("/users/me", current);
+    router.post("/users", create);
+    router.post("/users/:id", create);
+    CHECK(bool(router.check()));
 
     auto listener = tcp::listen(*ctx, "127.0.0.1", 0);
     REQUIRE(bool(listener));
@@ -160,7 +218,7 @@ TEST_CASE("One-shot POST uses the URL path, supplied headers and body")
     return;
   }
   http::Router router;
-  CHECK(bool(router.post("/users", create)));
+  router.post("/users", create);
   auto url = "http://127.0.0.1:" + std::to_string(listener->local_port()) + "/users";
   auto pair = when_all(serve_router(*listener, std::move(router), http::Version::http1), submit_once(std::move(url)));
   CHECK(bool(ctx->run(timeout(3s, std::move(pair)))));
@@ -237,7 +295,7 @@ TEST_CASE("Glaze JSON is captured before suspension and decoding retains native 
     return;
   }
   http::Router router;
-  CHECK(bool(router.post("/users", save_user)));
+  router.post("/users", save_user);
   http::ClientOptions options;
   options.base_url = "http://127.0.0.1:" + std::to_string(listener->local_port());
   options.version = http::Version::http2;

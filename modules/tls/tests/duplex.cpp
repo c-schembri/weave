@@ -3,6 +3,7 @@
 #include <weave/channel.hpp>
 #include "tls_certificates.hpp"
 #include <doctest/doctest.h>
+#include <chrono>
 
 using namespace std::chrono_literals;
 

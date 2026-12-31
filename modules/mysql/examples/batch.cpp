@@ -14,9 +14,9 @@ static weave::Task<void> query(weave::u16 port)
   // A completed SQL error is an outcome; later commands still run. This is not a transaction.
   for (const auto &outcome : outcomes) {
     if (outcome.failure) {
-      WEAVE_LOG_ERROR("SQLSTATE %s: %s", outcome.failure->sqlstate.c_str(), outcome.failure->message.c_str());
+      WEAVE_LOG_ERROR("SQLSTATE {}: {}", outcome.failure->sqlstate, outcome.failure->message);
     } else {
-      WEAVE_LOG_INFO("Results: %zu", outcome.results.size());
+      WEAVE_LOG_INFO("Results: {}", outcome.results.size());
     }
   }
 

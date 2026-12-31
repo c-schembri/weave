@@ -12,7 +12,7 @@ static weave::Task<void> produce(weave::Channel<int> &channel)
 static weave::Task<void> consume(weave::Channel<int> &channel, int &total)
 {
   while (auto value = co_await channel.receive()) {
-    WEAVE_LOG_INFO("Received: %d", *value);
+    WEAVE_LOG_INFO("Received: {}", *value);
     total += *value;
   }
 }
@@ -23,7 +23,7 @@ static weave::Task<int> pipeline()
   int total = 0;
   co_await weave::when_all(produce(channel), consume(channel, total));
 
-  WEAVE_LOG_INFO("Total: %d", total);
+  WEAVE_LOG_INFO("Total: {}", total);
   co_return total == 36 ? 0 : 1;
 }
 

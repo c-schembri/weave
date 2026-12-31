@@ -7,7 +7,7 @@
 #include <concepts>
 #include <cstring>
 #include <cstdlib>
-#include <format>
+#include <weave/core/detail/format.hpp>
 #include <functional>
 #include <limits>
 #include <memory>
@@ -652,12 +652,12 @@ struct hash<weave::db::detail::ResultText> {
   }
 };
 
-template <>
-struct formatter<weave::db::detail::ResultText, char> : formatter<string_view, char> {
+template <same_as<char> Char>
+struct formatter<weave::db::detail::ResultText, Char> : formatter<string_view, Char> {
   template <class FormatContext>
   auto format(const weave::db::detail::ResultText &text, FormatContext &context) const
   {
-    return formatter<string_view, char>::format(string_view{text}, context);
+    return formatter<string_view, Char>::format(string_view{text}, context);
   }
 };
 

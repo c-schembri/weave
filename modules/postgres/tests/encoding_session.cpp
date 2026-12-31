@@ -12,7 +12,7 @@ namespace pg = weave::pg;
 static weave::Task<void> check(bool ok, std::source_location location = std::source_location::current())
 {
   if (!ok) {
-    WEAVE_LOG_ERROR("Encoding check %u", location.line());
+    WEAVE_LOG_ERROR("Encoding check {}", location.line());
     co_await weave::fail(std::errc::bad_message);
   }
 }
@@ -107,7 +107,7 @@ int main(int argc, char **argv)
   pg::Options options{.host = "127.0.0.1", .port = *port, .user = "test", .plaintext = true};
   if (mode == "blocking") {
     auto result = blocking(options);
-    return result ? 0 : weave::report_error(result.error());
+    return result ? 0 : weave::report_error(result);
   }
 #if defined(WEAVE_POSTGRES_TEST_RUNTIME)
   if (mode.ends_with("affine") || mode.ends_with("stealing")) {
@@ -116,20 +116,20 @@ int main(int argc, char **argv)
         .scheduler = mode.ends_with("affine") ? weave::Scheduler::worker_affine : weave::Scheduler::work_stealing,
         .io_layout = mode.starts_with("shared") ? weave::IoLayout::shared : weave::IoLayout::sharded});
     if (!runtime) {
-      return weave::report_error(runtime.error());
+      return weave::report_error(runtime);
     }
     std::vector<weave::JoinHandle<void>> jobs;
     for (weave::u32 index = 0; index < 32; ++index) {
       auto job = runtime->spawn(exercise(options, "normal"));
       if (!job) {
-        return weave::report_error(job.error());
+        return weave::report_error(job);
       }
       jobs.push_back(std::move(*job));
     }
     for (auto &job : jobs) {
       auto result = std::move(job).get();
       if (!result) {
-        return weave::report_error(result.error());
+        return weave::report_error(result);
       }
     }
     return 0;
@@ -137,8 +137,8 @@ int main(int argc, char **argv)
 #endif
   auto ctx = weave::Context::create();
   if (!ctx) {
-    return weave::report_error(ctx.error());
+    return weave::report_error(ctx);
   }
   auto result = ctx->run(exercise(options, mode));
-  return result ? 0 : weave::report_error(result.error());
+  return result ? 0 : weave::report_error(result);
 }

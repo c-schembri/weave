@@ -1,4 +1,5 @@
 #include <weave/postgres.hpp>
+#include <chrono>
 #if defined(WEAVE_POSTGRES_TEST_RUNTIME)
 #include <weave/runtime.hpp>
 #endif
@@ -214,7 +215,7 @@ int main()
   for (const auto &profile : profiles) {
     auto result = ctx->run(weave::timeout(20s, live(*ctx, profile, "O'Reilly\xc2\xadX\\new-password")));
     if (!result) {
-      return weave::report_error(result.error());
+      return weave::report_error(result);
     }
   }
   auto legacy = secured;
@@ -222,7 +223,7 @@ int main()
   legacy.channel_binding = pg::ChannelBinding::disable;
   legacy.allow_md5_password = true;
   if (auto result = ctx->run(weave::timeout(20s, legacy_changes(legacy))); !result) {
-    return weave::report_error(result.error());
+    return weave::report_error(result);
   }
 
   auto blocking = pg::BlockingConnection::connect(secured);
@@ -246,7 +247,7 @@ int main()
     for (auto &job : jobs) {
       auto result = std::move(job).get();
       if (!result) {
-        return weave::report_error(result.error());
+        return weave::report_error(result);
       }
     }
   }

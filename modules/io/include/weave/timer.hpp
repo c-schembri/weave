@@ -1,7 +1,7 @@
 #pragma once
 
 #include <weave/task.hpp>
-#include <chrono>
+#include <weave/core/detail/chrono.hpp>
 #include <cmath>
 
 namespace weave {

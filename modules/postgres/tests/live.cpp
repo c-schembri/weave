@@ -1,4 +1,5 @@
 #include <weave/postgres.hpp>
+#include <weave/postgres/large_object_file.hpp>
 #include <weave/io.hpp>
 #include <weave/log.hpp>
 #include <weave/timer.hpp>
@@ -7,6 +8,7 @@
 #include "pipeline_live.hpp"
 #include "replication_live.hpp"
 #include "authentication_live.hpp"
+#include <filesystem>
 #include <cstdio>
 #include <iostream>
 #include <thread>
@@ -992,7 +994,7 @@ int main()
   auto credentials = weave::TlsContext::client(
     {.ca_file = certificates.ca, .certificate_file = certificates.client, .private_key_file = certificates.client_key});
   if (!credentials) {
-    return weave::report_error(credentials.error());
+    return weave::report_error(credentials);
   }
 
   weave::pg::Options plain;
@@ -1010,15 +1012,15 @@ int main()
 
   auto ctx = weave::Context::create();
   if (!ctx) {
-    return weave::report_error(ctx.error());
+    return weave::report_error(ctx);
   }
 
   std::fprintf(stderr, "Qualification authentication: SCRAM-PLUS, MD5/password opt-ins and protocol bounds\n");
   if (auto result = ctx->run(fixture::authentication(secured)); !result) {
-    return weave::report_error(result.error());
+    return weave::report_error(result);
   }
   if (auto result = fixture::authentication_blocking(secured); !result) {
-    return weave::report_error(result.error());
+    return weave::report_error(result);
   }
 
   const std::array profiles{plain, secured};
@@ -1026,13 +1028,13 @@ int main()
     const char *transport = profile.plaintext ? "plaintext" : "mTLS";
     std::fprintf(stderr, "Qualification %s: protocol and configuration\n", transport);
     if (auto result = ctx->run(parsed_options(profile, certificates)); !result) {
-      return weave::report_error(result.error());
+      return weave::report_error(result);
     }
     if (auto result = ctx->run(loaded_options(profile, certificates)); !result) {
-      return weave::report_error(result.error());
+      return weave::report_error(result);
     }
     if (auto result = ctx->run(startup_diagnostic(profile)); !result) {
-      return weave::report_error(result.error());
+      return weave::report_error(result);
     }
     auto invalid = profile;
     invalid.database = "intentionally_missing_database";
@@ -1043,35 +1045,35 @@ int main()
     }
 
     if (auto result = ctx->run(probe(profile)); !result) {
-      return weave::report_error(result.error());
+      return weave::report_error(result);
     }
     if (auto result = ctx->run(fixture::pipeline_terminal(profile)); !result) {
-      return weave::report_error(result.error());
+      return weave::report_error(result);
     }
     if (auto result = ctx->run(weave::timeout(std::chrono::seconds{10}, fixture::replication(profile))); !result) {
-      return weave::report_error(result.error());
+      return weave::report_error(result);
     }
     if (auto result = ctx->run(
           weave::timeout(std::chrono::seconds{10}, fixture::replication_loaded(profile, certificates.directory)));
       !result) {
-      return weave::report_error(result.error());
+      return weave::report_error(result);
     }
     if (auto result = fixture::replication_blocking(profile); !result) {
-      return weave::report_error(result.error());
+      return weave::report_error(result);
     }
     std::fprintf(stderr, "Qualification %s: selection and reset\n", transport);
     if (auto result = ctx->run(connection_options(*ctx, profile, *standby_port, *client_address)); !result) {
-      return weave::report_error(result.error());
+      return weave::report_error(result);
     }
     if (auto result = ctx->run(balanced_connections(profile, *standby_port, *client_address)); !result) {
-      return weave::report_error(result.error());
+      return weave::report_error(result);
     }
     std::fprintf(stderr, "Qualification %s: blocking facade\n", transport);
     if (auto result = balanced_blocking(profile, *standby_port, *client_address); !result) {
-      return weave::report_error(result.error());
+      return weave::report_error(result);
     }
     if (auto result = blocking(profile, certificates.directory); !result) {
-      return weave::report_error(result.error());
+      return weave::report_error(result);
     }
   }
 
@@ -1083,10 +1085,10 @@ int main()
     local.required_peer_user = geteuid();
     std::fprintf(stderr, "Qualification local: pipeline, COPY, functions, large objects, cancellation and reset\n");
     if (auto result = ctx->run(weave::timeout(std::chrono::seconds{20}, probe(local))); !result) {
-      return weave::report_error(result.error());
+      return weave::report_error(result);
     }
     if (auto result = blocking(local, certificates.directory); !result) {
-      return weave::report_error(result.error());
+      return weave::report_error(result);
     }
 
 #if defined(WEAVE_TEST_RUNTIME)
@@ -1094,19 +1096,19 @@ int main()
     for (auto scheduler : local_schedulers) {
       auto runtime = weave::Runtime::create({.workers = 4, .scheduler = scheduler});
       if (!runtime) {
-        return weave::report_error(runtime.error());
+        return weave::report_error(runtime);
       }
       std::vector<weave::JoinHandle<void>> jobs;
       for (int index = 0; index < 16; ++index) {
         auto job = runtime->spawn(weave::timeout(std::chrono::seconds{20}, probe(local)));
         if (!job) {
-          return weave::report_error(job.error());
+          return weave::report_error(job);
         }
         jobs.push_back(std::move(*job));
       }
       for (auto &job : jobs) {
         if (auto result = std::move(job).get(); !result) {
-          return weave::report_error(result.error());
+          return weave::report_error(result);
         }
       }
     }
@@ -1119,10 +1121,10 @@ int main()
       std::fprintf(stderr, "Qualification blocking key profile %zu\n", index);
       auto options = key_options(profiles[index % profiles.size()], *client_key, *server_key, index);
       if (auto result = blocking(options, certificates.directory); !result) {
-        return weave::report_error(result.error());
+        return weave::report_error(result);
       }
       if (auto result = ctx->run(weave::timeout(std::chrono::seconds{20}, probe(std::move(options)))); !result) {
-        return weave::report_error(result.error());
+        return weave::report_error(result);
       }
     }
   }
@@ -1134,7 +1136,7 @@ int main()
     std::fprintf(stderr, "Qualification runtime %s: 64 clients\n", scheduler_name);
     auto runtime = weave::Runtime::create({.workers = 4, .scheduler = scheduler});
     if (!runtime) {
-      return weave::report_error(runtime.error());
+      return weave::report_error(runtime);
     }
 
     std::vector<weave::JoinHandle<void>> jobs;
@@ -1156,7 +1158,7 @@ int main()
         std::fprintf(stderr, "Runtime client %zu failed: %s\n", index, error.message().c_str());
       }));
       if (!job) {
-        return weave::report_error(job.error());
+        return weave::report_error(job);
       }
 
       jobs.push_back(std::move(*job));
@@ -1165,7 +1167,7 @@ int main()
     for (auto &job : jobs) {
       if (auto result = std::move(job).get(); !result) {
         std::fprintf(stderr, "Qualification runtime %s: join failed\n", scheduler_name);
-        return weave::report_error(result.error());
+        return weave::report_error(result);
       }
     }
 
@@ -1173,14 +1175,14 @@ int main()
     for (std::size_t index = 0; index < 8; ++index) {
       auto job = runtime->spawn(fixture::replication(profiles[index % profiles.size()]));
       if (!job) {
-        return weave::report_error(job.error());
+        return weave::report_error(job);
       }
 
       jobs.push_back(std::move(*job));
     }
     for (auto &job : jobs) {
       if (auto result = std::move(job).get(); !result) {
-        return weave::report_error(result.error());
+        return weave::report_error(result);
       }
     }
   }

@@ -2,6 +2,7 @@
 #include <weave/tcp.hpp>
 #include <weave/timer.hpp>
 #include "runtime_fixture.hpp"
+#include <chrono>
 #include <array>
 #include <atomic>
 #include <memory>

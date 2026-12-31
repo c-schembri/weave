@@ -10,7 +10,7 @@ static weave::Task<void> example(weave::redis::ClusterOptions options)
   co_await cluster.set(key, "Ada");
   auto recipient = co_await cluster.get(key);
   if (recipient) {
-    WEAVE_LOG_INFO("Recipient: %s", recipient->c_str());
+    WEAVE_LOG_INFO("Recipient: {}", *recipient);
   }
 
   co_await cluster.disconnect();

@@ -1,5 +1,6 @@
 #define SECURITY_WIN32
 #include <weave/postgres.hpp>
+#include <chrono>
 #if defined(WEAVE_POSTGRES_TEST_RUNTIME)
 #include <weave/runtime.hpp>
 #endif
@@ -295,7 +296,7 @@ int main()
 {
   auto gss = identity();
   if (!gss) {
-    return weave::report_error(gss.error());
+    return weave::report_error(gss);
   }
   fixture::Certificates certificates;
   auto server_tls = weave::TlsContext::server(
@@ -306,7 +307,7 @@ int main()
   }
   auto ctx = weave::Context::create();
   if (!ctx) {
-    return weave::report_error(ctx.error());
+    return weave::report_error(ctx);
   }
   const std::array policies{false, true};
   for (bool strict : policies) {
@@ -314,7 +315,7 @@ int main()
       auto result = ctx->run(weave::timeout(10s, exchange(*gss, *server_tls, *client_tls, strict)));
       if (!result) {
         std::fprintf(stderr, "Policy=%d repetition=%u\n", strict, repetition);
-        return weave::report_error(result.error());
+        return weave::report_error(result);
       }
     }
   }
@@ -323,20 +324,20 @@ int main()
   for (auto scheduler : schedulers) {
     auto runtime = weave::Runtime::create({.workers = 4, .scheduler = scheduler});
     if (!runtime) {
-      return weave::report_error(runtime.error());
+      return weave::report_error(runtime);
     }
     std::vector<weave::JoinHandle<void>> jobs;
     for (unsigned index = 0; index < 32; ++index) {
       auto job = runtime->spawn(exchange(*gss, *server_tls, *client_tls, false));
       if (!job) {
-        return weave::report_error(job.error());
+        return weave::report_error(job);
       }
       jobs.push_back(std::move(*job));
     }
     for (auto &job : jobs) {
       auto result = std::move(job).get();
       if (!result) {
-        return weave::report_error(result.error());
+        return weave::report_error(result);
       }
     }
   }

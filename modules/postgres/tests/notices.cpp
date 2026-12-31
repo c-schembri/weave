@@ -20,7 +20,7 @@ static_assert(!std::constructible_from<pg::NoticeHandler, decltype([](const pg::
 static weave::Task<void> notice_check(bool value, std::source_location location = std::source_location::current())
 {
   if (!value) {
-    WEAVE_LOG_ERROR("Notice fixture: %s:%u", location.file_name(), location.line());
+    WEAVE_LOG_ERROR("Notice fixture: {}:{}", location.file_name(), location.line());
     co_await weave::fail(std::errc::bad_message);
   }
 }
@@ -161,7 +161,7 @@ int main(int argc, char **argv)
   }
   auto port = weave::parse_port(argv[1]);
   if (!port) {
-    return weave::report_error(port.error());
+    return weave::report_error(port);
   }
   const std::string mode = argv[2];
   pg::Options options{.host = "127.0.0.1", .port = *port, .user = "test", .plaintext = true};
@@ -170,7 +170,7 @@ int main(int argc, char **argv)
   options.limits.queued_notifications = 2;
   if (mode == "blocking") {
     auto result = blocking_notices(options);
-    return result ? 0 : weave::report_error(result.error());
+    return result ? 0 : weave::report_error(result);
   }
 #if defined(WEAVE_POSTGRES_TEST_RUNTIME)
   if (mode == "affine" || mode == "stealing" || mode == "shared_affine" || mode == "shared_stealing") {
@@ -178,35 +178,35 @@ int main(int argc, char **argv)
     auto layout = mode.starts_with("shared") ? weave::IoLayout::shared : weave::IoLayout::sharded;
     auto runtime = weave::Runtime::create({.workers = 4, .scheduler = scheduler, .io_layout = layout});
     if (!runtime) {
-      return weave::report_error(runtime.error());
+      return weave::report_error(runtime);
     }
     std::vector<weave::JoinHandle<void>> jobs;
     for (weave::u32 index = 0; index < 16; ++index) {
       auto job = runtime->spawn(observe_notices(options));
       if (!job) {
-        return weave::report_error(job.error());
+        return weave::report_error(job);
       }
       jobs.push_back(std::move(*job));
     }
     for (auto &job : jobs) {
       auto result = std::move(job).get();
       if (!result) {
-        return weave::report_error(result.error());
+        return weave::report_error(result);
       }
     }
     return 0;
   }
 #endif
   if (mode != "observe" && mode != "malformed" && mode != "oversized") {
-    WEAVE_LOG_ERROR("Unknown notice fixture mode: %s", mode.c_str());
+    WEAVE_LOG_ERROR("Unknown notice fixture mode: {}", mode);
     return 1;
   }
 
   auto ctx = weave::Context::create();
   if (!ctx) {
-    return weave::report_error(ctx.error());
+    return weave::report_error(ctx);
   }
   auto operation = mode == "observe" ? observe_notices(options) : malformed_notices(options, mode == "oversized");
   auto result = ctx->run(std::move(operation));
-  return result ? 0 : weave::report_error(result.error());
+  return result ? 0 : weave::report_error(result);
 }

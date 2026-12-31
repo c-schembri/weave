@@ -1,5 +1,6 @@
 #include <weave/postgres.hpp>
 #include <weave/io.hpp>
+#include <chrono>
 #if defined(WEAVE_POSTGRES_TEST_RUNTIME)
 #include <weave/runtime.hpp>
 #endif
@@ -193,20 +194,20 @@ int main(int argc, char **argv)
         .certificate_file = certificates.client,
         .private_key_file = certificates.client_key});
     if (!credentials) {
-      return weave::report_error(credentials.error());
+      return weave::report_error(credentials);
     }
     options.tls = *credentials;
   }
   if (mode == "deferred_reset" || mode == "closed_request") {
     auto ctx = weave::Context::create();
     if (!ctx) {
-      return weave::report_error(ctx.error());
+      return weave::report_error(ctx);
     }
 
     auto operation = mode == "closed_request" ? closed_request(options) : deferred_cancel_reset(options);
     auto result = ctx->run(std::move(operation));
     if (!matches(result, mode)) {
-      return result ? 3 : weave::report_error(result.error());
+      return result ? 3 : weave::report_error(result);
     }
     if (ctx->metrics().submitted != ctx->metrics().completed) {
       return 3;
@@ -218,18 +219,18 @@ int main(int argc, char **argv)
                                              : deferred_request(options, mode == "deferred_move");
     options.tls.reset();
     if (!operation) {
-      return weave::report_error(operation.error());
+      return weave::report_error(operation);
     }
     auto ctx = weave::Context::create();
     if (!ctx) {
-      return weave::report_error(ctx.error());
+      return weave::report_error(ctx);
     }
     auto result = ctx->run(std::move(*operation));
-    return result ? 0 : weave::report_error(result.error());
+    return result ? 0 : weave::report_error(result);
   }
   auto handles = make_handles(options, mode == "reset");
   if (!handles) {
-    return weave::report_error(handles.error());
+    return weave::report_error(handles);
   }
   if (mode == "moved_from") {
     auto moved = std::move(handles->old);
@@ -239,7 +240,7 @@ int main(int argc, char **argv)
   if (mode == "blocking_in_task") {
     auto ctx = weave::Context::create();
     if (!ctx) {
-      return weave::report_error(ctx.error());
+      return weave::report_error(ctx);
     }
     auto invalid = ctx->run(blocking_in_task(handles->old));
     return 3;
@@ -268,27 +269,27 @@ int main(int argc, char **argv)
   } else if (*workers != 0) {
     auto runtime = weave::Runtime::create({.workers = *workers, .scheduler = scheduler, .io_layout = layout});
     if (!runtime) {
-      return weave::report_error(runtime.error());
+      return weave::report_error(runtime);
     }
     std::vector<weave::JoinHandle<void>> jobs;
     for (int index = 0; index < 16; ++index) {
       auto job = runtime->spawn(dropped_handle(handles->old));
       if (!job) {
-        return weave::report_error(job.error());
+        return weave::report_error(job);
       }
       jobs.push_back(std::move(*job));
     }
     for (auto &job : jobs) {
       auto result = std::move(job).get();
       if (!matches(result, mode)) {
-        return result ? 3 : weave::report_error(result.error());
+        return result ? 3 : weave::report_error(result);
       }
     }
 #endif
   } else {
     auto ctx = weave::Context::create();
     if (!ctx) {
-      return weave::report_error(ctx.error());
+      return weave::report_error(ctx);
     }
     weave::Result<void> result;
     if (mode == "pre_cancel") {
@@ -296,7 +297,7 @@ int main(int argc, char **argv)
       source.cancel();
       auto job = ctx->spawn(dropped_handle(handles->old), {.cancel = source.token()});
       if (!job) {
-        return weave::report_error(job.error());
+        return weave::report_error(job);
       }
       result = ctx->run(joined(std::move(*job)));
       if (ctx->metrics().submitted != 0) {
@@ -308,12 +309,12 @@ int main(int argc, char **argv)
       result = ctx->run(dropped_handle(handles->old));
     }
     if (!matches(result, mode)) {
-      return result ? 3 : weave::report_error(result.error());
+      return result ? 3 : weave::report_error(result);
     }
     if (mode == "reset") {
       auto current = ctx->run(dropped_handle(handles->current));
       if (!current) {
-        return weave::report_error(current.error());
+        return weave::report_error(current);
       }
     }
     if (ctx->metrics().submitted != ctx->metrics().completed) {

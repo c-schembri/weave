@@ -18,7 +18,7 @@ weave::Task<void> example(weave::pg::Options options)
   auto db = co_await weave::pg::connect(std::move(options));
   auto shipment = co_await db.query_one<Shipment>(
     "SELECT $1::bigint AS id, $2::text AS recipient", 42, "Ada");
-  WEAVE_LOG_INFO("Shipment %lld for %s", static_cast<long long>(shipment.id), shipment.recipient.c_str());
+  WEAVE_LOG_INFO("Shipment {} for {}", shipment.id, shipment.recipient);
 
   co_await db.disconnect();
 }

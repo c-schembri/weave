@@ -1,7 +1,7 @@
 #pragma once
 
 #include <string>
-#include <chrono>
+#include <weave/core/detail/chrono.hpp>
 #include <optional>
 #include <span>
 #include <string_view>

@@ -8,7 +8,7 @@ static weave::Task<void> migrate(weave::u16 port)
     {.port = port, .user = "weave", .password = std::getenv("MYSQL_PASSWORD"), .database = "shipping"});
   const auto manifest = mysql_migrations();
   auto report = co_await weave::db::migrate(db, manifest);
-  WEAVE_LOG_INFO("Applied: %zu", report.applied);
+  WEAVE_LOG_INFO("Applied: {}", report.applied);
   co_await db.disconnect();
 }
 

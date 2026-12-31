@@ -10,7 +10,7 @@ static weave::Task<void> example(weave::redis::Options options)
   auto id = co_await db.xadd(key, {{"recipient", "Ada"}});
   auto entries = co_await db.xrange(key, id, id, 1);
   for (const auto &entry : entries) {
-    WEAVE_LOG_INFO("Stream entry %s: %zu fields", entry.id.c_str(), entry.fields.size());
+    WEAVE_LOG_INFO("Stream entry {}: {} fields", entry.id, entry.fields.size());
   }
   co_await db.xdel(key, {id});
   co_await db.disconnect();

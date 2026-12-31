@@ -2,6 +2,7 @@
 #include <weave/scope.hpp>
 #include <weave/timer.hpp>
 #include "tls_certificates.hpp"
+#include <filesystem>
 #ifdef WEAVE_TLS_SNI_RUNTIME
 #include <weave/runtime.hpp>
 #include "runtime_fixture.hpp"

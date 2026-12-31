@@ -4,6 +4,7 @@
 #include <weave/timer.hpp>
 #include "echo_peer.hpp"
 #include "backend.hpp"
+#include <chrono>
 #include <memory>
 
 using namespace std::chrono_literals;

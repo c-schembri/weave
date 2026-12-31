@@ -1,6 +1,7 @@
 #include <weave/http.hpp>
 #include <weave/timer.hpp>
 #include "tls_certificates.hpp"
+#include <chrono>
 #include <algorithm>
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include <doctest/doctest.h>

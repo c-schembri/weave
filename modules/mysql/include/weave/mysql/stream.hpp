@@ -17,7 +17,7 @@ class RowStream {
   friend class Statement;
 
   explicit RowStream(std::shared_ptr<State> state) noexcept;
-  static Task<std::optional<Row>> read(std::shared_ptr<State> state, u64 generation);
+  static Task<db::NextRow<Row>> read(std::shared_ptr<State> state, u64 generation);
   static Task<bool> advance(std::shared_ptr<State> state, u64 generation);
   static Task<void> drain(std::shared_ptr<State> state);
 
@@ -27,7 +27,7 @@ public:
   ~RowStream();
   /// Read one owning row; nullopt ends the current result, not necessarily the entire command.
   /// No competing reader/advance calls. Tasks capture the current result generation before suspension.
-  Task<std::optional<Row>> next();
+  Task<db::NextRow<Row>> next();
   /// Move to the next result only after current rows reach EOF; false means the command is drained.
   Task<bool> next_result();
   /// Copy current metadata/counts, excluding row data. Completion counts are final only after EOF.

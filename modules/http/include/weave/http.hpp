@@ -1,7 +1,7 @@
 #pragma once
 
 #include <weave/tls.hpp>
-#include <chrono>
+#include <weave/core/detail/chrono.hpp>
 #include <charconv>
 #include <span>
 #include <functional>
@@ -340,26 +340,31 @@ public:
   Router(Router &&) noexcept;
   ~Router();
 
-  /// Register a case-sensitive method and path. Invalid patterns and duplicate
-  /// routes fail synchronously without changing the routing table.
-  Result<void> add(std::string method, std::string pattern, Handler handler);
+  /// Register a case-sensitive method and path. Calls can be chained. An invalid pattern or duplicate
+  /// route is skipped, and serve() fails with the first such error before listening. See check().
+  Router &add(std::string method, std::string pattern, Handler handler);
 
   /// Register GET, also used for HEAD unless an explicit HEAD route matches.
-  Result<void> get(std::string pattern, Handler handler);
+  Router &get(std::string pattern, Handler handler);
 
   /// Register POST with the same ownership and validation as add().
-  Result<void> post(std::string pattern, Handler handler);
+  Router &post(std::string pattern, Handler handler);
 
-  /// Append a filter around all dispatch, in registration order. Empty filters fail.
-  Result<void> use(Middleware middleware);
+  /// Append a filter around all dispatch, in registration order. An empty filter is an error like an invalid route.
+  Router &use(Middleware middleware);
+
+  /// The first registration error, or success. Optional: serve() checks it too. A moved-from router fails.
+  [[nodiscard]] Result<void> check() const noexcept;
 
   /// Borrow router and request through completion. Unmatched paths return 404,
-  /// unsupported methods on a matched path return 405 with Allow.
+  /// unsupported methods on a matched path return 405 with Allow. Fails if check() does.
   Task<Response> operator()(Request &request);
 
 private:
   struct State;
   std::unique_ptr<State> state_;
+  Result<void> insert(std::string method, std::string pattern, Handler handler);
+  void record(const Result<void> &registered) noexcept;
 };
 
 /// Omit credentials for TCP. For HTTPS supply a server context with ALPN configured.
@@ -388,14 +393,20 @@ struct ServerOptions {
 
 /// Borrow a pre-bound listener until completion. A drain request leaves it open.
 Task<void> serve(TcpListener &listener, Handler handler, ServerOptions options = {});
+/// Serve a router, failing first with its registration error if it has one.
+Task<void> serve(TcpListener &listener, Router router, ServerOptions options = {});
 
 /// Own an accepted socket and handler until peer EOF, error or cancellation.
 /// Execute on the socket's Context or compatible runtime. Reference captures stay borrowed.
 Task<void> serve_connection(TcpStream stream, Handler handler, ServerOptions options = {});
+/// Serve one connection with a router, failing first with its registration error if it has one.
+Task<void> serve_connection(TcpStream stream, Router router, ServerOptions options = {});
 
 /// Own address, configuration and handler; listen on a numeric IP on the active Context.
 /// Connections share the handler and can execute concurrently. Client failures are
 /// isolated; listener cancellation cancels and drains clients before returning.
 Task<void> serve(std::string address, u16 port, Handler handler, ServerOptions options = {});
+/// Serve a router, failing with its registration error, if it has one, before listening.
+Task<void> serve(std::string address, u16 port, Router router, ServerOptions options = {});
 
 } // namespace weave::http

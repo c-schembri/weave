@@ -62,12 +62,12 @@ int main(int argc, char **argv)
   std::getline(std::cin, line);
   auto options = weave::pg::Options::parse(line);
   if (!options) {
-    return weave::report_error(options.error());
+    return weave::report_error(options);
   }
   if (!options->plaintext) {
     auto credentials = weave::TlsContext::client({.ca_file = certificates.ca});
     if (!credentials) {
-      return weave::report_error(credentials.error());
+      return weave::report_error(credentials);
     }
     options->tls = *credentials;
   }
@@ -75,8 +75,8 @@ int main(int argc, char **argv)
   options->allow_md5_password = options->allow_cleartext_password;
   auto ctx = weave::Context::create();
   if (!ctx) {
-    return weave::report_error(ctx.error());
+    return weave::report_error(ctx);
   }
   auto result = ctx->run(check(std::move(*options), argv[1], method, version));
-  return result ? 0 : weave::report_error(result.error());
+  return result ? 0 : weave::report_error(result);
 }

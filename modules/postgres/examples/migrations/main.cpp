@@ -8,10 +8,7 @@ static weave::Task<void> example(weave::pg::Options options)
   auto migrations = app_migrations();
   auto report = co_await weave::db::migrate(db, migrations);
 
-  WEAVE_LOG_INFO(
-    "Applied %zu migrations; version %llu",
-    report.applied,
-    static_cast<unsigned long long>(report.version));
+  WEAVE_LOG_INFO("Applied {} migrations; version {}", report.applied, report.version);
 }
 
 int main(int argc, char **argv)
@@ -22,7 +19,7 @@ int main(int argc, char **argv)
   }
   auto options = weave::pg::Options::load(argc == 2 ? argv[1] : "");
   if (!options) {
-    return weave::report_error(options.error());
+    return weave::report_error(options);
   }
   return weave::run_main(example(std::move(*options)));
 }

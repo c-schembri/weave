@@ -288,11 +288,11 @@ int main()
   check(ctx.has_value());
   auto result = ctx->run(exercise(options));
   if (!result) {
-    return weave::report_error(result.error());
+    return weave::report_error(result);
   }
   auto descriptions = ctx->run(schema_operations(options));
   if (!descriptions) {
-    return weave::report_error(descriptions.error());
+    return weave::report_error(descriptions);
   }
   auto secured = options;
   weave::TlsClientOptions policy;
@@ -305,7 +305,7 @@ int main()
   secured.plaintext = false;
   auto encrypted = ctx->run(exercise(secured));
   if (!encrypted) {
-    return weave::report_error(encrypted.error());
+    return weave::report_error(encrypted);
   }
 
 #ifdef WEAVE_POSTGRES_TEST_RUNTIME
@@ -316,7 +316,7 @@ int main()
       check(runtime.has_value());
       auto executed = runtime->run(exercise(secured));
       if (!executed) {
-        return weave::report_error(executed.error());
+        return weave::report_error(executed);
       }
     }
   }

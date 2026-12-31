@@ -51,9 +51,9 @@ static weave::Task<void> roundtrip(pg::Connection &connection, std::string_view 
       co_await weave::fail(std::errc::bad_message);
     }
     WEAVE_LOG_ERROR(
-      "Encoding roundtrip mismatch: %s / %s",
-      client_encoding->value_or("<absent>").c_str(),
-      server_encoding->value_or("<absent>").c_str());
+      "Encoding roundtrip mismatch: {} / {}",
+      client_encoding->value_or("<absent>"),
+      server_encoding->value_or("<absent>"));
     co_await weave::fail(std::errc::bad_message);
   }
 }
@@ -109,7 +109,7 @@ static weave::Task<void> exercise(pg::Options options)
     auto set = co_await weave::as_result(connection.set_client_encoding(encoding));
     if (!set) {
       if (encoding != pg::Encoding::mule_internal || pg::sqlstate(set.error()) != "0A000" || !connection.open()) {
-        WEAVE_LOG_ERROR("Encoding SET %u: %s", index, set.error().message().c_str());
+        WEAVE_LOG_ERROR("Encoding SET {}: {}", index, set.error());
         co_await weave::fail(set.error());
       }
       continue;
@@ -175,7 +175,7 @@ int main()
   auto credentials = weave::TlsContext::client(
     {.ca_file = certificates.ca, .certificate_file = certificates.client, .private_key_file = certificates.client_key});
   if (!credentials) {
-    return weave::report_error(credentials.error());
+    return weave::report_error(credentials);
   }
   pg::Options plain{
     .host = "localhost",
@@ -192,17 +192,17 @@ int main()
   const std::array profiles{plain, secured};
   auto ctx = weave::Context::create();
   if (!ctx) {
-    return weave::report_error(ctx.error());
+    return weave::report_error(ctx);
   }
   const std::array databases{"postgres", "encoding_ascii"};
   for (auto database : databases) {
     for (auto options : profiles) {
       options.database = database;
       if (auto result = ctx->run(weave::timeout(std::chrono::seconds{20}, exercise(options))); !result) {
-        return weave::report_error(result.error());
+        return weave::report_error(result);
       }
       if (auto result = blocking_roundtrip(std::move(options)); !result) {
-        return weave::report_error(result.error());
+        return weave::report_error(result);
       }
     }
   }
@@ -213,7 +213,7 @@ int main()
     for (auto database : databases) {
       options.database = database;
       if (auto result = ctx->run(weave::timeout(std::chrono::seconds{20}, exercise(options))); !result) {
-        return weave::report_error(result.error());
+        return weave::report_error(result);
       }
     }
   }
@@ -228,7 +228,7 @@ int main()
     for (auto scheduler : schedulers) {
       auto runtime = weave::Runtime::create({.workers = 4, .scheduler = scheduler, .io_layout = layout});
       if (!runtime) {
-        return weave::report_error(runtime.error());
+        return weave::report_error(runtime);
       }
 
       std::vector<weave::JoinHandle<void>> jobs;
@@ -237,14 +237,14 @@ int main()
         options.database = databases[(index / profiles.size()) % databases.size()];
         auto job = runtime->spawn(weave::timeout(std::chrono::seconds{20}, exercise(std::move(options))));
         if (!job) {
-          return weave::report_error(job.error());
+          return weave::report_error(job);
         }
         jobs.push_back(std::move(*job));
       }
       for (auto &job : jobs) {
         auto result = std::move(job).get();
         if (!result) {
-          return weave::report_error(result.error());
+          return weave::report_error(result);
         }
       }
     }

@@ -96,7 +96,7 @@ int main()
   }
   auto tls = weave::TlsContext::client({.ca_file = certificates.ca});
   if (!tls) {
-    return weave::report_error(tls.error());
+    return weave::report_error(tls);
   }
 
   std::atomic<unsigned> callbacks{0};
@@ -131,36 +131,36 @@ int main()
       return std::optional{std::move(*token)};
     });
   if (!provider) {
-    return weave::report_error(provider.error());
+    return weave::report_error(provider);
   }
   auto ctx = weave::Context::create();
   if (!ctx) {
-    return weave::report_error(ctx.error());
+    return weave::report_error(ctx);
   }
   const std::array phases{false, true};
   for (bool fallback : phases) {
     miss = fallback;
     auto result = ctx->run(session(options(*port, address, *tls, *provider)));
     if (!result) {
-      return weave::report_error(result.error());
+      return weave::report_error(result);
     }
     auto blocking = pg::BlockingConnection::connect(options(*port, address, *tls, *provider));
     if (!blocking) {
-      return weave::report_error(blocking.error());
+      return weave::report_error(blocking);
     }
     auto rows = blocking->query("SELECT 42");
     if (!rows || rows->front().rows.front().front().integer<int>() != 42) {
       return 3;
     }
     if (auto reset = blocking->reset(options(*port, address, *tls, *provider)); !reset) {
-      return weave::report_error(reset.error());
+      return weave::report_error(reset);
     }
     rows = blocking->query("SELECT 43");
     if (!rows || rows->front().rows.front().front().integer<int>() != 43) {
       return 3;
     }
     if (auto finished = blocking->disconnect(); !finished) {
-      return weave::report_error(finished.error());
+      return weave::report_error(finished);
     }
 
     unsigned expected_callbacks = 4;
@@ -169,20 +169,20 @@ int main()
     for (auto scheduler : schedulers) {
       auto runtime = weave::Runtime::create({.workers = 4, .scheduler = scheduler});
       if (!runtime) {
-        return weave::report_error(runtime.error());
+        return weave::report_error(runtime);
       }
       std::vector<weave::JoinHandle<void>> jobs;
       for (unsigned index = 0; index < 32; ++index) {
         auto job = runtime->spawn(session(options(*port, address, *tls, *provider)));
         if (!job) {
-          return weave::report_error(job.error());
+          return weave::report_error(job);
         }
         jobs.push_back(std::move(*job));
       }
       for (auto &job : jobs) {
         auto result = std::move(job).get();
         if (!result) {
-          return weave::report_error(result.error());
+          return weave::report_error(result);
         }
       }
       runtime->join();
@@ -226,7 +226,7 @@ int main()
     nullptr};
   auto *connection = PQconnectdbParams(keys.data(), values.data(), 0);
   if (PQstatus(connection) != CONNECTION_OK) {
-    WEAVE_LOG_ERROR("libpq: %s", PQerrorMessage(connection));
+    WEAVE_LOG_ERROR("libpq: {}", PQerrorMessage(connection));
     PQfinish(connection);
     return 4;
   }

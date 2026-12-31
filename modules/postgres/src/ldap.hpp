@@ -2,7 +2,7 @@
 
 #include "secret.hpp"
 #include <weave/task.hpp>
-#include <chrono>
+#include <weave/core/detail/chrono.hpp>
 #include <optional>
 #include <string>
 #include <vector>

@@ -2,6 +2,7 @@
 #include <weave/port.hpp>
 #include <weave/postgres.hpp>
 #include <weave/timer.hpp>
+#include <chrono>
 #ifdef WEAVE_POSTGRES_TEST_RUNTIME
 #include <weave/runtime.hpp>
 #endif
@@ -64,7 +65,7 @@ static weave::Task<void> streams(pg::Connection &db)
   check(!busy && db.open());
   weave::i64 total = 0;
   while (auto row = co_await rows.next()) {
-    total += co_await (*row)[0].unwrap_as<int>();
+    total += co_await row[0].unwrap_as<int>();
   }
   check(total == 200'010'000 && rows.done() && db.transaction() == pg::Transaction::idle);
   check(!(co_await rows.next()));
@@ -260,7 +261,7 @@ int main(int argc, char **argv)
   }
   for (auto &job : jobs) {
     if (auto result = std::move(job).get(); !result) {
-      return weave::report_error(result.error());
+      return weave::report_error(result);
     }
   }
 #endif

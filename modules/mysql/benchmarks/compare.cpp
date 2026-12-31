@@ -182,7 +182,7 @@ static weave::Task<Samples> weave_worker(
       auto stream = co_await db.stream_borrowed(work.sql);
       std::size_t rows = 0;
       while (auto row = co_await stream.next()) {
-        require((*row)[0].as<long long>() == 42, "Weave stream value");
+        require(row[0].as<long long>() == 42, "Weave stream value");
         ++rows;
       }
       require(rows == work.rows, "Weave stream count");

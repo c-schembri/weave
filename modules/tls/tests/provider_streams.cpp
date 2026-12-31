@@ -4,6 +4,7 @@
 #include <weave/timer.hpp>
 #include <weave/scope.hpp>
 #include "tls_encrypted_certificates.hpp"
+#include <filesystem>
 
 static void check(bool value)
 {

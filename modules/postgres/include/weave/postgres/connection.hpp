@@ -847,7 +847,7 @@ class RowStream {
   friend class Connection;
 
   explicit RowStream(std::shared_ptr<State> state) noexcept;
-  static Task<std::optional<Row>> ended(std::shared_ptr<State> state);
+  static Task<db::NextRow<Row>> ended(std::shared_ptr<State> state);
   static Task<void> drain(std::shared_ptr<State> state);
 
 public:
@@ -857,7 +857,7 @@ public:
 
   /// Read the next row; nullopt means every row was read and the session is free again.
   /// SQL errors keep the session usable. Cancellation and transport or protocol errors close it.
-  Task<std::optional<Row>> next();
+  Task<db::NextRow<Row>> next();
   /// Skip the remaining rows and free the session. SQL errors still fail the Task.
   Task<void> finish();
   /// Column metadata, known before the first row; empty for a statement without rows. Borrows this stream.
@@ -1084,7 +1084,7 @@ public:
   /// Own SQL and start single-row streaming; consume read_row() to completion before reusing the session.
   Task<void> start_rows(std::string sql);
   /// Return the next retained row or nullopt after ReadyForQuery; SQL/transport failures fail the task.
-  Task<std::optional<Row>> read_row();
+  Task<db::NextRow<Row>> read_row();
   /// Borrow the active streaming schema; invalidated by session/schema replacement or destruction.
   const std::vector<Column> &row_columns() const noexcept;
   /// Own name, SQL and parameters to bind a session/transaction-scoped portal; return its description.

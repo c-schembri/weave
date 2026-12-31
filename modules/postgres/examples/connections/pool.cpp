@@ -1,5 +1,4 @@
 #include <weave>
-#include <cstdio>
 #include <cstdlib>
 #include <utility>
 
@@ -13,7 +12,7 @@ static weave::Task<void> query(pg::Pool &pool)
   for (const auto &row : result.rows) {
     auto session = co_await row["session"].unwrap_as<int>();
 
-    std::printf("Session %d\n", session);
+    WEAVE_LOG_INFO("Session {}", session);
   }
   // The lease returns to the pool at scope exit; do not finish the connection.
 }
@@ -26,7 +25,7 @@ static weave::Task<void> example(pg::Options options)
   co_await weave::when_all(query(pool), query(pool), query(pool), query(pool));
 
   auto stats = pool.stats();
-  std::printf("Pool: %zu idle, %zu borrowed\n", stats.idle, stats.borrowed);
+  WEAVE_LOG_INFO("Pool: {} idle, {} borrowed", stats.idle, stats.borrowed);
 }
 
 int main(int argc, char **argv)
@@ -38,7 +37,7 @@ int main(int argc, char **argv)
 
   auto options = pg::Options::load(argc == 2 ? argv[1] : "");
   if (!options) {
-    return weave::report_error(options.error());
+    return weave::report_error(options);
   }
 
   return weave::run_main(example(std::move(*options)));

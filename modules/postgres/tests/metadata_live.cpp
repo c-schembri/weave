@@ -1,4 +1,5 @@
 #include <weave/postgres.hpp>
+#include <chrono>
 #if defined(WEAVE_POSTGRES_TEST_RUNTIME)
 #include <weave/runtime.hpp>
 #endif
@@ -448,19 +449,19 @@ int main()
   for (const auto &profile : profiles) {
     auto result = ctx->run(weave::timeout(30s, session(profile)));
     if (!result) {
-      return weave::report_error(result.error());
+      return weave::report_error(result);
     }
     result = ctx->run(weave::timeout(30s, reset(profile)));
     if (!result) {
-      return weave::report_error(result.error());
+      return weave::report_error(result);
     }
     result = ctx->run(weave::timeout(30s, failure_reset(profile)));
     if (!result) {
-      return weave::report_error(result.error());
+      return weave::report_error(result);
     }
     result = ctx->run(weave::timeout(30s, failure_transport(profile)));
     if (!result) {
-      return weave::report_error(result.error());
+      return weave::report_error(result);
     }
     auto blocking = pg::BlockingConnection::connect(profile);
     check(static_cast<bool>(blocking));
@@ -485,7 +486,7 @@ int main()
     socket.hosts.clear();
     auto result = ctx->run(weave::timeout(30s, session(socket, true)));
     if (!result) {
-      return weave::report_error(result.error());
+      return weave::report_error(result);
     }
   }
 #if defined(WEAVE_POSTGRES_TEST_RUNTIME)
@@ -505,7 +506,7 @@ int main()
     for (auto &job : jobs) {
       auto result = std::move(job).get();
       if (!result) {
-        return weave::report_error(result.error());
+        return weave::report_error(result);
       }
     }
   }

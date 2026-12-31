@@ -2,6 +2,7 @@
 #include <doctest/doctest.h>
 #include <weave/postgres.hpp>
 #include <weave/timer.hpp>
+#include <chrono>
 #if defined(WEAVE_POSTGRES_TEST_RUNTIME)
 #include <weave/runtime.hpp>
 #endif

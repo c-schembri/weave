@@ -1,4 +1,5 @@
 #include <weave/postgres.hpp>
+#include <chrono>
 #ifdef WEAVE_TEST_RUNTIME
 #include <weave/runtime.hpp>
 #endif
@@ -426,11 +427,11 @@ int main()
   auto credentials = weave::TlsContext::client(
     {.ca_file = certificates.ca, .certificate_file = certificates.client, .private_key_file = certificates.client_key});
   if (!credentials) {
-    return weave::report_error(credentials.error());
+    return weave::report_error(credentials);
   }
   auto address = weave::IpAddress::parse(arguments[3]);
   if (!address) {
-    return weave::report_error(address.error());
+    return weave::report_error(address);
   }
   pg::Options options{.host = "localhost", .port = *port, .user = "weave", .password = arguments[1]};
   options.hosts.push_back({.name = "localhost", .port = *port, .address = *address});
@@ -438,41 +439,41 @@ int main()
   options.tls = *credentials;
   auto ctx = weave::Context::create();
   if (!ctx) {
-    return weave::report_error(ctx.error());
+    return weave::report_error(ctx);
   }
   if (auto result = ctx->run(weave::timeout(15s, copy_lifetime(options))); !result) {
-    return weave::report_error(result.error());
+    return weave::report_error(result);
   }
   if (auto result = ctx->run(weave::timeout(15s, mixed(options))); !result) {
-    return weave::report_error(result.error());
+    return weave::report_error(result);
   }
   if (auto result = ctx->run(weave::timeout(30s, backup(options))); !result) {
-    return weave::report_error(result.error());
+    return weave::report_error(result);
   }
   bool text_plugin = arguments[5] == "1";
   if (text_plugin) {
     if (auto result = ctx->run(weave::timeout(15s, logical(options, false, 0))); !result) {
-      return weave::report_error(result.error());
+      return weave::report_error(result);
     }
   } else {
     std::fputs("Optional test_decoding plugin unavailable; built-in pgoutput remains mandatory\n", stderr);
   }
   if (auto result = ctx->run(weave::timeout(15s, logical(options, true, 1))); !result) {
-    return weave::report_error(result.error());
+    return weave::report_error(result);
   }
   if (text_plugin) {
     if (auto result = ctx->run(weave::timeout(15s, logical(options, false, 2, true))); !result) {
-      return weave::report_error(result.error());
+      return weave::report_error(result);
     }
   }
   if (auto result = ctx->run(weave::timeout(15s, logical(options, true, 3, true))); !result) {
-    return weave::report_error(result.error());
+    return weave::report_error(result);
   }
   if (auto result = blocking(options); !result) {
-    return weave::report_error(result.error());
+    return weave::report_error(result);
   }
   if (auto result = blocking_backup(options); !result) {
-    return weave::report_error(result.error());
+    return weave::report_error(result);
   }
 
 #ifdef WEAVE_TEST_RUNTIME
@@ -488,19 +489,19 @@ int main()
     for (auto layout : layouts) {
       auto runtime = weave::Runtime::create({.workers = 4, .scheduler = scheduler, .io_layout = layout});
       if (!runtime) {
-        return weave::report_error(runtime.error());
+        return weave::report_error(runtime);
       }
       std::vector<weave::JoinHandle<void>> jobs;
       for (std::size_t client = 0; client < 16; ++client) {
         auto job = runtime->spawn(weave::timeout(20s, mixed(options)));
         if (!job) {
-          return weave::report_error(job.error());
+          return weave::report_error(job);
         }
         jobs.push_back(std::move(*job));
       }
       for (auto &job : jobs) {
         if (auto result = std::move(job).get(); !result) {
-          return weave::report_error(result.error());
+          return weave::report_error(result);
         }
       }
       jobs.clear();
@@ -510,13 +511,13 @@ int main()
         }
         auto job = runtime->spawn(weave::timeout(20s, logical(options, pgoutput, index++)));
         if (!job) {
-          return weave::report_error(job.error());
+          return weave::report_error(job);
         }
         jobs.push_back(std::move(*job));
       }
       for (auto &job : jobs) {
         if (auto result = std::move(job).get(); !result) {
-          return weave::report_error(result.error());
+          return weave::report_error(result);
         }
       }
     }

@@ -2,6 +2,7 @@
 #include <weave/tls.hpp>
 #include "tls_encrypted_certificates.hpp"
 #include "credential_allocations.hpp"
+#include <filesystem>
 #include <atomic>
 #include <thread>
 

@@ -1,5 +1,6 @@
 #include <weave/postgres.hpp>
 #include <weave/io.hpp>
+#include <chrono>
 #if defined(WEAVE_POSTGRES_TEST_RUNTIME)
 #include <weave/runtime.hpp>
 #endif
@@ -17,7 +18,7 @@ using namespace std::chrono_literals;
 static void check(bool condition, const char *message)
 {
   if (!condition) {
-    WEAVE_LOG_ERROR("Keycloak: %s", message);
+    WEAVE_LOG_ERROR("Keycloak: {}", message);
     std::_Exit(1);
   }
 }
@@ -48,7 +49,7 @@ static unsigned exercise(pg::Options options)
   check(bool(ctx), "Context");
   auto result = ctx->run(weave::timeout(75s, session(options)));
   if (!result) {
-    std::_Exit(weave::report_error(result.error()));
+    std::_Exit(weave::report_error(result));
   }
 
   auto blocking = pg::BlockingConnection::connect(options);
@@ -77,7 +78,7 @@ static unsigned exercise(pg::Options options)
     for (auto &job : jobs) {
       auto result = std::move(job).get();
       if (!result) {
-        std::_Exit(weave::report_error(result.error()));
+        std::_Exit(weave::report_error(result));
       }
     }
   }

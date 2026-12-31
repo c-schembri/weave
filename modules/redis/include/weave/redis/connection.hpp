@@ -5,7 +5,7 @@
 #include <weave/redis/commands.hpp>
 #include <weave/redis/message.hpp>
 #include <weave/tls/context.hpp>
-#include <chrono>
+#include <weave/core/detail/chrono.hpp>
 #include <memory>
 #include <optional>
 #include <string_view>

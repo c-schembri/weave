@@ -1,5 +1,6 @@
 #include <weave/postgres.hpp>
 #include "credential_allocations.hpp"
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>

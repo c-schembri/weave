@@ -1,4 +1,5 @@
 #include <weave/postgres.hpp>
+#include <chrono>
 #ifdef WEAVE_POSTGRES_TEST_RUNTIME
 #include <weave/runtime.hpp>
 #endif
@@ -177,19 +178,19 @@ int main(int argc, char **argv)
     auto layout = std::string_view{argv[4]} == "shared" ? weave::IoLayout::shared : weave::IoLayout::sharded;
     auto runtime = weave::Runtime::create({.workers = 4, .scheduler = scheduler, .io_layout = layout});
     if (!runtime) {
-      return weave::report_error(runtime.error());
+      return weave::report_error(runtime);
     }
     std::vector<weave::JoinHandle<void>> jobs;
     for (unsigned index = 0; index < 16; ++index) {
       auto job = runtime->spawn(weave::timeout(10s, probe(options, mode)));
       if (!job) {
-        return weave::report_error(job.error());
+        return weave::report_error(job);
       }
       jobs.push_back(std::move(*job));
     }
     for (auto &job : jobs) {
       if (auto result = std::move(job).get(); !result) {
-        return weave::report_error(result.error());
+        return weave::report_error(result);
       }
     }
     std::puts("16 unpinned duplex roots passed");
@@ -198,11 +199,11 @@ int main(int argc, char **argv)
 #endif
   auto ctx = weave::Context::create();
   if (!ctx) {
-    return weave::report_error(ctx.error());
+    return weave::report_error(ctx);
   }
   auto result = ctx->run(weave::timeout(5s, probe(options, mode)));
   if (!result) {
-    return weave::report_error(result.error());
+    return weave::report_error(result);
   }
   auto metrics = ctx->metrics();
   if (metrics.submitted != metrics.completed) {

@@ -6,7 +6,6 @@
 #include <weave/tls/detail/engine.hpp>
 #include <weave/tcp/detail/read.hpp>
 #include <array>
-#include <algorithm>
 #include <memory>
 #include <type_traits>
 #include <utility>
@@ -402,7 +401,7 @@ public:
       limit = batch_records * plaintext;
     }
     while (!buffer.empty()) {
-      auto chunk = buffer.first((std::min)(buffer.size(), limit));
+      auto chunk = buffer.first(buffer.size() < limit ? buffer.size() : limit);
       auto step = engine_.write(chunk);
       if (step.action == detail::TlsAction::ready) {
         // Successful writes still join the transport barrier, even if its output was already taken.

@@ -1,4 +1,4 @@
-#include <weave/postgres/large_object.hpp>
+#include <weave/postgres/large_object_file.hpp>
 #include "large_object.hpp"
 #include <algorithm>
 #include <array>

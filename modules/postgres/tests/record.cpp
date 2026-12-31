@@ -266,3 +266,29 @@ TEST_CASE("PostgreSQL unwrap_as takes the value or fails the Task with the conve
   rejects(run("notes"), pg::DecodeError::null_value);
   rejects(run("absent"), pg::DecodeError::missing_column);
 }
+
+template <class Row>
+concept reads_temporary = requires(Row row) { std::move(row)["id"]; };
+
+TEST_CASE("A streamed row reads columns directly and stays a normal optional")
+{
+  auto result = sample();
+  weave::db::NextRow<pg::Row> row = std::optional{result.rows.front()};
+  REQUIRE(row);
+  if (!row) {
+    return;
+  }
+
+  CHECK(row["id"].as<int>() == 42);
+  CHECK(row[0].as<std::string_view>() == "Ada");
+  CHECK((*row)["id"].as<int>() == 42);
+  CHECK(row->size() == 6);
+  auto shipment = row.as<record_test::Shipment>();
+  CHECK((shipment && shipment->id == 42));
+  rejects(row["absent"].as<int>(), pg::DecodeError::missing_column);
+
+  static_assert(!reads_temporary<weave::db::NextRow<pg::Row>>);
+  static_assert(std::is_convertible_v<weave::db::NextRow<pg::Row>, std::optional<pg::Row>>);
+  row = std::nullopt;
+  CHECK_FALSE(row);
+}

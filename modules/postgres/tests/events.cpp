@@ -1,4 +1,5 @@
 #include <weave/postgres.hpp>
+#include <chrono>
 #if defined(WEAVE_POSTGRES_TEST_RUNTIME)
 #include <weave/runtime.hpp>
 #endif
@@ -27,7 +28,7 @@ static void check(bool value, std::source_location location = std::source_locati
 {
   ++checks;
   if (!value) {
-    WEAVE_LOG_ERROR("Lifecycle control failed at line %u", location.line());
+    WEAVE_LOG_ERROR("Lifecycle control failed at line {}", location.line());
     std::abort();
   }
 }
@@ -488,7 +489,7 @@ int main(int argc, char **argv)
   if (mode == "blocking") {
     auto result = blocking(options);
     if (!result) {
-      return weave::report_error(result.error());
+      return weave::report_error(result);
     }
     std::printf("Selective-copy controls passed: %u checks\n", checks.load());
     return 0;
@@ -498,7 +499,7 @@ int main(int argc, char **argv)
     check(bool(ctx));
     auto result = ctx->run(mode == "reject" ? reject(options) : reentrant(options));
     if (!result) {
-      return weave::report_error(result.error());
+      return weave::report_error(result);
     }
     std::printf("Selective-copy controls passed: %u checks\n", checks.load());
     return 0;
@@ -510,7 +511,7 @@ int main(int argc, char **argv)
       check(bool(ctx));
       auto result = ctx->run(observe(options, stats));
       if (!result) {
-        return weave::report_error(result.error());
+        return weave::report_error(result);
       }
       auto bare = remaining(std::move(*result), stats);
       check(stats->lifetime == 2 && bare.rows.front().front().bytes() == std::string_view{"a\0b", 3});
@@ -536,7 +537,7 @@ int main(int argc, char **argv)
       for (std::size_t root = 0; root < jobs.size(); ++root) {
         auto result = std::move(jobs[root]).get();
         if (!result) {
-          return weave::report_error(result.error());
+          return weave::report_error(result);
         }
         auto bare = remaining(std::move(*result), states[root]);
         check(bare.rows.front().front().bytes() == std::string_view{"a\0b", 3});

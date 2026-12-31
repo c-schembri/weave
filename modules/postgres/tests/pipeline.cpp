@@ -4,6 +4,7 @@
 #include <weave/channel.hpp>
 #include "wire.hpp"
 #include <doctest/doctest.h>
+#include <chrono>
 
 namespace pg = weave::pg;
 namespace wire = weave::pg::detail;

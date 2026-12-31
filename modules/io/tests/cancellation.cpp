@@ -3,6 +3,7 @@
 #include <weave/interrupt.hpp>
 #include <weave/main.hpp>
 #include <weave/timer.hpp>
+#include <chrono>
 #if defined(_WIN32)
 #include "windows/interrupt.hpp"
 #else

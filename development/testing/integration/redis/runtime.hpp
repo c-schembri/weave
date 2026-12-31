@@ -4,6 +4,7 @@
 #include <weave/runtime.hpp>
 #include <weave/timer.hpp>
 #include <doctest/doctest.h>
+#include <chrono>
 #include <array>
 
 namespace redis_test {

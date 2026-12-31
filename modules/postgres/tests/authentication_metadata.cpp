@@ -204,7 +204,7 @@ int main(int argc, char **argv)
     check(ctx.has_value());
     auto result = ctx->run(session(*ctx, options, scenario));
     if (!result) {
-      return weave::report_error(result.error());
+      return weave::report_error(result);
     }
   }
 #if defined(WEAVE_POSTGRES_TEST_RUNTIME)
@@ -230,7 +230,7 @@ int main(int argc, char **argv)
     for (auto &job : jobs) {
       auto result = std::move(job).get();
       if (!result) {
-        return weave::report_error(result.error());
+        return weave::report_error(result);
       }
     }
   }

@@ -5,6 +5,7 @@
 #include <weave/port.hpp>
 #include <weave/scope.hpp>
 #include <weave/timer.hpp>
+#include <chrono>
 #include <algorithm>
 #include <array>
 #include <atomic>

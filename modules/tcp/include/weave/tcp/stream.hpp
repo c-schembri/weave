@@ -2,7 +2,7 @@
 
 #include <weave/io.hpp>
 #include <weave/address.hpp>
-#include <chrono>
+#include <weave/core/detail/chrono.hpp>
 #include <span>
 #include <string>
 #include <vector>

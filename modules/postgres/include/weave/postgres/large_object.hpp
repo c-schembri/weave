@@ -1,7 +1,6 @@
 #pragma once
 
 #include <weave/postgres/blocking.hpp>
-#include <filesystem>
 
 namespace weave::pg::lo {
 
@@ -65,9 +64,5 @@ Result<void> truncate(BlockingConnection &connection, i32 descriptor, i64 size);
 Result<void> close(BlockingConnection &connection, i32 descriptor);
 /// Delete the object in the current explicit transaction using blocking protocol I/O.
 Result<void> remove(BlockingConnection &connection, u32 object);
-/// Import a caller-machine file into a large object, within an explicit transaction; path is call-scoped.
-Result<u32> import_file(BlockingConnection &connection, const std::filesystem::path &path, u32 requested = 0);
-/// Export an object to a caller-machine file within an explicit transaction, not a server filesystem path.
-Result<void> export_file(BlockingConnection &connection, u32 object, const std::filesystem::path &path);
 
 } // namespace weave::pg::lo

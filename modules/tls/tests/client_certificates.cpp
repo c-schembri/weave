@@ -3,6 +3,7 @@
 #include "tls_certificates.hpp"
 #include <openssl/ssl.h>
 #include <openssl/err.h>
+#include <filesystem>
 #include <atomic>
 #include <thread>
 #include <source_location>

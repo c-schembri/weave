@@ -1,6 +1,5 @@
 #include <weave>
 #include <array>
-#include <cstdio>
 #include <cstdlib>
 #include <optional>
 #include <string>
@@ -33,13 +32,13 @@ static weave::Task<void> example(pg::Options options)
     for (const auto &row : result.rows) {
       auto shipment = co_await weave::unwrap(decoder.decode(row));
 
-      std::printf(
-        "%s: shipment %lld, %.2f kg, delivered=%s, recipient=%s, notes=%s\n",
+      WEAVE_LOG_INFO(
+        "{}: shipment {}, {:.2f} kg, delivered={}, recipient={}, notes={}",
         format == pg::Format::text ? "text" : "binary",
-        static_cast<long long>(shipment.id),
+        shipment.id,
         shipment.weight,
-        shipment.delivered ? "true" : "false",
-        shipment.recipient.c_str(),
+        shipment.delivered,
+        shipment.recipient,
         shipment.notes ? shipment.notes->c_str() : "NULL");
     }
   }
@@ -56,7 +55,7 @@ int main(int argc, char **argv)
 
   auto options = pg::Options::load(argc == 2 ? argv[1] : "");
   if (!options) {
-    return weave::report_error(options.error());
+    return weave::report_error(options);
   }
 
   return weave::run_main(example(std::move(*options)));

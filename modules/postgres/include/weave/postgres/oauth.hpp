@@ -8,7 +8,7 @@
 #include <string>
 #include <string_view>
 #include <optional>
-#include <chrono>
+#include <weave/core/detail/chrono.hpp>
 
 namespace weave::pg {
 

@@ -2,6 +2,7 @@
 #include <doctest/doctest.h>
 #include <weave/local.hpp>
 #include <weave/timer.hpp>
+#include <chrono>
 #if defined(WEAVE_LOCAL_TEST_RUNTIME)
 #include <weave/runtime.hpp>
 #endif

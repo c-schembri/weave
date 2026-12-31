@@ -2,6 +2,7 @@
 #include <openssl/crypto.h>
 #include <openssl/opensslv.h>
 #include "tls_certificates.hpp"
+#include <filesystem>
 #include <cstdio>
 #include <iostream>
 #include <source_location>

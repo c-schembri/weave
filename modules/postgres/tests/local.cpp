@@ -3,6 +3,7 @@
 #include <weave/timer.hpp>
 #include "wire.hpp"
 #include <doctest/doctest.h>
+#include <chrono>
 #include <filesystem>
 #include <random>
 #if defined(WEAVE_POSTGRES_TEST_RUNTIME)

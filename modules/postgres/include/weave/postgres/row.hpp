@@ -1,6 +1,7 @@
 #pragma once
 
 #include <weave/postgres/detail/value.hpp>
+#include <weave/database/next_row.hpp>
 #include <weave/task.hpp>
 #include <bit>
 #include <charconv>

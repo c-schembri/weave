@@ -2,6 +2,7 @@
 #include "result_access.hpp"
 #include "wire.hpp"
 #include <openssl/crypto.h>
+#include <format>
 #include <atomic>
 #include <array>
 #include <cstdio>

@@ -628,7 +628,7 @@ Result<void> BlockingConnection::start_rows(std::string sql)
   return state().ctx->run(state().connection->start_rows(std::move(sql)));
 }
 
-Result<std::optional<Row>> BlockingConnection::read_row()
+Result<db::NextRow<Row>> BlockingConnection::read_row()
 {
   return state().ctx->run(state().connection->read_row());
 }

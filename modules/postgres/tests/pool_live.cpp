@@ -110,7 +110,7 @@ int main()
   for (const auto &options : profiles) {
     auto result = ctx->run(weave::timeout(std::chrono::seconds{10}, exercise(options)));
     if (!result) {
-      return weave::report_error(result.error());
+      return weave::report_error(result);
     }
   }
 
@@ -129,7 +129,7 @@ int main()
       for (auto &job : jobs) {
         auto result = std::move(job).get();
         if (!result) {
-          return weave::report_error(result.error());
+          return weave::report_error(result);
         }
       }
     }

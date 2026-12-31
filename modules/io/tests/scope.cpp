@@ -1,6 +1,7 @@
 #include <doctest/doctest.h>
 #include <weave/scope.hpp>
 #include <weave/timer.hpp>
+#include <chrono>
 #include <atomic>
 #include <memory>
 #include <thread>
@@ -94,7 +95,9 @@ TEST_CASE("A scope propagates unjoined child failures after joining all children
   REQUIRE(ctx);
   int count = 0;
   auto body = [&](weave::TaskScope &children) -> weave::Task<void> {
-    auto fail = []() -> weave::Task<void> { co_await weave::fail(std::errc::io_error); };
+    auto fail = []() -> weave::Task<void> {
+      co_await weave::fail(std::errc::io_error);
+    };
     auto first = children.spawn(fail);
     if (!first) {
       co_await weave::fail(first.error());
@@ -115,7 +118,9 @@ TEST_CASE("Scope failure state does not confuse a zero-valued error code with su
   auto ctx = weave::Context::create();
   REQUIRE(ctx);
   auto body = [](weave::TaskScope &children) -> weave::Task<void> {
-    auto failure = []() -> weave::Task<void> { co_await weave::fail(weave::Error{}); };
+    auto failure = []() -> weave::Task<void> {
+      co_await weave::fail(weave::Error{});
+    };
     auto child = children.spawn(failure);
     if (!child) {
       co_await weave::fail(child.error());

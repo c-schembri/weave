@@ -3,6 +3,7 @@
 #include "tls_certificates.hpp"
 #include <weave/postgres.hpp>
 #include <weave/io.hpp>
+#include <chrono>
 #if defined(WEAVE_POSTGRES_TEST_RUNTIME)
 #include <weave/runtime.hpp>
 #endif

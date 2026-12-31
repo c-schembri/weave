@@ -9,7 +9,7 @@ static weave::Task<void> example(weave::redis::SentinelOptions options)
   co_await db.set(key, "Ada");
   auto recipient = co_await db.get(key);
   if (recipient) {
-    WEAVE_LOG_INFO("Recipient: %s", recipient->c_str());
+    WEAVE_LOG_INFO("Recipient: {}", *recipient);
   }
 
   co_await db.disconnect();

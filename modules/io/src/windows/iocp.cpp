@@ -5,7 +5,7 @@
 #include <weave/io/detail/trace.hpp>
 #include <type_traits>
 #if defined(WEAVE_PROFILE_RUNTIME)
-#include <chrono>
+#include <weave/core/detail/chrono.hpp>
 #endif
 
 namespace weave {

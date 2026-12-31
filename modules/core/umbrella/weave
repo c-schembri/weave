@@ -3,7 +3,10 @@
 
 /// Include every public header of the Weave modules your target links, and nothing else:
 /// each weave:: CMake target defines WEAVE_HAS_<MODULE> for its consumers.
-/// Headers such as <weave/tcp.hpp> remain available on their own and compile faster.
+/// Precompile it with target_precompile_headers(app PRIVATE <weave>) to keep rebuilds fast.
+/// Headers such as <weave/tcp.hpp> remain available on their own.
+///
+/// Left out because they are slow to compile and rarely needed: <weave/postgres/large_object_file.hpp>.
 
 #if !defined(WEAVE_HAS_CORE)
 #error "#include <weave> needs a linked weave:: CMake target. Without one, include headers such as <weave/tcp.hpp>."
@@ -26,6 +29,7 @@
 
 #if defined(WEAVE_HAS_RUNTIME)
 #include <weave/runtime.hpp>
+#include <weave/runtime/main.hpp>
 #endif
 
 #if defined(WEAVE_HAS_SYNC)

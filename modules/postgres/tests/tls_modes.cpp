@@ -1,6 +1,7 @@
 #include <weave/postgres.hpp>
 #include <weave/port.hpp>
 #include "tls_certificates.hpp"
+#include <filesystem>
 #ifdef WEAVE_POSTGRES_TEST_RUNTIME
 #include "runtime_fixture.hpp"
 #endif

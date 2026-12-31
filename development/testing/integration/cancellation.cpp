@@ -4,6 +4,7 @@
 #include <weave/timer.hpp>
 #include <weave/scope.hpp>
 #include "runtime_fixture.hpp"
+#include <chrono>
 #include <array>
 #include <atomic>
 #include <thread>

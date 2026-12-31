@@ -5,6 +5,7 @@
 #include <weave/scope.hpp>
 #include <weave/channel.hpp>
 #include <doctest/doctest.h>
+#include <chrono>
 
 using namespace std::chrono_literals;
 

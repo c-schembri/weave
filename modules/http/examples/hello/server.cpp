@@ -11,9 +11,8 @@ static weave::Task<weave::http::Response> hello(weave::http::Request &request)
 int main()
 {
   weave::http::Router router;
-  if (!router.get("/hello", hello) || !router.get("/hello/:name", hello)) {
-    return 1;
-  }
+  router.get("/hello", hello);
+  router.get("/hello/:name", hello);
 
   return weave::run_main(weave::http::serve("127.0.0.1", 8080, std::move(router)));
 }

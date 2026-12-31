@@ -3,6 +3,7 @@
 #include <weave/tls.hpp>
 #include <weave/tls/detail/engine.hpp>
 #include "tls_certificates.hpp"
+#include <filesystem>
 #include <fstream>
 #include <sstream>
 #include <thread>

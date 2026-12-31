@@ -3,6 +3,7 @@
 #include <weave/postgres.hpp>
 #include <weave/timer.hpp>
 #include <weave/log.hpp>
+#include <chrono>
 #include <source_location>
 #if !defined(_WIN32)
 #include <dlfcn.h>
@@ -16,7 +17,7 @@ using namespace std::chrono_literals;
 static weave::Task<void> check(bool value, std::source_location location = std::source_location::current())
 {
   if (!value) {
-    WEAVE_LOG_ERROR("Check failed: %u", location.line());
+    WEAVE_LOG_ERROR("Check failed: {}", location.line());
     co_await weave::fail(std::errc::bad_message);
   }
 }

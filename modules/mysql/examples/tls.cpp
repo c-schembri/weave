@@ -5,7 +5,7 @@ static weave::Task<void> query(weave::mysql::Options options)
 {
   auto db = co_await weave::mysql::connect(std::move(options));
   auto result = co_await db.execute("SELECT 42 AS id");
-  WEAVE_LOG_INFO("Rows over verified TLS: %zu", result.rows.size());
+  WEAVE_LOG_INFO("Rows over verified TLS: {}", result.rows.size());
   co_await db.disconnect();
 }
 
@@ -17,12 +17,12 @@ int main(int argc, char **argv)
   }
   auto port = weave::parse_port(argc == 3 ? argv[2] : "3306");
   if (!port) {
-    return weave::report_error(port.error());
+    return weave::report_error(port);
   }
 
   auto tls = weave::TlsContext::client({.ca_file = argv[1]});
   if (!tls) {
-    return weave::report_error(tls.error());
+    return weave::report_error(tls);
   }
   return weave::run_main(query(
     {.host = "127.0.0.1",

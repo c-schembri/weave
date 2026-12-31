@@ -3,7 +3,7 @@
 #include <weave/io.hpp>
 #include <liburing.h>
 #include <atomic>
-#include <chrono>
+#include <weave/core/detail/chrono.hpp>
 #include <limits>
 #include <mutex>
 #include <thread>

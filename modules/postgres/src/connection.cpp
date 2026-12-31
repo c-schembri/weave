@@ -3951,7 +3951,7 @@ struct Connection::Impl {
     co_return RowStream{std::move(stream)};
   }
 
-  Task<std::optional<Row>> read_row(
+  Task<db::NextRow<Row>> read_row(
     [[maybe_unused]] Borrow borrow = {},
     std::shared_ptr<RowStream::State> stream = {},
     bool opening = false)
@@ -6178,7 +6178,7 @@ RowStream::RowStream(std::shared_ptr<State> state) noexcept : state_(std::move(s
 RowStream::RowStream(RowStream &&) noexcept = default;
 RowStream::~RowStream() = default;
 
-Task<std::optional<Row>> RowStream::ended(std::shared_ptr<State> state)
+Task<db::NextRow<Row>> RowStream::ended(std::shared_ptr<State> state)
 {
   if (!state || !state->completed) {
     co_await fail(state && state->failure ? state->failure : make_error_code(Error::closed));
@@ -6186,7 +6186,7 @@ Task<std::optional<Row>> RowStream::ended(std::shared_ptr<State> state)
   co_return std::nullopt;
 }
 
-Task<std::optional<Row>> RowStream::next()
+Task<db::NextRow<Row>> RowStream::next()
 {
   if (!state_ || !state_->borrow.impl) {
     return ended(state_);
@@ -6223,7 +6223,7 @@ Task<RowStream> Connection::stream(std::string sql, std::vector<Parameter> param
   return state().stream(std::move(sql), std::move(parameters), Borrow{*this});
 }
 
-Task<std::optional<Row>> Connection::read_row()
+Task<db::NextRow<Row>> Connection::read_row()
 {
   return state().read_row(Borrow{*this});
 }

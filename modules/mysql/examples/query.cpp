@@ -14,7 +14,7 @@ static weave::Task<void> example(weave::mysql::Options options)
   auto shipments = co_await db.query_all<Shipment>("SELECT 42 AS id, 'Ada' AS recipient");
 
   for (const auto &shipment : shipments) {
-    WEAVE_LOG_INFO("Shipment %lld for %s", static_cast<long long>(shipment.id), shipment.recipient.c_str());
+    WEAVE_LOG_INFO("Shipment {} for {}", shipment.id, shipment.recipient);
   }
 
   co_await db.disconnect();

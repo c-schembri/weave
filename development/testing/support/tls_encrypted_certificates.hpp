@@ -2,6 +2,7 @@
 
 #include "tls_certificates.hpp"
 #include <openssl/pem.h>
+#include <filesystem>
 #include <string_view>
 
 namespace fixture {

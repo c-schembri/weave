@@ -2,6 +2,7 @@
 #include <weave/io.hpp>
 #include <weave/port.hpp>
 #include <weave/log.hpp>
+#include <chrono>
 #ifdef WEAVE_POSTGRES_TEST_RUNTIME
 #include "runtime_fixture.hpp"
 #endif
@@ -194,7 +195,7 @@ int main(int argc, char **argv)
     check(ctx.has_value());
     auto result = ctx->run(weave::timeout(10s, exercise(options, *ctx)));
     if (!result) {
-      return weave::report_error(result.error());
+      return weave::report_error(result);
     }
   }
 #ifdef WEAVE_POSTGRES_TEST_RUNTIME
@@ -210,7 +211,7 @@ int main(int argc, char **argv)
         return weave::timeout(10s, exercise(options, ctx, &*runtime));
       });
       if (!result) {
-        return weave::report_error(result.error());
+        return weave::report_error(result);
       }
     } else {
       std::vector<weave::JoinHandle<void>> jobs;
@@ -224,7 +225,7 @@ int main(int argc, char **argv)
       for (auto &job : jobs) {
         auto result = std::move(job).get();
         if (!result) {
-          return weave::report_error(result.error());
+          return weave::report_error(result);
         }
       }
     }

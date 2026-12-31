@@ -4,6 +4,7 @@
 #include <weave/timer.hpp>
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include <doctest/doctest.h>
+#include <chrono>
 #include <algorithm>
 #include <cstring>
 
@@ -355,8 +356,8 @@ TEST_CASE("MySQL parameterized streams close their statement and free the sessio
     int count = 0;
     while (auto row = co_await rows.next()) {
       ++count;
-      CHECK(co_await (*row)["id"].unwrap_as<int>() == count);
-      auto item = co_await row->unwrap_as<Item>();
+      CHECK(co_await row["id"].unwrap_as<int>() == count);
+      auto item = co_await row.unwrap_as<Item>();
       CHECK(item.id == count);
     }
     CHECK(count == 2);

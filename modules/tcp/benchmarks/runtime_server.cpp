@@ -103,10 +103,10 @@ int main(int argc, char **argv)
     auto runtime = weave::Runtime::create(
       {.workers = workers, .scheduler = weave::Scheduler::work_stealing, .io_layout = layout});
     if (!runtime) {
-      return weave::report_error(runtime.error());
+      return weave::report_error(runtime);
     }
     auto result = runtime->run(weave_server(config, workers));
-    return result ? 0 : weave::report_error(result.error());
+    return result ? 0 : weave::report_error(result);
   }
   if (backend != "asio") {
     return 1;

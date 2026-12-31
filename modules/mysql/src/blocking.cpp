@@ -249,7 +249,7 @@ BlockingRowStream::BlockingRowStream(std::unique_ptr<Impl> impl) noexcept : impl
 BlockingRowStream::BlockingRowStream(BlockingRowStream &&) noexcept = default;
 BlockingRowStream::~BlockingRowStream() = default;
 
-Result<std::optional<Row>> BlockingRowStream::next()
+Result<db::NextRow<Row>> BlockingRowStream::next()
 {
   weave::detail::require(impl_ != nullptr, "this blocking MySQL object was moved from");
   return impl_->driver->ctx->run(impl_->stream.next());

@@ -27,6 +27,22 @@ class SourceLayoutTests(unittest.TestCase):
                 with self.subTest(document=document.relative_to(ROOT), target=target):
                     self.assertTrue((document.parent / path).exists(), "Missing local documentation target")
 
+    def test_public_headers_avoid_slow_standard_headers(self):
+        slow = r"#include <(chrono|format|filesystem|iostream|sstream|fstream|iomanip|locale|regex|random|future)>"
+        # The first two fall back to the full header when a standard library has no small one.
+        allowed = {"core/detail/chrono.hpp", "core/detail/format.hpp", "postgres/large_object_file.hpp"}
+        headers = [ROOT / "modules" / "core" / "umbrella" / "weave"]
+        for path in (ROOT / "modules").rglob("*.hpp"):
+            parts = path.relative_to(ROOT / "modules").parts
+            if "include" in parts and "vendor" not in parts:
+                headers.append(path)
+        self.assertGreater(len(headers), 50)
+        for path in headers:
+            if path.as_posix().partition("/include/weave/")[2] in allowed:
+                continue
+            with self.subTest(header=path.relative_to(ROOT)):
+                self.assertNotRegex(path.read_text(encoding="utf-8"), slow)
+
     def test_redis_runtime_integration_is_development_owned(self):
         module = ROOT / "modules" / "redis"
         self.assertNotIn("weave::runtime", (module / "CMakeLists.txt").read_text(encoding="utf-8"))

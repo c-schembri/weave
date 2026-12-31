@@ -1,4 +1,5 @@
 #include "tls_password_support.hpp"
+#include <filesystem>
 
 static weave::pg::Options pg_options(
   fixture::Certificates &files,

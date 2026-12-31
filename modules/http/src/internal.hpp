@@ -163,7 +163,7 @@ struct CookieJar {
     std::string name;
     std::string value;
     std::string path;
-    std::chrono::sys_time<std::chrono::milliseconds> expires;
+    std::chrono::milliseconds expires; // Since the Unix epoch.
   };
 
   std::vector<Entry> entries;

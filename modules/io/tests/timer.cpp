@@ -2,6 +2,7 @@
 #include <weave/timer.hpp>
 #include <weave/timed_stream.hpp>
 #include <weave/io.hpp>
+#include <chrono>
 #include <algorithm>
 #include <atomic>
 #include <limits>

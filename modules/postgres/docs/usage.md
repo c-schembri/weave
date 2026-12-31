@@ -131,7 +131,7 @@ For big results, handle rows as they arrive:
 ```cpp
 auto rows = co_await database.stream("SELECT id FROM shipments WHERE id > $1", first);
 while (auto row = co_await rows.next()) {
-  auto id = co_await (*row)["id"].unwrap_as<weave::i64>();
+  auto id = co_await row["id"].unwrap_as<weave::i64>();
 }
 ```
 

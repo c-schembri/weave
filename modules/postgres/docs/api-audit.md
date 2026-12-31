@@ -279,9 +279,9 @@ Guide: [large objects](advanced.md#large-objects). Importing and exporting files
 | `lo_truncate` | Mapped | lo::truncate with checked nonnegative i64 size |
 | `lo_truncate64` | Mapped | lo::truncate |
 | `lo_unlink` | Mapped | lo::remove |
-| `lo_import` | Mapped | Blocking lo::import_file |
+| `lo_import` | Mapped | Blocking lo::import_file, in `<weave/postgres/large_object_file.hpp>` |
 | `lo_import_with_oid` | Mapped | Blocking import_file with requested OID |
-| `lo_export` | Mapped | Blocking lo::export_file |
+| `lo_export` | Mapped | Blocking lo::export_file, in `<weave/postgres/large_object_file.hpp>` |
 
 ## Utilities And Authentication Hooks
 

@@ -90,7 +90,7 @@ To map names that differ, use `weave::db::RowTraits`.
 ```cpp
 auto stream = co_await db.stream("SELECT id FROM shipments");
 while (auto row = co_await stream.next()) {
-  auto id = co_await (*row)["id"].unwrap_as<weave::i64>();
+  auto id = co_await row["id"].unwrap_as<weave::i64>();
 }
 co_await stream.finish();
 ```
@@ -119,12 +119,12 @@ auto result = co_await db->execute("SELECT 42 AS id");
 ```cpp
 auto db = weave::mysql::BlockingConnection::connect(options);
 if (!db) {
-  return weave::report_error(db.error());
+  return weave::report_error(db);
 }
 
 auto result = db->execute("SELECT 42 AS id");
 if (!result) {
-  return weave::report_error(result.error());
+  return weave::report_error(result);
 }
 ```
 

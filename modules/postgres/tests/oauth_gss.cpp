@@ -2,6 +2,7 @@
 #include <weave/io.hpp>
 #include <weave/port.hpp>
 #include <weave/log.hpp>
+#include <chrono>
 #if defined(WEAVE_POSTGRES_TEST_RUNTIME)
 #include <weave/runtime.hpp>
 #endif
@@ -19,7 +20,7 @@ using namespace std::chrono_literals;
 static void check(bool condition, const char *message)
 {
   if (!condition) {
-    WEAVE_LOG_ERROR("GSS/OAuth: %s", message);
+    WEAVE_LOG_ERROR("GSS/OAuth: {}", message);
     std::_Exit(1);
   }
 }
@@ -134,7 +135,7 @@ static unsigned exercise(pg::Options options)
   check(bool(ctx), "Context");
   auto result = ctx->run(weave::timeout(20s, session(options)));
   if (!result) {
-    std::_Exit(weave::report_error(result.error()));
+    std::_Exit(weave::report_error(result));
   }
   auto blocking = pg::BlockingConnection::connect(options);
   check(bool(blocking) && blocking->gss_encrypted(), "Blocking GSS/OAuth connect");
@@ -161,7 +162,7 @@ static unsigned exercise(pg::Options options)
     for (auto &job : jobs) {
       auto result = std::move(job).get();
       if (!result) {
-        std::_Exit(weave::report_error(result.error()));
+        std::_Exit(weave::report_error(result));
       }
     }
   }
@@ -502,7 +503,7 @@ int main()
   counts->phase = Phase::hit;
   auto cancelled = ctx->run(weave::timeout(10s, cancel_session(configuration(*port, issuer, *gss, oauth))));
   if (!cancelled) {
-    return weave::report_error(cancelled.error());
+    return weave::report_error(cancelled);
   }
   std::cout << "Combined native GSS/OAuth controls passed" << std::endl;
 }

@@ -1,5 +1,4 @@
 #include <weave>
-#include <cstdio>
 #include <type_traits>
 
 struct Item {
@@ -36,8 +35,8 @@ int main()
   const Row row{42};
   auto item = weave::db::decode<Item>(row);
   if (!item) {
-    return weave::report_error(item.error());
+    return weave::report_error(item);
   }
 
-  std::printf("Item %d\n", item->id);
+  WEAVE_LOG_INFO("Item {}", item->id);
 }

@@ -1,7 +1,7 @@
 #pragma once
 
 #include <weave/postgres/detail/result_storage.hpp>
-#include <format>
+#include <weave/core/detail/format.hpp>
 #include <functional>
 #include <optional>
 #include <string>
@@ -265,12 +265,12 @@ struct hash<weave::pg::detail::ValueText> {
   }
 };
 
-template <>
-struct formatter<weave::pg::detail::ValueText, char> : formatter<string_view, char> {
+template <same_as<char> Char>
+struct formatter<weave::pg::detail::ValueText, Char> : formatter<string_view, Char> {
   template <class FormatContext>
   auto format(const weave::pg::detail::ValueText &text, FormatContext &context) const
   {
-    return formatter<string_view, char>::format(string_view{text}, context);
+    return formatter<string_view, Char>::format(string_view{text}, context);
   }
 };
 

@@ -8,7 +8,7 @@ static weave::Task<void> example(weave::redis::Options options)
   co_await db.set("weave:example:recipient", "Ada");
   auto recipient = co_await db.get("weave:example:recipient");
   if (recipient) {
-    WEAVE_LOG_INFO("Recipient: %s", recipient->c_str());
+    WEAVE_LOG_INFO("Recipient: {}", *recipient);
   }
 
   co_await db.disconnect();

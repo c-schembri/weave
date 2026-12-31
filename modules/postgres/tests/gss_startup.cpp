@@ -1,4 +1,5 @@
 #include <weave/postgres.hpp>
+#include <chrono>
 #if defined(WEAVE_POSTGRES_TEST_RUNTIME)
 #include <weave/runtime.hpp>
 #endif
@@ -82,7 +83,7 @@ static weave::Task<void> exercise(pg::Options options, std::string mode)
     co_return;
   }
   if (!opened) {
-    WEAVE_LOG_ERROR("Connect: %s / %s", opened.error().message().c_str(), std::string{diagnostic.message()}.c_str());
+    WEAVE_LOG_ERROR("Connect: {} / {}", opened.error(), diagnostic.message());
     co_await weave::fail(opened.error());
   }
   auto connection = std::move(*opened);
@@ -122,7 +123,7 @@ static weave::Result<void> blocking(pg::Options options)
   pg::Diagnostic diagnostic;
   auto connection = pg::BlockingConnection::connect(options, diagnostic);
   if (!connection) {
-    WEAVE_LOG_ERROR("Blocking: %s", std::string{diagnostic.message()}.c_str());
+    WEAVE_LOG_ERROR("Blocking: {}", diagnostic.message());
     return std::unexpected(connection.error());
   }
   auto result = connection->execute("SELECT 42");
@@ -153,7 +154,7 @@ int main(int argc, char **argv)
   }
   auto gss = pg::GssContext::create(std::move(provider));
   if (!gss) {
-    return weave::report_error(gss.error());
+    return weave::report_error(gss);
   }
 #if !defined(_WIN32)
   if (mode == "capture-default") {
@@ -178,7 +179,7 @@ int main(int argc, char **argv)
   }
   if (mode == "blocking") {
     auto result = blocking(options);
-    return result ? 0 : weave::report_error(result.error());
+    return result ? 0 : weave::report_error(result);
   }
 #if defined(WEAVE_POSTGRES_TEST_RUNTIME)
   if (mode == "affine" || mode == "stealing" || mode == "saturation" || mode == "runtime-cancel") {
@@ -186,13 +187,13 @@ int main(int argc, char **argv)
       {.workers = 4,
         .scheduler = mode == "affine" ? weave::Scheduler::worker_affine : weave::Scheduler::work_stealing});
     if (!runtime) {
-      return weave::report_error(runtime.error());
+      return weave::report_error(runtime);
     }
     std::vector<weave::JoinHandle<void>> jobs;
     for (unsigned index = 0; index < 32; ++index) {
       auto job = runtime->spawn(mode == "runtime-cancel" ? cancellation(options, mode) : exercise(options, "normal"));
       if (!job) {
-        return weave::report_error(job.error());
+        return weave::report_error(job);
       }
       jobs.push_back(std::move(*job));
     }
@@ -203,7 +204,7 @@ int main(int argc, char **argv)
       if (!result && mode == "saturation" && result.error() == std::errc::no_buffer_space) {
         ++rejected;
       } else if (!result) {
-        return weave::report_error(result.error());
+        return weave::report_error(result);
       } else {
         ++completed;
       }
@@ -216,7 +217,7 @@ int main(int argc, char **argv)
 #endif
   auto ctx = weave::Context::create();
   if (!ctx) {
-    return weave::report_error(ctx.error());
+    return weave::report_error(ctx);
   }
   const std::array hostile_modes{"forged-ok", "duplicate", "empty", "corrupt", "oversized", "mixed"};
   const bool bad_peer = std::ranges::find(hostile_modes, mode) != hostile_modes.end();
@@ -227,5 +228,5 @@ int main(int argc, char **argv)
   if (mode == "context-stop") {
     return !result && result.error() == std::errc::operation_canceled ? 0 : 1;
   }
-  return result ? 0 : weave::report_error(result.error());
+  return result ? 0 : weave::report_error(result);
 }

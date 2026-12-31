@@ -31,7 +31,7 @@ handle an error yourself, use `as_result`:
 ```cpp
 auto result = co_await weave::as_result(operation());
 if (!result) {
-  WEAVE_LOG_ERROR("Operation: %s", result.error().message().c_str());
+  WEAVE_LOG_ERROR("Operation: {}", result.error());
 }
 ```
 
@@ -60,6 +60,15 @@ int main()
 task, waits for its cleanup and returns 0. A second Ctrl+C ends the program at once. A `Task<int>` sets its
 own exit code.
 
+To use several worker threads, link `weave::runtime` and pass the number of workers. Zero means one per
+hardware thread:
+
+```cpp
+return weave::run_main(serve(8080), {.workers = 4});
+```
+
+Independent tasks, such as the clients of a server, then run in parallel, so protect data they share.
+
 For more control, use a Context or Runtime yourself.
 
 ## Context
@@ -69,12 +78,12 @@ A Context runs tasks on the thread that created it. Include `<weave>` and link `
 ```cpp
 auto ctx = weave::Context::create();
 if (!ctx) {
-  return weave::report_error(ctx.error());
+  return weave::report_error(ctx);
 }
 
 auto result = ctx->run(operation());
 if (!result) {
-  return weave::report_error(result.error());
+  return weave::report_error(result);
 }
 ```
 
@@ -93,7 +102,7 @@ auto runtime = weave::Runtime::create({
   .scheduler = weave::Scheduler::work_stealing,
 });
 if (!runtime) {
-  return weave::report_error(runtime.error());
+  return weave::report_error(runtime);
 }
 
 auto result = runtime->run(operation());
@@ -191,7 +200,7 @@ co_await weave::scope([&](weave::TaskScope &tasks) -> weave::Task<void> {
 weave::CancelSource stop;
 auto job = runtime->spawn(operation(), {.cancel = stop.token()});
 if (!job) {
-  return weave::report_error(job.error());
+  return weave::report_error(job);
 }
 
 stop.cancel();
@@ -209,6 +218,7 @@ auto result = std::move(*job).get();
 ## Timers
 
 ```cpp
+#include <chrono>
 using namespace std::chrono_literals;
 
 co_await weave::sleep_for(250ms);

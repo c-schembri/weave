@@ -12,23 +12,23 @@ int main(int argc, char **argv)
   auto db = weave::mysql::BlockingConnection::connect(
     {.port = *port, .user = "weave", .password = std::getenv("MYSQL_PASSWORD")});
   if (!db) {
-    return weave::report_error(db.error());
+    return weave::report_error(db);
   }
 
   auto result = db->execute("SELECT 42 AS id");
   if (!result) {
-    return weave::report_error(result.error());
+    return weave::report_error(result);
   }
 
   for (const auto &row : result->rows) {
     auto id = row["id"].as<int>();
     if (!id) {
-      return weave::report_error(id.error());
+      return weave::report_error(id);
     }
-    WEAVE_LOG_INFO("ID: %d", *id);
+    WEAVE_LOG_INFO("ID: {}", *id);
   }
 
   if (auto closed = db->disconnect(); !closed) {
-    return weave::report_error(closed.error());
+    return weave::report_error(closed);
   }
 }

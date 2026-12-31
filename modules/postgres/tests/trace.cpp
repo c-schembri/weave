@@ -2,6 +2,7 @@
 #include <weave/io.hpp>
 #include <weave/log.hpp>
 #include "wire.hpp"
+#include <chrono>
 #include <atomic>
 #include <iostream>
 
@@ -18,7 +19,7 @@ static_assert(!std::copy_constructible<pg::Trace>);
 static void check(bool condition, const char *message)
 {
   if (!condition) {
-    WEAVE_LOG_ERROR("Trace: %s", message);
+    WEAVE_LOG_ERROR("Trace: {}", message);
     std::abort();
   }
 }
@@ -193,7 +194,7 @@ int main()
   check(!invalid && invalid.error() == std::errc::invalid_argument, "Invalid startup trace rejected before I/O");
   auto result = ctx->run(weave::timeout(10s, weave::when_all(peer(*listener), client(options))));
   if (!result) {
-    return weave::report_error(result.error());
+    return weave::report_error(result);
   }
   std::cout << "Trace: redaction, bounds, reset, deferred lifetime and rejection passed\n";
 }

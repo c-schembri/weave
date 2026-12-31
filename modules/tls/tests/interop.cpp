@@ -3,6 +3,7 @@
 #include <weave/log.hpp>
 #include <weave/port.hpp>
 #include "tls_certificates.hpp"
+#include <chrono>
 #include <cstdio>
 
 using namespace std::chrono_literals;
@@ -51,7 +52,7 @@ int main(int argc, char **argv)
   const auto version = std::string_view{argv[2]} == "12" ? weave::TlsVersion::tls12 : weave::TlsVersion::tls13;
   auto ctx = weave::Context::create();
   if (!ctx) {
-    return weave::report_error(ctx.error());
+    return weave::report_error(ctx);
   }
 
   std::printf("%s\n%s\n%s\n", certificates.ca.c_str(), certificates.leaf.c_str(), certificates.private_key.c_str());
@@ -71,12 +72,12 @@ int main(int argc, char **argv)
         .client_auth = mutual ? weave::TlsClientAuth::required : weave::TlsClientAuth::none,
         .ca_file = mutual ? certificates.ca : ""});
     if (!tls) {
-      return weave::report_error(tls.error());
+      return weave::report_error(tls);
     }
 
     auto listener = weave::tcp::listen(*ctx, "127.0.0.1", 0);
     if (!listener) {
-      return weave::report_error(listener.error());
+      return weave::report_error(listener);
     }
 
     std::printf("%u\n", static_cast<unsigned>(listener->local_port()));
@@ -91,7 +92,7 @@ int main(int argc, char **argv)
         .certificate_file = mutual ? certificates.client : "",
         .private_key_file = mutual ? certificates.client_key : ""});
     if (!tls) {
-      return weave::report_error(tls.error());
+      return weave::report_error(tls);
     }
 
     std::array<char, 32> input{};
@@ -103,13 +104,13 @@ int main(int argc, char **argv)
     argument = argument.substr(0, argument.find_first_of("\r\n"));
     auto port = weave::parse_port(argument);
     if (!port) {
-      return weave::report_error(port.error());
+      return weave::report_error(port);
     }
 
     result = ctx->run(weave::timeout(10s, client(*tls, *port)));
   }
 
   if (!result) {
-    return weave::report_error(result.error());
+    return weave::report_error(result);
   }
 }

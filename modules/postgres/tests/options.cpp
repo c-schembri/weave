@@ -1,5 +1,6 @@
 #include <weave/postgres/connection.hpp>
 #include <doctest/doctest.h>
+#include <chrono>
 #include <array>
 #include <algorithm>
 #include <memory>

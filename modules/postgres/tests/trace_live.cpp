@@ -12,7 +12,7 @@ namespace pg = weave::pg;
 static void check(bool value, const char *message)
 {
   if (!value) {
-    WEAVE_LOG_ERROR("Live trace: %s", message);
+    WEAVE_LOG_ERROR("Live trace: {}", message);
     std::abort();
   }
 }
@@ -127,7 +127,7 @@ int main()
   for (const auto &profile : profiles) {
     auto result = ctx->run(asynchronous(profile));
     if (!result) {
-      return weave::report_error(result.error());
+      return weave::report_error(result);
     }
     blocking(profile);
   }
@@ -145,7 +145,7 @@ int main()
     for (auto &job : jobs) {
       auto result = std::move(job).get();
       if (!result) {
-        return weave::report_error(result.error());
+        return weave::report_error(result);
       }
     }
   }

@@ -11,6 +11,7 @@
 #include <limits>
 #include <cstring>
 #include <type_traits>
+#include <weave/database/next_row.hpp>
 #include <weave/mysql/parameter.hpp>
 
 namespace weave::mysql {

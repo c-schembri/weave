@@ -491,10 +491,10 @@ int main()
     return 1;
   }
   weave::http::Router router;
-  auto added = router.get("/user/:name", [](weave::http::Request &request) -> weave::Task<weave::http::Response> {
+  router.get("/user/:name", [](weave::http::Request &request) -> weave::Task<weave::http::Response> {
     co_return weave::http::text(std::string(request.param("name").value_or("")));
   });
-  if (!added) {
+  if (!router.check()) {
     return 2;
   }
   weave::http::Request request;

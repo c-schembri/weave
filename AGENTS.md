@@ -38,6 +38,9 @@ These rules apply everywhere. **Before changing an area below, read its own rule
   - `co_await unwrap(result)` takes the value or fails the Task. It never suspends on success, and is the
     only explicit Result adapter.
   - `co_await row["id"].unwrap_as<int>()` is `unwrap(as<int>())` for database values, fields and rows.
+- `report_error(result)` prints a failed Result's error and returns 1. Don't pass `result.error()`.
+- `WEAVE_LOG_*` uses `std::format` syntax. Pass values as they are, including a `std::error_code`: no casts,
+  `.c_str()` or `.message()`.
 - Prefer `unwrap` and `unwrap_as` in examples and docs over a check followed by `fail()`.
 - Contracts that application code can break use `require(condition, reason)`, naming the misuse in plain
   words. Never put payloads, SQL, credentials or endpoints in a reason.
@@ -63,6 +66,10 @@ These rules apply everywhere. **Before changing an area below, read its own rule
   - It stays in `modules/core/umbrella`, because it can't sit beside the `weave/` folder.
   - Examples and docs use it. Library sources, tests and benchmarks use focused headers.
 - Public headers compile on their own and contain no operating system, OpenSSL, ICU or libpq types.
+- Keep public headers fast to compile. They never include `<chrono>`, `<format>`, `<filesystem>` or stream headers;
+  use `weave/core/detail/chrono.hpp` and `weave/core/detail/format.hpp`, and put code that needs the full headers in
+  a source file. The layout test checks this. Files that use `10s`, dates or `std::format` include those headers
+  themselves.
 - Installed template code goes in `<name>/detail/`. Private headers stay in `src/` and are never installed.
 - Platform code goes in the owner's `src/windows/` and `src/linux/`.
 - Tests, examples and benchmarks are opt-in for consumers. A library-only build fetches nothing. Example and

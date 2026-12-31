@@ -22,8 +22,8 @@ For the shared database code, pools, migrations and JSON. Read the [general rule
 ## Matching Driver APIs
 
 - PostgreSQL and MySQL offer the same helpers: `params`, variadic `execute` and `stream`, `query_one`,
-  `query_optional`, `query_all`, `scalar`, `transaction` and `unwrap_as`. Decoded results own their data. Values
-  are always bound, never put into the SQL.
+  `query_optional`, `query_all`, `scalar`, `transaction` and `unwrap_as`. Streams yield `db::NextRow`. Decoded
+  results own their data. Values are always bound, never put into the SQL.
 - `transaction(connection, body)` owns its body through cleanup, commits only on success and returns the body's
   error unchanged, with its server diagnostic.
   - Rollback is shielded from cancellation and limited in time. If it fails, the session closes.

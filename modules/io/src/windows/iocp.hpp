@@ -8,7 +8,7 @@
 #include <shared_mutex>
 #include <thread>
 #include <vector>
-#include <chrono>
+#include <weave/core/detail/chrono.hpp>
 #include <limits>
 
 namespace weave {

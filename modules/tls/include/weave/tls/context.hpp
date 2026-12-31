@@ -5,7 +5,7 @@
 #include <memory>
 #include <string>
 #include <vector>
-#include <chrono>
+#include <weave/core/detail/chrono.hpp>
 #include <span>
 #include <optional>
 #include <functional>

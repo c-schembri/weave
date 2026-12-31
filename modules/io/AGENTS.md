@@ -13,6 +13,8 @@ For Core, IO, Runtime, TCP, UDP, Local and Sync. Read the [general rules](../../
 - A Runtime isn't needed for concurrency. It coordinates Contexts and worker threads.
 - `run_main(task)` only combines Context, `wait_for_interrupt` and `report_error`. Add no policy those can't
   express. An interrupt that cancels the root returns 0, and cleanup always drains.
+- `run_main(task, {.workers = N})` lives in Runtime, not IO. It always steals work, because one root on a
+  worker-affine Runtime uses only one worker.
 - Create with `Context::create(options)` and `Runtime::create(options)`. No unchecked construction and no
   separate `status()`. A failed start stops and joins its workers before returning the error.
 - Contexts, Runtimes and their Results can't move, because sockets and tasks borrow their addresses. Keep them

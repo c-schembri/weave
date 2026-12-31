@@ -1,6 +1,7 @@
 #include "pipeline_live.hpp"
 #include <weave/timer.hpp>
 #include <weave/scope.hpp>
+#include <chrono>
 #include <array>
 
 namespace pg = weave::pg;

@@ -1,6 +1,7 @@
 #include "internal.hpp"
 #include <algorithm>
 #include <charconv>
+#include <chrono>
 #include <iomanip>
 #include <sstream>
 
@@ -16,7 +17,12 @@ bool cookie_pair(std::string_view name, std::string_view value)
 namespace {
 
 using namespace std::chrono;
-using Timestamp = sys_time<milliseconds>;
+using Timestamp = milliseconds; // Since the Unix epoch.
+
+Timestamp unix_time()
+{
+  return floor<milliseconds>(system_clock::now().time_since_epoch());
+}
 
 std::optional<Timestamp> parse_date(std::string_view value)
 {
@@ -31,7 +37,7 @@ std::optional<Timestamp> parse_date(std::string_view value)
   if (!date.ok()) {
     return {};
   }
-  return sys_days(date) + hours(tm.tm_hour) + minutes(tm.tm_min) + seconds(tm.tm_sec);
+  return sys_days(date).time_since_epoch() + hours(tm.tm_hour) + minutes(tm.tm_min) + seconds(tm.tm_sec);
 }
 
 // Port of jshttp/cookie v1.1.1 parseSetCookie and valueSlice (MIT,
@@ -124,7 +130,7 @@ void CookieJar::store(const Origin &origin, std::string_view path, const Headers
   if (!capacity) {
     return;
   }
-  auto now = floor<milliseconds>(system_clock::now());
+  auto now = unix_time();
   std::erase_if(entries, [&](const Entry &entry) {
     return entry.expires <= now;
   });
@@ -159,7 +165,7 @@ bool CookieJar::attach(Request &request, std::size_t limit)
   if (header(request.headers, "cookie")) {
     return true;
   }
-  auto now = floor<milliseconds>(system_clock::now());
+  auto now = unix_time();
   auto path = request.path();
   std::vector<const Entry *> matches;
   for (const auto &cookie : entries) {

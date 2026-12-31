@@ -2421,7 +2421,7 @@ RowStream::RowStream(std::shared_ptr<State> state) noexcept : state_(std::move(s
 RowStream::RowStream(RowStream &&) noexcept = default;
 RowStream::~RowStream() = default;
 
-Task<std::optional<Row>> RowStream::read(std::shared_ptr<State> state, u64 generation)
+Task<db::NextRow<Row>> RowStream::read(std::shared_ptr<State> state, u64 generation)
 {
   if (!state) {
     co_await fail(make_error_code(ClientError::closed));
@@ -2477,7 +2477,7 @@ Task<std::optional<Row>> RowStream::read(std::shared_ptr<State> state, u64 gener
   co_return std::move(row_storage);
 }
 
-Task<std::optional<Row>> RowStream::next()
+Task<db::NextRow<Row>> RowStream::next()
 {
   return read(state_, state_ ? state_->generation : 0);
 }

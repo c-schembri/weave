@@ -3,6 +3,7 @@
 #include <weave/database/detail/result_storage.hpp>
 #include <weave/database/detail/pool_inventory.hpp>
 #include <doctest/doctest.h>
+#include <format>
 #include <optional>
 #include <variant>
 

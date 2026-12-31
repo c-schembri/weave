@@ -1,7 +1,8 @@
 #pragma once
 
+#include <weave/core/detail/log.hpp>
+#include <weave/task.hpp>
 #include <cstdio>
-#include <system_error>
 
 namespace weave {
 
@@ -13,26 +14,38 @@ namespace weave {
   return 1;
 }
 
+/// Print the error of a failed Result. Passing a successful Result is a fatal contract violation.
+template <class T>
+[[nodiscard]] int report_error(const Result<T> &result, std::FILE *stream = stderr) noexcept
+{
+  detail::require(!result.has_value(), "report_error() needs a failed Result; check it first");
+  return report_error(result.error(), stream);
+}
+
 } // namespace weave
 
 #ifndef WEAVE_LOG_STREAM
 #define WEAVE_LOG_STREAM stderr
 #endif
 
-#define WEAVE_DETAIL_LOG(level, format, ...)                                                     \
-  do {                                                                                           \
-    (void)std::fprintf(WEAVE_LOG_STREAM, "[" level "] " format "\n" __VA_OPT__(, ) __VA_ARGS__); \
+#define WEAVE_DETAIL_LOG(level, format, ...)                                                       \
+  do {                                                                                             \
+    ::weave::detail::log(WEAVE_LOG_STREAM, "[" level "] " format "\n" __VA_OPT__(, ) __VA_ARGS__); \
   } while (false)
 
-/// Synchronous printf-style logging to WEAVE_LOG_STREAM (stderr by default); format arguments are not type-checked.
+/// Log a line with std::format syntax: WEAVE_LOG_INFO("Shipment {} for {}", id, name).
+/// Accepts numbers, booleans, characters, text, pointers and std::error_code, which prints its message. For other
+/// types, pass the result of std::format. The format is a string literal, checked against the arguments at compile
+/// time; numbered arguments, such as {0}, and widths taken from arguments are not supported. Writes synchronously to
+/// WEAVE_LOG_STREAM (stderr by default); inputs are borrowed only during the call.
 #define WEAVE_LOG_INFO(format, ...) WEAVE_DETAIL_LOG("INFO", format __VA_OPT__(, ) __VA_ARGS__)
-/// Log a warning with printf-style formatting; inputs are borrowed only during the call.
+/// Log a warning with std::format syntax; otherwise the same as WEAVE_LOG_INFO.
 #define WEAVE_LOG_WARN(format, ...) WEAVE_DETAIL_LOG("WARN", format __VA_OPT__(, ) __VA_ARGS__)
-/// Log an error with printf-style formatting; does not change control flow or return an error.
+/// Log an error with std::format syntax; does not change control flow or return an error.
 #define WEAVE_LOG_ERROR(format, ...) WEAVE_DETAIL_LOG("ERROR", format __VA_OPT__(, ) __VA_ARGS__)
 
 #ifndef NDEBUG
-/// Debug-only printf-style logging. In NDEBUG builds arguments are not evaluated.
+/// Debug-only logging with std::format syntax. In NDEBUG builds arguments are not evaluated.
 #define WEAVE_LOG_DEBUG(format, ...) WEAVE_DETAIL_LOG("DEBUG", format __VA_OPT__(, ) __VA_ARGS__)
 #else
 /// Disabled debug logging: arguments are not evaluated in NDEBUG builds.

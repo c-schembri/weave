@@ -1,5 +1,6 @@
 #include <libpq-fe.h>
 #include "tls_certificates.hpp"
+#include <filesystem>
 #include <array>
 #include <cstdio>
 #include <cstdlib>

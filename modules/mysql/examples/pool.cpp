@@ -11,7 +11,7 @@ static weave::Task<void> query(weave::u16 port)
 
   for (const auto &row : result.rows) {
     auto id = co_await row["id"].unwrap_as<int>();
-    WEAVE_LOG_INFO("ID: %d", id);
+    WEAVE_LOG_INFO("ID: {}", id);
   }
 }
 

@@ -17,12 +17,12 @@ static weave::Task<void> echo(weave::TcpStream client)
 static weave::Task<void> serve(weave::u16 port)
 {
   auto listener = co_await weave::tcp::listen("127.0.0.1", port);
-  WEAVE_LOG_INFO("Weave echo: 127.0.0.1:%u", static_cast<unsigned>(listener.local_port()));
+  WEAVE_LOG_INFO("Weave echo: 127.0.0.1:{}", listener.local_port());
 
   for (;;) {
     auto client = co_await listener.accept({.no_delay = true});
     weave::detach(echo(std::move(client)), [](std::error_code error) noexcept {
-      WEAVE_LOG_ERROR("Client: %s", error.message().c_str());
+      WEAVE_LOG_ERROR("Client: {}", error);
     });
   }
 }

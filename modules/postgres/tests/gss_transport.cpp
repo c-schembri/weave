@@ -3,6 +3,7 @@
 #include "wire.hpp"
 #include "tls_certificates.hpp"
 #include <weave/port.hpp>
+#include <chrono>
 #if defined(WEAVE_POSTGRES_TEST_RUNTIME)
 #include <weave/runtime.hpp>
 #endif
@@ -448,7 +449,7 @@ static int protected_suite(weave::u16 port, const char *cache)
 {
   auto provider = pg::GssContext::create({.workers = 2, .capacity = 64, .credential_cache = cache});
   if (!provider) {
-    return weave::report_error(provider.error());
+    return weave::report_error(provider);
   }
   pg::Options options{.host = "localhost", .port = port, .user = "client", .database = "postgres", .plaintext = true};
   options.hosts = {{.name = "localhost", .port = port, .address = *weave::IpAddress::parse("127.0.0.1")}};
@@ -458,15 +459,15 @@ static int protected_suite(weave::u16 port, const char *cache)
   {
     auto context = weave::Context::create();
     if (!context) {
-      return weave::report_error(context.error());
+      return weave::report_error(context);
     }
     auto result = context->run(encrypted_login(options, true));
     if (!result) {
-      return weave::report_error(result.error());
+      return weave::report_error(result);
     }
     result = context->run(encrypted_cancel(options));
     if (!result) {
-      return weave::report_error(result.error());
+      return weave::report_error(result);
     }
   }
   {
@@ -474,7 +475,7 @@ static int protected_suite(weave::u16 port, const char *cache)
     auto connection = pg::BlockingConnection::connect(options, diagnostic);
     if (!connection) {
       std::fprintf(stderr, "Blocking native diagnostic: %s\n", std::string(diagnostic.message()).c_str());
-      return weave::report_error(connection.error());
+      return weave::report_error(connection);
     }
     if (!connection->gss_encrypted()) {
       return 1;
@@ -491,22 +492,22 @@ static int protected_suite(weave::u16 port, const char *cache)
   {
     auto context = weave::Context::create();
     if (!context) {
-      return weave::report_error(context.error());
+      return weave::report_error(context);
     }
     auto owned = context->run(owning_cancel(options));
     if (!owned) {
-      return weave::report_error(owned.error());
+      return weave::report_error(owned);
     }
     pending.emplace(std::move(*owned));
   }
   {
     auto context = weave::Context::create();
     if (!context) {
-      return weave::report_error(context.error());
+      return weave::report_error(context);
     }
     auto result = context->run(std::move(*pending));
     if (!result) {
-      return weave::report_error(result.error());
+      return weave::report_error(result);
     }
   }
 #if defined(WEAVE_POSTGRES_TEST_RUNTIME)
@@ -514,36 +515,36 @@ static int protected_suite(weave::u16 port, const char *cache)
   for (auto scheduler : schedulers) {
     auto runtime = weave::Runtime::create({.workers = 4, .scheduler = scheduler});
     if (!runtime) {
-      return weave::report_error(runtime.error());
+      return weave::report_error(runtime);
     }
     std::vector<weave::JoinHandle<void>> jobs;
     for (unsigned index = 0; index < 32; ++index) {
       auto job = runtime->spawn(encrypted_login(options, false));
       if (!job) {
-        return weave::report_error(job.error());
+        return weave::report_error(job);
       }
       jobs.push_back(std::move(*job));
     }
     for (auto &job : jobs) {
       auto result = std::move(job).get();
       if (!result) {
-        return weave::report_error(result.error());
+        return weave::report_error(result);
       }
     }
   }
 #endif
   auto single = pg::GssContext::create({.workers = 1, .capacity = 1, .credential_cache = cache});
   if (!single) {
-    return weave::report_error(single.error());
+    return weave::report_error(single);
   }
   options.gss = *single;
   auto context = weave::Context::create();
   if (!context) {
-    return weave::report_error(context.error());
+    return weave::report_error(context);
   }
   auto result = context->run(single_slot(options));
   if (!result) {
-    return weave::report_error(result.error());
+    return weave::report_error(result);
   }
   std::puts("Protected real-server transfers, batching, COPY, owning cancellation and single-slot reset passed");
   return 0;
@@ -560,7 +561,7 @@ int main(int argc, char **argv)
     auto provider = pg::GssContext::create(
       {.workers = 2, .capacity = mode == "saturation" ? 2u : 64u, .credential_cache = argv[3]});
     if (!provider) {
-      return weave::report_error(provider.error());
+      return weave::report_error(provider);
     }
     auto port = weave::parse_port(argv[1]);
     if (!port) {
@@ -594,14 +595,14 @@ int main(int argc, char **argv)
     if (mode == "saturation" || mode == "runtime-cancel") {
       auto runtime = weave::Runtime::create({.workers = 4, .scheduler = weave::Scheduler::work_stealing});
       if (!runtime) {
-        return weave::report_error(runtime.error());
+        return weave::report_error(runtime);
       }
       std::vector<weave::JoinHandle<void>> jobs;
       for (unsigned index = 0; index < 32; ++index) {
         auto job = runtime->spawn(
           mode == "runtime-cancel" ? cancellation(options, mode) : encrypted_login(options, false));
         if (!job) {
-          return weave::report_error(job.error());
+          return weave::report_error(job);
         }
         jobs.push_back(std::move(*job));
       }
@@ -612,7 +613,7 @@ int main(int argc, char **argv)
         if (!result && mode == "saturation" && result.error() == std::errc::no_buffer_space) {
           ++rejected;
         } else if (!result) {
-          return weave::report_error(result.error());
+          return weave::report_error(result);
         } else {
           ++completed;
         }
@@ -622,7 +623,7 @@ int main(int argc, char **argv)
 #endif
     auto context = weave::Context::create();
     if (!context) {
-      return weave::report_error(context.error());
+      return weave::report_error(context);
     }
     const bool cancelled = mode == "cancel" || mode == "pre-cancel" || mode == "context-stop";
     const bool rejected = mode == "missing" || mode == "wrong-service" || mode == "binding" || mode == "policy";
@@ -641,7 +642,7 @@ int main(int argc, char **argv)
     if (mode == "context-stop" || mode == "wrap-stop" || mode == "unwrap-stop") {
       return !result && result.error() == std::errc::operation_canceled ? 0 : 1;
     }
-    return result ? 0 : weave::report_error(result.error());
+    return result ? 0 : weave::report_error(result);
   }
   return 2;
 }

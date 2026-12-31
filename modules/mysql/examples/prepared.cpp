@@ -11,7 +11,7 @@ static weave::Task<void> query(weave::u16 port)
 
   for (const auto &row : result.rows) {
     auto recipient = co_await row["recipient"].unwrap_as<std::string_view>();
-    WEAVE_LOG_INFO("Recipient: %.*s", static_cast<int>(recipient.size()), recipient.data());
+    WEAVE_LOG_INFO("Recipient: {}", recipient);
   }
 
   co_await statement.close();

@@ -226,7 +226,7 @@ int main()
   for (const auto &options : profiles) {
     auto result = ctx->run(weave::timeout(std::chrono::seconds{20}, exercise(options)));
     if (!result) {
-      return weave::report_error(result.error());
+      return weave::report_error(result);
     }
   }
 #ifdef WEAVE_POSTGRES_TEST_RUNTIME
@@ -235,7 +235,7 @@ int main()
     check(runtime.has_value());
     auto result = runtime->run(exercise(secured));
     if (!result) {
-      return weave::report_error(result.error());
+      return weave::report_error(result);
     }
   }
 #endif

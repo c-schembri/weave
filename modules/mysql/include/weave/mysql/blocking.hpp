@@ -106,7 +106,7 @@ public:
   BlockingRowStream(const BlockingRowStream &) = delete;
   ~BlockingRowStream();
   /// Drive one owning row or current-result EOF; active read failures retire/drain the session.
-  Result<std::optional<Row>> next();
+  Result<db::NextRow<Row>> next();
   /// After current EOF, advance to another result; false means the whole exchange finished.
   Result<bool> next_result();
   /// Copy current metadata/counts without reading more rows; never returns buffered row data.

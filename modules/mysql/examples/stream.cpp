@@ -7,8 +7,8 @@ static weave::Task<void> query(weave::u16 port)
   auto stream = co_await db.stream("SELECT 1 AS id UNION ALL SELECT 2");
 
   while (auto row = co_await stream.next()) {
-    auto id = co_await (*row)["id"].unwrap_as<int>();
-    WEAVE_LOG_INFO("ID: %d", id);
+    auto id = co_await row["id"].unwrap_as<int>();
+    WEAVE_LOG_INFO("ID: {}", id);
   }
 
   co_await stream.finish();

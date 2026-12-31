@@ -4,7 +4,7 @@
 #include <weave/mysql/statement.hpp>
 #include <weave/task.hpp>
 #include <weave/tls/context.hpp>
-#include <chrono>
+#include <weave/core/detail/chrono.hpp>
 
 namespace weave::mysql {
 

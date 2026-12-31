@@ -839,7 +839,7 @@ int main(int argc, char **argv)
     auto credentials = weave::TlsContext::client(
       {.ca_file = configuration.ca, .min_version = weave::TlsVersion::tls13});
     if (!credentials) {
-      return weave::report_error(credentials.error());
+      return weave::report_error(credentials);
     }
     configuration.database.tls = *credentials;
     configuration.database.channel_binding = weave::pg::ChannelBinding::require;

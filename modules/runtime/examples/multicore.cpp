@@ -1,5 +1,4 @@
 #include <weave>
-#include <cstdio>
 #include <cstring>
 
 int main(int argc, char **argv)
@@ -26,11 +25,10 @@ int main(int argc, char **argv)
     co_return a + b;
   });
   if (!result) {
-    std::fprintf(stderr, "%s\n", result.error().message().c_str());
-    return 1;
+    return weave::report_error(result);
   }
-  std::printf(
-    "%zu workers, %s, result %d\n",
+  WEAVE_LOG_INFO(
+    "{} workers, {}, result {}",
     runtime->worker_count(),
     steal ? "work-stealing" : "worker-affine",
     *result);

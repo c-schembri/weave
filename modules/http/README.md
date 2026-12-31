@@ -65,7 +65,7 @@ weave::Task<http::Response> user(http::Request &request)
 weave::Task<void> listen()
 {
   http::Router router;
-  co_await weave::unwrap(router.get("/users/:id", user));
+  router.get("/users/:id", user);
   co_await http::serve("127.0.0.1", 8080, std::move(router));
 }
 ```
@@ -75,7 +75,8 @@ weave::Task<void> listen()
 - Return a response for errors the client should see. If a handler's Task fails, the client loses its
   connection or stream instead.
 
-`serve` also accepts a single handler instead of a router.
+If a route is invalid or registered twice, `serve` fails with that error before it starts listening.
+`router.check()` returns it earlier. `serve` also accepts a single handler instead of a router.
 
 ### Timeouts
 
