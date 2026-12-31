@@ -1,11 +1,10 @@
 # MySQL
 
-A native MySQL client. It doesn't use libmysqlclient or need a Runtime. Include `<weave/mysql.hpp>` and link
+A native MySQL client. It doesn't use libmysqlclient or need a Runtime. Include `<weave>` and link
 `weave::mysql`.
 
 ```cpp
-#include <weave/mysql.hpp>
-#include <weave/log.hpp>
+#include <weave>
 #include <string>
 #include <utility>
 

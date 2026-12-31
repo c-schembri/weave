@@ -1,9 +1,4 @@
-#include <weave/main.hpp>
-#include <weave/redis.hpp>
-#include <weave/log.hpp>
-#include <weave/port.hpp>
-#include <weave/scope.hpp>
-#include <weave/timer.hpp>
+#include <weave>
 #include <cstdlib>
 #include <string_view>
 

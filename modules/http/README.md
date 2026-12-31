@@ -2,7 +2,7 @@
 
 HTTP/1.1 and HTTP/2 client and server.
 
-Build with `-DWEAVE_MODULES=http`, link `weave::http` and include `<weave/http.hpp>`. Add `runtime` if
+Build with `-DWEAVE_MODULES=http`, link `weave::http` and include `<weave>`. Add `runtime` if
 you want several worker threads.
 
 - [Runnable client and server](examples/hello/README.md)
@@ -92,7 +92,7 @@ Your handlers have no time limit. [More about timeouts](docs/usage.md#timeouts).
 
 ## JSON
 
-Build with `"-DWEAVE_MODULES=http;json"`, link `weave::json` as well, and include `<weave/http/json.hpp>`:
+Build with `"-DWEAVE_MODULES=http;json"`, and link `weave::json` as well:
 
 ```cpp
 struct User {

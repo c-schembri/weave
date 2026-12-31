@@ -1,7 +1,4 @@
-#include <weave/main.hpp>
-#include <weave/mysql.hpp>
-#include <weave/log.hpp>
-#include <weave/port.hpp>
+#include <weave>
 #include <cstdlib>
 
 static weave::Task<void> query(weave::u16 port)
@@ -13,7 +10,7 @@ static weave::Task<void> query(weave::u16 port)
   auto result = co_await db->execute("SELECT 42 AS id");
 
   for (const auto &row : result.rows) {
-    auto id = co_await weave::unwrap(row["id"].as<int>());
+    auto id = co_await row["id"].unwrap_as<int>();
     WEAVE_LOG_INFO("ID: %d", id);
   }
 }

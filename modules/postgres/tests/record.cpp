@@ -242,3 +242,27 @@ TEST_CASE("PostgreSQL inherits portable mappings while preserving vendor overrid
   auto decoded = decoder->decode(result.rows.front());
   CHECK((decoded && decoded->key == 42));
 }
+
+static weave::Task<std::string> unwrapped(const pg::Row &row, std::string_view last)
+{
+  const auto shipment = co_await row.unwrap_as<record_test::Shipment>();
+  const auto recipient = co_await row["recipient"].unwrap_as<std::string>();
+  const auto notes = co_await row["notes"].unwrap_as<std::optional<std::string_view>>();
+  const auto id = co_await row[last].unwrap_as<int>();
+  co_return shipment.recipient + recipient + (notes ? "notes" : "NULL") + std::to_string(id);
+}
+
+TEST_CASE("PostgreSQL unwrap_as takes the value or fails the Task with the conversion error")
+{
+  auto result = sample();
+  auto run = [&](std::string_view last) {
+    auto task = unwrapped(result.rows.front(), last);
+    weave::detail::TaskAccess::start(task);
+    return weave::detail::TaskAccess::take(task);
+  };
+
+  CHECK(run("id") == "AdaAdaNULL42");
+  rejects(run("extra"), pg::DecodeError::invalid_value);
+  rejects(run("notes"), pg::DecodeError::null_value);
+  rejects(run("absent"), pg::DecodeError::missing_column);
+}

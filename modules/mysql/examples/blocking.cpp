@@ -1,6 +1,4 @@
-#include <weave/mysql.hpp>
-#include <weave/log.hpp>
-#include <weave/port.hpp>
+#include <weave>
 #include <cstdlib>
 
 int main(int argc, char **argv)

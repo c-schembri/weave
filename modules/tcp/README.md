@@ -1,6 +1,6 @@
 # TCP, DNS And Local Sockets
 
-Include `<weave/tcp.hpp>` and link `weave::tcp`. You don't need a Runtime.
+Include `<weave>` and link `weave::tcp`. You don't need a Runtime.
 
 ## Client
 
@@ -73,7 +73,7 @@ pass the Context: `weave::tcp::listen(*ctx, ...)` returns a `Result`.
 ## Addresses And DNS
 
 ```cpp
-#include <weave/resolve.hpp>
+#include <weave>
 
 auto endpoint = weave::Endpoint::parse("192.0.2.10", 443); // No DNS. Check the Result.
 auto addresses = co_await weave::resolve("example.com", 443);
@@ -86,7 +86,7 @@ can run late.
 
 ## Local Sockets
 
-Local sockets connect programs on one machine. Include `<weave/local.hpp>` and link `weave::local`:
+Local sockets connect programs on one machine. Include `<weave>` and link `weave::local`:
 
 ```cpp
 auto listener = co_await weave::local::listen(path);

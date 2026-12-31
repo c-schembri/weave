@@ -1,7 +1,4 @@
-#include <weave/tcp.hpp>
-#include <weave/runtime.hpp>
-#include <weave/log.hpp>
-#include <weave/port.hpp>
+#include <weave>
 
 #include <cstdlib>
 #include <span>

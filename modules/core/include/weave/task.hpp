@@ -646,7 +646,7 @@ inline auto fail(std::errc error) noexcept
 /// Use it for calls that return Result, such as row["id"].as<int>(). It never suspends on success and
 /// performs no asynchronous work. Moves rvalue results; pass std::move(result) to avoid copying an lvalue.
 template <class T>
-auto unwrap(Result<T> result) noexcept
+[[nodiscard]] auto unwrap(Result<T> result) noexcept
 {
   return detail::UnwrapAwaiter<T>{std::move(result)};
 }

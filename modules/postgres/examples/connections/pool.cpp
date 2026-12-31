@@ -1,6 +1,4 @@
-#include <weave/main.hpp>
-#include <weave/postgres.hpp>
-#include <weave/log.hpp>
+#include <weave>
 #include <cstdio>
 #include <cstdlib>
 #include <utility>
@@ -13,7 +11,7 @@ static weave::Task<void> query(pg::Pool &pool)
   auto result = co_await db->execute_borrowed("SELECT pg_backend_pid() AS session");
 
   for (const auto &row : result.rows) {
-    auto session = co_await weave::unwrap(row["session"].as<int>());
+    auto session = co_await row["session"].unwrap_as<int>();
 
     std::printf("Session %d\n", session);
   }

@@ -1,7 +1,4 @@
-#include <weave/main.hpp>
-#include <weave/mysql.hpp>
-#include <weave/log.hpp>
-#include <weave/port.hpp>
+#include <weave>
 #include <cstdlib>
 #include <vector>
 

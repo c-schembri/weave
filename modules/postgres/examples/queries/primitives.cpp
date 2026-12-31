@@ -1,6 +1,4 @@
-#include <weave/main.hpp>
-#include <weave/postgres.hpp>
-#include <weave/log.hpp>
+#include <weave>
 #include <array>
 #include <cstdio>
 #include <cstdlib>
@@ -25,17 +23,17 @@ static weave::Task<void> example(pg::Options options)
     auto weight_column = co_await weave::unwrap(result.column("weight"));
 
     for (const auto &row : result.rows) {
-      auto id = co_await weave::unwrap(row[0].as<weave::i64>());
-      auto weight = co_await weave::unwrap(row[weight_column].floating());
-      auto delivered = co_await weave::unwrap(row["delivered"].boolean());
-      auto recipient = co_await weave::unwrap(row.get<std::string>("recipient"));
-      auto notes = co_await weave::unwrap(row["notes"].optional<std::string_view>());
+      auto id = co_await row[0].unwrap_as<weave::i64>();
+      auto weight = co_await row[weight_column].unwrap_as<double>();
+      auto delivered = co_await row["delivered"].unwrap_as<bool>();
+      auto recipient = co_await row["recipient"].unwrap_as<std::string>();
+      auto notes = co_await row["notes"].unwrap_as<std::optional<std::string_view>>();
 
       // Each reader has its own position. Both sequential styles work together.
       auto fields = row.reader();
       co_await weave::unwrap(fields.skip(1));
       auto quantity = co_await weave::unwrap(fields.next<int>());
-      co_await weave::unwrap(fields.next().as<double>());
+      co_await fields.next().unwrap_as<double>();
 
       std::printf(
         "%s: shipment %lld, %d packages, %.2f kg, delivered=%s, recipient=%s, notes=%s\n",

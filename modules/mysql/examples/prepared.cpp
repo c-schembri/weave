@@ -1,7 +1,4 @@
-#include <weave/main.hpp>
-#include <weave/mysql.hpp>
-#include <weave/log.hpp>
-#include <weave/port.hpp>
+#include <weave>
 #include <array>
 #include <cstdlib>
 
@@ -13,7 +10,7 @@ static weave::Task<void> query(weave::u16 port)
   auto result = co_await statement.execute_borrowed(parameters);
 
   for (const auto &row : result.rows) {
-    auto recipient = co_await weave::unwrap(row["recipient"].as<std::string_view>());
+    auto recipient = co_await row["recipient"].unwrap_as<std::string_view>();
     WEAVE_LOG_INFO("Recipient: %.*s", static_cast<int>(recipient.size()), recipient.data());
   }
 

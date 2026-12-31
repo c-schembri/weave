@@ -1,10 +1,10 @@
 # Redis
 
-A native Redis client. It doesn't use hiredis or need a Runtime. Include `<weave/redis.hpp>` and link
+A native Redis client. It doesn't use hiredis or need a Runtime. Include `<weave>` and link
 `weave::redis`.
 
 ```cpp
-#include <weave/redis.hpp>
+#include <weave>
 
 weave::Task<void> example(weave::redis::Options options)
 {

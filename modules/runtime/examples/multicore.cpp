@@ -1,4 +1,4 @@
-#include <weave/runtime.hpp>
+#include <weave>
 #include <cstdio>
 #include <cstring>
 

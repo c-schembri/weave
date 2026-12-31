@@ -1,7 +1,4 @@
-#include <weave/main.hpp>
-#include <weave/postgres.hpp>
-#include <weave/database.hpp>
-#include <weave/log.hpp>
+#include <weave>
 #include <cstdio>
 #include <cstdlib>
 #include <string>

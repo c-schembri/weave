@@ -1,5 +1,4 @@
-#include <weave/main.hpp>
-#include <weave/http.hpp>
+#include <weave>
 
 static weave::Task<weave::http::Response> hello(weave::http::Request &request)
 {

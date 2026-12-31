@@ -1,4 +1,4 @@
-#include <weave/database/migrations.hpp>
+#include <weave>
 
 weave::db::Migration migration_0001()
 {

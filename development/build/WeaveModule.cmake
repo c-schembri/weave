@@ -21,6 +21,9 @@ function(weave_module name)
   target_include_directories(${target} ${scope}
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
     $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+  # Tells <weave> which modules the consumer links.
+  string(TOUPPER "${name}" module_define)
+  target_compile_definitions(${target} INTERFACE WEAVE_HAS_${module_define}=1)
   install(TARGETS ${target} EXPORT weave-${name}-targets
     ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}")
   install(DIRECTORY include/ DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}")

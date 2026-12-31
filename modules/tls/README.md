@@ -1,6 +1,6 @@
 # TLS
 
-TLS 1.2 and 1.3 over TCP and other Weave streams, using OpenSSL 3.5+. Include `<weave/tls.hpp>` and link
+TLS 1.2 and 1.3 over TCP and other Weave streams, using OpenSSL 3.5+. Include `<weave>` and link
 `weave::tls`.
 
 ## Client

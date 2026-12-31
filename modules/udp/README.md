@@ -1,13 +1,13 @@
 # UDP
 
-Send and receive datagrams. Include `<weave/udp.hpp>` and link `weave::udp`.
+Send and receive datagrams. Include `<weave>` and link `weave::udp`.
 
 UDP can lose, repeat or reorder packets, and doesn't encrypt them. Weave doesn't change that.
 
 ## Echo One Packet
 
 ```cpp
-#include <weave/udp.hpp>
+#include <weave>
 #include <array>
 
 weave::Task<void> echo_once()

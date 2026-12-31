@@ -1,6 +1,7 @@
 #pragma once
 
 #include <weave/mysql/error.hpp>
+#include <weave/task.hpp>
 #include <weave/database/detail/result_storage.hpp>
 #include <charconv>
 #include <cmath>
@@ -154,6 +155,14 @@ class Field {
   }
 
 public:
+  /// co_await to take the as<T>() value, or fail the enclosing Task with the conversion error.
+  template <class T>
+    requires detail::decodable<T>
+  [[nodiscard]] auto unwrap_as() const
+  {
+    return unwrap(as<T>());
+  }
+
   /// Decode text/binary primitives with exact/range checks. NULL needs optional<T>.
   /// bool accepts only 0/1; BIT/GEOMETRY remain bytes, Decimal and calendar types preserve vendor semantics.
   /// string owns a copy; string_view borrows the Row. Missing/ambiguous selectors return errors.
@@ -336,6 +345,16 @@ public:
   Result<T> as() const &;
   template <class T>
   Result<T> as() const && = delete;
+
+  /// co_await to take the as<T>() value, or fail the enclosing Task with the mapping error.
+  template <class T>
+  [[nodiscard]] auto unwrap_as() const &
+  {
+    return unwrap(as<T>());
+  }
+
+  template <class T>
+  auto unwrap_as() const && = delete;
 };
 
 inline const Column &Field::metadata() const noexcept

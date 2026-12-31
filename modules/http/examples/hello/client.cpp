@@ -1,6 +1,4 @@
-#include <weave/main.hpp>
-#include <weave/http.hpp>
-#include <weave/timer.hpp>
+#include <weave>
 #include <cstdio>
 
 static weave::Task<void> fetch(std::string url)

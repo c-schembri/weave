@@ -1,6 +1,6 @@
 # JSON
 
-Convert structs to and from JSON. Include `<weave/json.hpp>` and link `weave::json`. It uses a bundled copy
+Convert structs to and from JSON. Include `<weave>` and link `weave::json`. It uses a bundled copy
 of Glaze 9.0.0, so there is nothing else to install.
 
 ```cpp

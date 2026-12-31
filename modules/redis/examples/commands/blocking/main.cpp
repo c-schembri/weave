@@ -1,6 +1,4 @@
-#include <weave/redis.hpp>
-#include <weave/log.hpp>
-#include <weave/port.hpp>
+#include <weave>
 #include <cstdlib>
 #include <string_view>
 

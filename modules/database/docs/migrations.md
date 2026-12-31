@@ -22,7 +22,7 @@ migrations/
 The file name, function name, version and migration name must all match:
 
 ```cpp
-#include <weave/database/migrations.hpp>
+#include <weave>
 
 namespace db = weave::db;
 namespace schema = weave::db::schema;
@@ -82,7 +82,7 @@ yourself with `db::migrations(...)`.
 ## Run It
 
 ```cpp
-#include <weave/postgres.hpp>
+#include <weave>
 #include "app_migrations.hpp"
 
 auto migrations = app_migrations();

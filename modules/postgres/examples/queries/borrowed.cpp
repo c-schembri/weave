@@ -1,6 +1,4 @@
-#include <weave/main.hpp>
-#include <weave/postgres.hpp>
-#include <weave/log.hpp>
+#include <weave>
 #include <array>
 #include <cstdio>
 #include <cstdlib>
@@ -75,7 +73,7 @@ static weave::Task<void> example(pg::Options options)
     pg::ParameterView{.data = std::string_view{"\0\0\0\x2a", 4}, .type = 23, .format = pg::Format::binary}};
 
   result = co_await db.execute_borrowed("SELECT $1::integer", binary_parameters, pg::Format::binary);
-  auto number = co_await weave::unwrap(result.rows.front().get<weave::i32>(0));
+  auto number = co_await result.rows.front()[0].unwrap_as<weave::i32>();
 
   std::printf("Binary integer: %d\n", static_cast<int>(number));
 

@@ -34,14 +34,14 @@ Results own their data, so they outlive the connection.
 
 ```cpp
 const auto &row = result.rows.front(); // Check for an empty result first.
-auto weight = row["weight"].as<double>();
-auto notes = row["notes"].optional<std::string_view>();
-auto shipment = row.as<Shipment>();
+auto weight = co_await row["weight"].unwrap_as<double>();
+auto notes = co_await row["notes"].unwrap_as<std::optional<std::string_view>>();
+auto shipment = co_await row.unwrap_as<Shipment>();
 ```
 
-Every conversion returns a `Result`, so check it. For many rows, `result.decoder<T>()` looks up the columns
-once. See [conversion rules](observability.md#primitive-access) and
-[struct rules](observability.md#struct-access).
+`unwrap_as` fails the Task if the value doesn't convert. Outside a Task, or to handle the error yourself, use
+`as`, which returns a `Result`. For many rows, `result.decoder<T>()` looks up the columns once. See
+[conversion rules](observability.md#primitive-access) and [struct rules](observability.md#struct-access).
 
 ## Transactions
 
@@ -131,7 +131,7 @@ For big results, handle rows as they arrive:
 ```cpp
 auto rows = co_await database.stream("SELECT id FROM shipments WHERE id > $1", first);
 while (auto row = co_await rows.next()) {
-  auto id = co_await weave::unwrap(row->get<weave::i64>("id"));
+  auto id = co_await (*row)["id"].unwrap_as<weave::i64>();
 }
 ```
 

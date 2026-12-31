@@ -39,7 +39,7 @@ Synchronous functions return `Result<T>`, which is `std::expected<T, std::error_
 one** directly. Check it, or inside a Task use `unwrap` to take the value or pass the error up:
 
 ```cpp
-auto id = co_await weave::unwrap(row["id"].as<int>());
+auto listener = co_await weave::unwrap(weave::tcp::listen(ctx, "127.0.0.1", 8080));
 ```
 
 Weave doesn't use exceptions. Breaking a documented rule or running out of memory ends the program.
@@ -47,7 +47,7 @@ Your own code can use them, but must catch them before they leave a task or call
 
 ## Start A Program
 
-Include `<weave/main.hpp>` and link `weave::io`:
+Include `<weave>` and link `weave::io`:
 
 ```cpp
 int main()
@@ -64,7 +64,7 @@ For more control, use a Context or Runtime yourself.
 
 ## Context
 
-A Context runs tasks on the thread that created it. Include `<weave/io.hpp>` and link `weave::io`:
+A Context runs tasks on the thread that created it. Include `<weave>` and link `weave::io`:
 
 ```cpp
 auto ctx = weave::Context::create();
@@ -85,7 +85,7 @@ You can handle many connections on one Context. Add a Runtime only when you need
 
 ## Runtime
 
-A Runtime runs tasks on several worker threads. Include `<weave/runtime.hpp>` and link `weave::runtime`:
+A Runtime runs tasks on several worker threads. Include `<weave>` and link `weave::runtime`:
 
 ```cpp
 auto runtime = weave::Runtime::create({
@@ -208,8 +208,6 @@ auto result = std::move(*job).get();
 
 ## Timers
 
-Include `<weave/timer.hpp>`:
-
 ```cpp
 using namespace std::chrono_literals;
 
@@ -222,7 +220,7 @@ auto received = co_await weave::timeout(5s, client.read(buffer));
 - `sleep_until` and `timeout_at` take a steady-clock time.
 - Timers never fire early, and usually fire within a millisecond. Windows before 10 (1803) can be 16 ms late.
 
-To give every read and write its own limit, include `<weave/timed_stream.hpp>`:
+To give every read and write its own limit, use a `TimedStream`:
 
 ```cpp
 weave::TimedStream stream{socket, {.read = 5s, .write = 2s}};
@@ -241,7 +239,7 @@ connection.
 [`run_main`](#start-a-program) does this for you. With your own Context:
 
 ```cpp
-#include <weave/interrupt.hpp>
+#include <weave>
 
 weave::Task<void> stop_on_interrupt(weave::Context &ctx)
 {

@@ -1,6 +1,11 @@
 add_library(weave_core INTERFACE)
 weave_module(core)
 target_compile_features(weave_core INTERFACE cxx_std_23)
+# <weave> cannot sit beside the weave/ header directory, so it has a directory of its own.
+target_include_directories(weave_core INTERFACE
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/umbrella>
+  $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/weave-umbrella>)
+install(FILES umbrella/weave DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/weave-umbrella")
 target_compile_definitions(weave_core INTERFACE WEAVE_RECYCLE_FRAMES=$<BOOL:${WEAVE_RECYCLE_FRAMES}>)
 if(MSVC)
   target_compile_options(weave_core INTERFACE /permissive- /Zc:preprocessor)

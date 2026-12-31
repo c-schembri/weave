@@ -64,7 +64,7 @@ static weave::Task<void> streams(pg::Connection &db)
   check(!busy && db.open());
   weave::i64 total = 0;
   while (auto row = co_await rows.next()) {
-    total += co_await weave::unwrap(row->get<int>(0));
+    total += co_await (*row)[0].unwrap_as<int>();
   }
   check(total == 200'010'000 && rows.done() && db.transaction() == pg::Transaction::idle);
   check(!(co_await rows.next()));

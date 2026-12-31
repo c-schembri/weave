@@ -1,6 +1,4 @@
-#include <weave/main.hpp>
-#include <weave/postgres.hpp>
-#include <weave/log.hpp>
+#include <weave>
 #include "app_migrations.hpp"
 #include <cstdlib>
 

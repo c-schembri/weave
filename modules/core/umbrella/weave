@@ -1,0 +1,76 @@
+// -*- C++ -*-
+#pragma once
+
+/// Include every public header of the Weave modules your target links, and nothing else:
+/// each weave:: CMake target defines WEAVE_HAS_<MODULE> for its consumers.
+/// Headers such as <weave/tcp.hpp> remain available on their own and compile faster.
+
+#if !defined(WEAVE_HAS_CORE)
+#error "#include <weave> needs a linked weave:: CMake target. Without one, include headers such as <weave/tcp.hpp>."
+#endif
+
+#include <weave/core.hpp>
+#include <weave/cancellation.hpp>
+#include <weave/log.hpp>
+#include <weave/port.hpp>
+#include <weave/stream.hpp>
+
+#if defined(WEAVE_HAS_IO)
+#include <weave/address.hpp>
+#include <weave/interrupt.hpp>
+#include <weave/io.hpp>
+#include <weave/main.hpp>
+#include <weave/resolve.hpp>
+#include <weave/timed_stream.hpp>
+#endif
+
+#if defined(WEAVE_HAS_RUNTIME)
+#include <weave/runtime.hpp>
+#endif
+
+#if defined(WEAVE_HAS_SYNC)
+#include <weave/sync.hpp>
+#endif
+
+#if defined(WEAVE_HAS_TCP)
+#include <weave/tcp.hpp>
+#endif
+
+#if defined(WEAVE_HAS_UDP)
+#include <weave/udp.hpp>
+#endif
+
+#if defined(WEAVE_HAS_LOCAL)
+#include <weave/local.hpp>
+#endif
+
+#if defined(WEAVE_HAS_TLS)
+#include <weave/tls.hpp>
+#endif
+
+#if defined(WEAVE_HAS_JSON)
+#include <weave/json.hpp>
+#endif
+
+#if defined(WEAVE_HAS_HTTP)
+#include <weave/http.hpp>
+#if defined(WEAVE_HAS_JSON)
+#include <weave/http/json.hpp>
+#endif
+#endif
+
+#if defined(WEAVE_HAS_DATABASE)
+#include <weave/database.hpp>
+#endif
+
+#if defined(WEAVE_HAS_POSTGRES)
+#include <weave/postgres.hpp>
+#endif
+
+#if defined(WEAVE_HAS_MYSQL)
+#include <weave/mysql.hpp>
+#endif
+
+#if defined(WEAVE_HAS_REDIS)
+#include <weave/redis.hpp>
+#endif

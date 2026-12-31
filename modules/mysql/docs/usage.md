@@ -72,11 +72,12 @@ Results own their data and outlive the connection.
 
 ```cpp
 const auto &row = result.rows.front(); // Check for an empty result first.
-auto weight = row["weight"].as<double>();
-auto shipment = row.as<Shipment>();
+auto weight = co_await row["weight"].unwrap_as<double>();
+auto shipment = co_await row.unwrap_as<Shipment>();
 ```
 
-- Each conversion returns a `Result`. NULL fails unless you ask for a `std::optional`.
+- `unwrap_as` fails the Task if the value doesn't convert. `as` returns a `Result` for you to check.
+- NULL fails unless you ask for a `std::optional`.
 - Numbers that don't fit fail.
 - Names must match exactly, including case. Duplicate names fail.
 - `string_view` values point into the row. `std::string` makes a copy.
@@ -89,7 +90,7 @@ To map names that differ, use `weave::db::RowTraits`.
 ```cpp
 auto stream = co_await db.stream("SELECT id FROM shipments");
 while (auto row = co_await stream.next()) {
-  auto id = co_await weave::unwrap((*row)["id"].as<weave::i64>());
+  auto id = co_await (*row)["id"].unwrap_as<weave::i64>();
 }
 co_await stream.finish();
 ```

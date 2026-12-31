@@ -1,8 +1,4 @@
-#include <weave/tcp.hpp>
-#include <weave/io/detach.hpp>
-#include <weave/runtime.hpp>
-#include <weave/log.hpp>
-#include <weave/port.hpp>
+#include <weave>
 
 #include <array>
 #include <cstdlib>

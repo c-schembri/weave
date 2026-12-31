@@ -1,5 +1,4 @@
-#include <weave/json.hpp>
-#include <weave/log.hpp>
+#include <weave>
 #include <array>
 
 struct Shipment {

@@ -1,5 +1,4 @@
-#include <weave/database/selection.hpp>
-#include <weave/log.hpp>
+#include <weave>
 #include <array>
 #include <cstdio>
 

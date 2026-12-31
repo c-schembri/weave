@@ -10,8 +10,7 @@ MySQL and Redis. Runs on Windows (IOCP) and Linux (io_uring), without exceptions
 > [deployment limits](development/testing/README.md#deployment-limits) before relying on it.
 
 ```cpp
-#include <weave/http.hpp>
-#include <weave/main.hpp>
+#include <weave>
 
 static weave::Task<weave::http::Response> hello(weave::http::Request &)
 {
@@ -46,6 +45,9 @@ int main()
 | [Channels and semaphores](modules/sync/README.md) | Coordinate tasks |
 
 Not here yet: WebSocket, HTTP/3, gRPC, Kafka and [more](docs/features.md#planned).
+
+`#include <weave>` brings in every module you link. To compile faster, include only what a file uses, such
+as `<weave/tcp.hpp>`.
 
 ## Add It To Your Project
 

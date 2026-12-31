@@ -2,7 +2,7 @@
 
 Pass values between tasks, or limit how many run at once. Waiting suspends the task, not the thread.
 
-Include `<weave/sync.hpp>` and link `weave::sync`. Both work within one Context, between Contexts and
+Include `<weave>` and link `weave::sync`. Both work within one Context, between Contexts and
 across a Runtime.
 
 ## Channels

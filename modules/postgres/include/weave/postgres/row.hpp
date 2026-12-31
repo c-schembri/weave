@@ -1,6 +1,7 @@
 #pragma once
 
 #include <weave/postgres/detail/value.hpp>
+#include <weave/task.hpp>
 #include <bit>
 #include <charconv>
 #include <cmath>
@@ -82,6 +83,14 @@ struct Value {
   /// Borrow wire bytes, not decoded bytea; NULL and empty both yield an empty view.
   /// The view expires when its retained backing storage is released or replaced.
   std::string_view bytes() const noexcept;
+
+  /// co_await to take the as<T>() value, or fail the enclosing Task with the conversion error.
+  template <class T>
+    requires detail::primitive_value<T>
+  [[nodiscard]] auto unwrap_as() const
+  {
+    return unwrap(as<T>());
+  }
 
   /// Decode bool, integer, float/double, string/string_view, or optional of a supported primitive.
   /// Uses text/binary metadata and checked ranges; NULL needs optional<T>. string owns a copy,
@@ -248,6 +257,14 @@ public:
   {
   }
 
+  /// co_await to take the as<T>() value, or fail the enclosing Task with the conversion error.
+  template <class T>
+    requires detail::primitive_value<T>
+  [[nodiscard]] auto unwrap_as() const
+  {
+    return unwrap(as<T>());
+  }
+
   /// Decode a supported primitive/optional with checked selection, NULL and range handling.
   /// string_view results borrow the selected value; string results own a copy.
   template <class T>
@@ -388,6 +405,16 @@ public:
 
   template <class T>
   Result<T> as() const && = delete;
+
+  /// co_await to take the as<T>() value, or fail the enclosing Task with the mapping error.
+  template <class T>
+  [[nodiscard]] auto unwrap_as() const &
+  {
+    return unwrap(as<T>());
+  }
+
+  template <class T>
+  auto unwrap_as() const && = delete;
 
   /// Create a borrowed sequential column reader at position zero; rejects temporary rows.
   RowReader reader() const & noexcept;

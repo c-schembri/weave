@@ -335,6 +335,13 @@ TEST_CASE("MySQL query helpers decode one, optional, all and scalar results")
     auto command = co_await weave::as_result(db.query_all<int>("UPDATE items SET id = ?", 9));
     CHECK((!command && command.error() == ClientError::unexpected_shape));
 
+    auto convert = [&]() -> weave::Task<int> {
+      auto result = co_await db.execute("SELECT name one WHERE id = ?", 1);
+      co_return co_await result.rows.front()["stock"].unwrap_as<int>();
+    };
+    auto null = co_await weave::as_result(convert());
+    CHECK((!null && null.error() == ClientError::null_value));
+
     co_await db.execute("DELETE FROM items WHERE id = ?", 1);
     CHECK(db.open());
     co_await db.disconnect();
@@ -348,6 +355,9 @@ TEST_CASE("MySQL parameterized streams close their statement and free the sessio
     int count = 0;
     while (auto row = co_await rows.next()) {
       ++count;
+      CHECK(co_await (*row)["id"].unwrap_as<int>() == count);
+      auto item = co_await row->unwrap_as<Item>();
+      CHECK(item.id == count);
     }
     CHECK(count == 2);
     CHECK(co_await db.scalar<int>("SELECT one WHERE id = ?", 1) == 1);

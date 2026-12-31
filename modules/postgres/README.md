@@ -1,11 +1,10 @@
 # PostgreSQL
 
-A native PostgreSQL client. It doesn't use libpq or need a Runtime. Include `<weave/postgres.hpp>` and link
+A native PostgreSQL client. It doesn't use libpq or need a Runtime. Include `<weave>` and link
 `weave::postgres`.
 
 ```cpp
-#include <weave/postgres.hpp>
-#include <weave/log.hpp>
+#include <weave>
 #include <string>
 #include <utility>
 

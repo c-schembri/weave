@@ -1,4 +1,4 @@
-#include <weave/database/migrations.hpp>
+#include <weave>
 
 namespace db = weave::db;
 namespace schema = weave::db::schema;

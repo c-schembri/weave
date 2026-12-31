@@ -1,7 +1,4 @@
-#include <weave/main.hpp>
-#include <weave/tls.hpp>
-#include <weave/log.hpp>
-#include <weave/port.hpp>
+#include <weave>
 #include <array>
 #include <cstdlib>
 

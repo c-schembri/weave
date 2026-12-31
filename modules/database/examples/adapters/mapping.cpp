@@ -1,5 +1,4 @@
-#include <weave/database/record.hpp>
-#include <weave/log.hpp>
+#include <weave>
 #include <cstdio>
 #include <type_traits>
 

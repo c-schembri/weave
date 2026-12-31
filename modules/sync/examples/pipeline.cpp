@@ -1,6 +1,4 @@
-#include <weave/main.hpp>
-#include <weave/sync.hpp>
-#include <weave/log.hpp>
+#include <weave>
 
 static weave::Task<void> produce(weave::Channel<int> &channel)
 {
