@@ -128,13 +128,12 @@ struct IoAccess {
   static void check_execution(const Context &context) noexcept
   {
     context.check_thread();
-    require(current_context != nullptr);
+    require(current_context != nullptr, "I/O needs a running Context");
     const auto group = context.impl_->scheduler_group_;
     const bool same_context = current_context == &context;
     const bool same_group = group && current_executor && current_context->impl_->scheduler_group_ == group;
     if (!same_context && !same_group) {
-      std::fprintf(stderr, "Weave I/O: incompatible execution Context\n");
-      require(false);
+      require(false, "a socket was used outside the Context or work-stealing Runtime that owns it");
     }
   }
 

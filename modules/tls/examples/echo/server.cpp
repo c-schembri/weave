@@ -1,3 +1,4 @@
+#include <weave/main.hpp>
 #include <weave/tls.hpp>
 #include <weave/log.hpp>
 #include <weave/port.hpp>
@@ -23,10 +24,10 @@ static weave::Task<void> serve(const weave::TlsContext &credentials, weave::u16 
 
   co_await weave::tcp::serve(
     listener,
-    {.no_delay = true},
     [&](weave::TcpStream transport) {
       return echo(std::move(transport), credentials);
     },
+    {.no_delay = true},
     [](weave::Error error) noexcept {
       WEAVE_LOG_ERROR("Client: %s", error.message().c_str());
     });
@@ -49,13 +50,5 @@ int main(int argc, char **argv)
     return weave::report_error(credentials.error());
   }
 
-  auto ctx = weave::Context::create();
-  if (!ctx) {
-    return weave::report_error(ctx.error());
-  }
-
-  auto result = ctx->run(serve(*credentials, *port));
-  if (!result) {
-    return weave::report_error(result.error());
-  }
+  return weave::run_main(serve(*credentials, *port));
 }

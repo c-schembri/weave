@@ -227,6 +227,10 @@ struct ClientOptions {
   /// Replace a connection that has been idle this long before its next request. Zero disables.
   /// Keep it below the server's limit, which would otherwise close a connection as it is reused.
   std::chrono::milliseconds idle_timeout = std::chrono::seconds(30);
+  /// Limit for one request from start to finish: waiting for a free connection, reconnecting, redirects
+  /// and the body. For open() it ends when the headers arrive. Zero disables.
+  /// Reaching it fails with timed_out and cancels the request; the server may still have processed it.
+  std::chrono::milliseconds request_timeout{0};
   /// Follow up to this many same-origin redirects for buffered GETs. Zero disables.
   unsigned redirects = 0;
   /// Request and decode gzip or deflate on buffered responses within body_bytes.
@@ -303,6 +307,10 @@ private:
   struct State;
   friend class ResponseStream;
   explicit Client(std::shared_ptr<State> state);
+  Task<Response> perform(Request request);
+  Task<ResponseStream> start(std::string target, Headers headers);
+  template <class T>
+  Task<T> bounded(Task<T> operation) const;
   std::shared_ptr<State> state_;
 };
 

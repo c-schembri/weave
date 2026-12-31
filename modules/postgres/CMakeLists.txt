@@ -3,7 +3,7 @@ find_package(ICU 70 REQUIRED COMPONENTS uc i18n)
 add_library(weave_postgres src/wire.cpp src/row.cpp src/diagnostic.cpp src/result_format.cpp src/auth.cpp src/options.cpp src/configuration.cpp src/configuration_info.cpp src/encoding.cpp src/connection.cpp src/blocking.cpp
   src/large_object.cpp src/large_object_file.cpp src/gss.cpp src/gss_pool.cpp src/gss_stream.cpp src/oauth.cpp src/oauth_sasl.cpp
   src/oauth_json.cpp src/oauth_url.cpp src/oauth_http.cpp src/oauth_device.cpp src/events.cpp src/ldap.cpp src/pool.cpp
-  src/migrations.cpp)
+  src/migrations.cpp src/conditions.cpp src/transaction.cpp)
 weave_module(postgres)
 target_link_libraries(weave_postgres PRIVATE weave::json)
 set(WEAVE_POSTGRES_SYSCONFDIR "${CMAKE_INSTALL_FULL_SYSCONFDIR}" CACHE PATH
@@ -104,6 +104,14 @@ if(WEAVE_BUILD_TESTS)
   add_test(NAME weave_postgres_pool COMMAND "${Python3_EXECUTABLE}"
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/pool.py" --executable "$<TARGET_FILE:weave_postgres_pool>" ${pool_runtime})
   set_tests_properties(weave_postgres_pool PROPERTIES TIMEOUT 180 LABELS integration)
+  add_executable(weave_postgres_queries_live tests/queries_live.cpp)
+  target_link_libraries(weave_postgres_queries_live PRIVATE weave::postgres)
+  if(TARGET weave_runtime)
+    target_link_libraries(weave_postgres_queries_live PRIVATE weave::runtime)
+    target_compile_definitions(weave_postgres_queries_live PRIVATE WEAVE_POSTGRES_TEST_RUNTIME=1)
+  endif()
+  weave_no_exceptions(weave_postgres_queries_live)
+  weave_postgres_runtime(weave_postgres_queries_live)
   add_executable(weave_postgres_pool_live tests/pool_live.cpp)
   target_include_directories(weave_postgres_pool_live PRIVATE "${PROJECT_SOURCE_DIR}/development/testing/support")
   target_link_libraries(weave_postgres_pool_live PRIVATE weave::postgres OpenSSL::SSL OpenSSL::Crypto)

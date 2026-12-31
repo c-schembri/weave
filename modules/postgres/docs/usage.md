@@ -3,6 +3,7 @@
 Start with the [overview](../README.md) and the [examples](../examples/README.md).
 
 - [Query methods](#query-methods) and [reading rows](#reading-rows)
+- [Transactions](#transactions)
 - [Avoiding copies](#borrowed-inputs)
 - [Pooling](#pooling)
 - [Streaming and COPY](#streaming-and-copy)
@@ -14,7 +15,7 @@ Start with the [overview](../README.md) and the [examples](../examples/README.md
 
 | Method | Use it for |
 | --- | --- |
-| `query_one`, `query_optional`, `scalar` | [One row or value](../README.md#choose-a-query) |
+| `query_one`, `query_optional`, `query_all`, `scalar` | [Rows as structs or values](../README.md#choose-a-query) |
 | `execute` | One statement with parameters |
 | `query` | SQL without parameters, including several statements |
 | `prepare`, `execute_prepared` | Statements you run often |
@@ -41,6 +42,25 @@ auto shipment = row.as<Shipment>();
 Every conversion returns a `Result`, so check it. For many rows, `result.decoder<T>()` looks up the columns
 once. See [conversion rules](observability.md#primitive-access) and
 [struct rules](observability.md#struct-access).
+
+## Transactions
+
+```cpp
+auto total = co_await weave::pg::transaction(
+  database,
+  [](weave::pg::Connection &tx) {
+    return tx.scalar<weave::i64>("SELECT sum(balance)::bigint FROM accounts");
+  },
+  {.isolation = weave::pg::Isolation::serializable, .read_only = true});
+```
+
+- It returns whatever the function returns. The options are optional.
+- After a failure, `last_error()` still has the server's message for it.
+- Ignoring an SQL error inside the function doesn't help: PostgreSQL refuses to commit, so the transaction
+  rolls back and fails.
+- Transactions don't nest, and aren't retried after a deadlock or serialization failure.
+- If rolling back fails, the connection closes. The server then rolls back by itself.
+- If the connection is lost during the commit, you can't tell whether it happened.
 
 ## Borrowed Inputs
 
@@ -106,8 +126,20 @@ don't support replication connections, and never retry a query.
 
 ## Streaming And COPY
 
-For big results, handle rows as they arrive with `for_each_row`, or `start_rows` and `read_row`. Finish the
-stream before running anything else. If a `for_each_row` callback fails, the connection closes.
+For big results, handle rows as they arrive:
+
+```cpp
+auto rows = co_await database.stream("SELECT id FROM shipments WHERE id > $1", first);
+while (auto row = co_await rows.next()) {
+  auto id = co_await weave::unwrap(row->get<weave::i64>("id"));
+}
+```
+
+You can use the connection again after the last row. To stop early, call `finish()`, which skips the rest.
+Dropping an unfinished stream closes the connection.
+
+For SQL with several statements, use `for_each_row`, or `start_rows` and `read_row`. If a `for_each_row`
+callback fails, the connection closes.
 
 To receive rows in groups, use `exchange(sql, {.chunk_rows = 256})`. See
 [mixed exchanges](advanced.md#mixed-exchanges).
@@ -151,5 +183,5 @@ After a failure, `last_failure()` explains what happened. See [diagnostics](obse
 
 ## Blocking Use
 
-`BlockingConnection` has the same methods, but returns `Result<T>` and blocks your thread. Don't use it
-inside a Task. There is no blocking pool, but you can drive a normal one with `Context::run`.
+`BlockingConnection` blocks your thread and returns `Result<T>`. It has the same methods except `query_one`,
+`query_optional`, `query_all`, `scalar`, `stream` and `transaction`. Don't use it inside a Task. There is no blocking pool, but you can drive a normal one with `Context::run`.

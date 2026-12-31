@@ -456,13 +456,16 @@ Connection::Connection(std::unique_ptr<Impl> impl) noexcept : impl_(std::move(im
 Connection::Connection(Connection &&other) noexcept
 {
   weave::detail::require(
-    !other.impl_ || (other.impl_->borrowers.load() == 0 && !other.impl_->busy && !other.impl_->pooled));
+    !other.impl_ || (other.impl_->borrowers.load() == 0 && !other.impl_->busy && !other.impl_->pooled),
+    "a Redis Connection was moved while a command still uses it, or out of its pool lease");
   impl_ = std::move(other.impl_);
 }
 
 Connection::~Connection()
 {
-  weave::detail::require(!impl_ || (impl_->borrowers.load() == 0 && !impl_->busy));
+  weave::detail::require(
+    !impl_ || (impl_->borrowers.load() == 0 && !impl_->busy),
+    "a Redis Connection was destroyed while a command still uses it");
 }
 
 Result<void> Connection::configure(Options &options)
@@ -470,9 +473,10 @@ Result<void> Connection::configure(Options &options)
   const bool authentication = options.password.storage_ != nullptr;
   const bool invalid_endpoint = options.host.empty() || options.host.find('\0') != std::string::npos ||
     options.port == 0;
-  const bool invalid_limits = options.connect_timeout.count() <= 0 || options.max_request_bytes < 16 ||
-    options.max_response_bytes < 16 || options.max_arguments == 0 || options.max_values == 0 ||
-    options.max_depth == 0 || options.max_depth > 128 || options.max_line_bytes < 3 || options.max_batch_commands == 0;
+  const bool invalid_limits = options.connect_timeout.count() <= 0 || options.command_timeout.count() < 0 ||
+    options.max_request_bytes < 16 || options.max_response_bytes < 16 || options.max_arguments == 0 ||
+    options.max_values == 0 || options.max_depth == 0 || options.max_depth > 128 || options.max_line_bytes < 3 ||
+    options.max_batch_commands == 0;
   const bool invalid_transport = options.plaintext && options.tls;
   const bool missing_password = !options.user.empty() && !authentication;
   const bool invalid_protocol = options.protocol != Protocol::resp2 && options.protocol != Protocol::resp3;
@@ -588,7 +592,7 @@ Task<Connection> Connection::establish(Options options, ConnectPhase *phase)
 
   auto impl = std::make_unique<Impl>(std::move(options));
   impl->context = weave::detail::current_context;
-  weave::detail::require(impl->context != nullptr);
+  weave::detail::require(impl->context != nullptr, "redis::connect() needs a running Context");
 
   if (phase) {
     *phase = ConnectPhase::transport;
@@ -621,6 +625,15 @@ Task<Connection> connect(Options options)
     return Connection::establish(std::move(options));
   }
   return timeout(deadline, Connection::establish(std::move(options)));
+}
+
+template <class T>
+Task<T> Connection::bounded(Impl *impl, Task<T> operation)
+{
+  if (!impl || impl->options.command_timeout.count() == 0) {
+    return operation;
+  }
+  return timeout(impl->options.command_timeout, std::move(operation));
 }
 
 Task<Value> Connection::execute_impl(Borrow borrow, std::vector<std::string> arguments)
@@ -697,7 +710,7 @@ Task<void> detail::PoolAccess::reset(Connection &connection, Password password)
 }
 
 template <class T>
-Task<T> Connection::typed_impl(Borrow borrow, Result<Command> command, Result<T> (*decode)(Value, const Command &))
+Task<T> Connection::typed_run(Borrow borrow, Result<Command> command, Result<T> (*decode)(Value, const Command &))
 {
   if (!borrow.impl || borrow.impl->closed) {
     co_await fail(make_error_code(ClientError::closed));
@@ -720,48 +733,75 @@ Task<T> Connection::typed_impl(Borrow borrow, Result<Command> command, Result<T>
   }
 }
 
-template Task<void> Connection::typed_impl(Borrow, Result<Command>, Result<void> (*)(Value, const Command &));
-template Task<bool> Connection::typed_impl(Borrow, Result<Command>, Result<bool> (*)(Value, const Command &));
-template Task<i64> Connection::typed_impl(Borrow, Result<Command>, Result<i64> (*)(Value, const Command &));
+template <class T>
+Task<T> Connection::typed_impl(
+  Borrow borrow,
+  Result<Command> command,
+  Result<T> (*decode)(Value, const Command &),
+  bool blocking)
+{
+  auto *impl = blocking ? nullptr : borrow.impl;
+  return bounded(impl, typed_run(std::move(borrow), std::move(command), decode));
+}
+
+template Task<void> Connection::typed_impl(Borrow, Result<Command>, Result<void> (*)(Value, const Command &), bool);
+template Task<bool> Connection::typed_impl(Borrow, Result<Command>, Result<bool> (*)(Value, const Command &), bool);
+template Task<i64> Connection::typed_impl(Borrow, Result<Command>, Result<i64> (*)(Value, const Command &), bool);
 template Task<std::string> Connection::typed_impl(
   Borrow,
   Result<Command>,
-  Result<std::string> (*)(Value, const Command &));
+  Result<std::string> (*)(Value, const Command &),
+  bool);
 template Task<std::optional<std::string>> Connection::typed_impl(
   Borrow,
   Result<Command>,
-  Result<std::optional<std::string>> (*)(Value, const Command &));
+  Result<std::optional<std::string>> (*)(Value, const Command &),
+  bool);
 template Task<std::optional<f64>> Connection::typed_impl(
   Borrow,
   Result<Command>,
-  Result<std::optional<f64>> (*)(Value, const Command &));
+  Result<std::optional<f64>> (*)(Value, const Command &),
+  bool);
 template Task<std::vector<std::string>> Connection::typed_impl(
   Borrow,
   Result<Command>,
-  Result<std::vector<std::string>> (*)(Value, const Command &));
+  Result<std::vector<std::string>> (*)(Value, const Command &),
+  bool);
 template Task<std::vector<std::optional<std::string>>> Connection::typed_impl(
   Borrow,
   Result<Command>,
-  Result<std::vector<std::optional<std::string>>> (*)(Value, const Command &));
-template Task<Fields> Connection::typed_impl(Borrow, Result<Command>, Result<Fields> (*)(Value, const Command &));
-template Task<ScanPage> Connection::typed_impl(Borrow, Result<Command>, Result<ScanPage> (*)(Value, const Command &));
+  Result<std::vector<std::optional<std::string>>> (*)(Value, const Command &),
+  bool);
+template Task<Fields> Connection::typed_impl(Borrow, Result<Command>, Result<Fields> (*)(Value, const Command &), bool);
+template Task<ScanPage> Connection::typed_impl(
+  Borrow,
+  Result<Command>,
+  Result<ScanPage> (*)(Value, const Command &),
+  bool);
 template Task<std::vector<StreamEntry>> Connection::typed_impl(
   Borrow,
   Result<Command>,
-  Result<std::vector<StreamEntry>> (*)(Value, const Command &));
+  Result<std::vector<StreamEntry>> (*)(Value, const Command &),
+  bool);
 template Task<std::vector<StreamRead>> Connection::typed_impl(
   Borrow,
   Result<Command>,
-  Result<std::vector<StreamRead>> (*)(Value, const Command &));
+  Result<std::vector<StreamRead>> (*)(Value, const Command &),
+  bool);
 template Task<PendingSummary> Connection::typed_impl(
   Borrow,
   Result<Command>,
-  Result<PendingSummary> (*)(Value, const Command &));
-template Task<AutoClaim> Connection::typed_impl(Borrow, Result<Command>, Result<AutoClaim> (*)(Value, const Command &));
+  Result<PendingSummary> (*)(Value, const Command &),
+  bool);
+template Task<AutoClaim> Connection::typed_impl(
+  Borrow,
+  Result<Command>,
+  Result<AutoClaim> (*)(Value, const Command &),
+  bool);
 
 Task<Value> Connection::execute(std::vector<std::string> arguments)
 {
-  return execute_impl(Borrow{*this}, std::move(arguments));
+  return bounded(impl_.get(), execute_impl(Borrow{*this}, std::move(arguments)));
 }
 
 Task<std::vector<Value>> Connection::pipeline_impl(Borrow borrow, std::vector<Command> commands)
@@ -801,7 +841,7 @@ Task<std::vector<Value>> Connection::pipeline_impl(Borrow borrow, std::vector<Co
 
 Task<std::vector<Value>> Connection::pipeline(std::vector<Command> commands)
 {
-  return pipeline_impl(Borrow{*this}, std::move(commands));
+  return bounded(impl_.get(), pipeline_impl(Borrow{*this}, std::move(commands)));
 }
 
 Task<Value> Connection::transaction_impl(Borrow borrow, std::vector<Command> commands)
@@ -865,7 +905,7 @@ Task<Value> Connection::transaction_impl(Borrow borrow, std::vector<Command> com
 
 Task<Value> Connection::transaction(std::vector<Command> commands)
 {
-  return transaction_impl(Borrow{*this}, std::move(commands));
+  return bounded(impl_.get(), transaction_impl(Borrow{*this}, std::move(commands)));
 }
 
 Task<Value> Connection::next_push_impl(Borrow borrow)
@@ -1118,7 +1158,7 @@ Task<void> Connection::ping_impl(Borrow borrow)
 
 Task<void> Connection::ping()
 {
-  return ping_impl(Borrow{*this});
+  return bounded(impl_.get(), ping_impl(Borrow{*this}));
 }
 
 Task<std::optional<std::string>> Connection::get_impl(Borrow borrow, std::string key)
@@ -1142,7 +1182,7 @@ Task<std::optional<std::string>> Connection::get_impl(Borrow borrow, std::string
 
 Task<std::optional<std::string>> Connection::get(std::string key)
 {
-  return get_impl(Borrow{*this}, std::move(key));
+  return bounded(impl_.get(), get_impl(Borrow{*this}, std::move(key)));
 }
 
 Task<void> Connection::set_impl(Borrow borrow, std::string key, std::string value)
@@ -1160,7 +1200,7 @@ Task<void> Connection::set_impl(Borrow borrow, std::string key, std::string valu
 
 Task<void> Connection::set(std::string key, std::string value)
 {
-  return set_impl(Borrow{*this}, std::move(key), std::move(value));
+  return bounded(impl_.get(), set_impl(Borrow{*this}, std::move(key), std::move(value)));
 }
 
 Task<void> Connection::disconnect_impl(Borrow borrow)

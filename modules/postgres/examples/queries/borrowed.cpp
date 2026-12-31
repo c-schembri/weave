@@ -1,3 +1,4 @@
+#include <weave/main.hpp>
 #include <weave/postgres.hpp>
 #include <weave/log.hpp>
 #include <array>
@@ -74,12 +75,9 @@ static weave::Task<void> example(pg::Options options)
     pg::ParameterView{.data = std::string_view{"\0\0\0\x2a", 4}, .type = 23, .format = pg::Format::binary}};
 
   result = co_await db.execute_borrowed("SELECT $1::integer", binary_parameters, pg::Format::binary);
-  auto number = result.rows.front().get<weave::i32>(0);
-  if (!number) {
-    co_await weave::fail(number.error());
-  }
+  auto number = co_await weave::unwrap(result.rows.front().get<weave::i32>(0));
 
-  std::printf("Binary integer: %d\n", static_cast<int>(*number));
+  std::printf("Binary integer: %d\n", static_cast<int>(number));
 
   // A small buffer demonstrates partial CopyData delivery without a payload vector.
   std::puts("Caller-buffer COPY:");
@@ -98,10 +96,7 @@ static weave::Task<void> example(pg::Options options)
     }
   }
 
-  auto terminal = db.copy_result();
-  if (!terminal) {
-    co_await weave::fail(terminal.error());
-  }
+  co_await weave::unwrap(db.copy_result());
 
   std::printf("COPY messages: %zu\n", messages);
   co_await db.disconnect();
@@ -119,13 +114,5 @@ int main(int argc, char **argv)
     return weave::report_error(options.error());
   }
 
-  auto ctx = weave::Context::create();
-  if (!ctx) {
-    return weave::report_error(ctx.error());
-  }
-
-  auto result = ctx->run(example(std::move(*options)));
-  if (!result) {
-    return weave::report_error(result.error());
-  }
+  return weave::run_main(example(std::move(*options)));
 }

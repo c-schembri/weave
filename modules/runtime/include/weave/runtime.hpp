@@ -143,7 +143,9 @@ private:
 template <class T>
 Result<T> Runtime::run(Task<T> operation)
 {
-  detail::require(!detail::current_context);
+  detail::require(
+    !detail::current_context,
+    "Runtime::run() blocks and cannot be called inside a running Context; spawn the task and await it");
   auto job = spawn(std::move(operation));
   if (!job) {
     return std::unexpected(job.error());
@@ -154,7 +156,9 @@ Result<T> Runtime::run(Task<T> operation)
 template <detail::SpawnFactory F>
 auto Runtime::run(F &&factory) -> Result<detail::SpawnResult<std::decay_t<F>>>
 {
-  detail::require(!detail::current_context);
+  detail::require(
+    !detail::current_context,
+    "Runtime::run() blocks and cannot be called inside a running Context; spawn the task and await it");
   auto job = spawn(std::forward<F>(factory));
   if (!job) {
     return std::unexpected(job.error());

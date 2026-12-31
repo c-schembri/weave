@@ -6,12 +6,8 @@ TLS 1.2 and 1.3 over TCP and other Weave streams, using OpenSSL 3.5+. Include `<
 ## Client
 
 ```cpp
-auto credentials = weave::TlsContext::client();
-if (!credentials) {
-  co_await weave::fail(credentials.error());
-}
-
-auto client = co_await weave::tls::connect(*credentials, "example.com", 443);
+auto credentials = co_await weave::unwrap(weave::TlsContext::client());
+auto client = co_await weave::tls::connect(credentials, "example.com", 443);
 co_await client.write_all(request);
 co_await client.shutdown();
 ```

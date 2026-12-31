@@ -60,7 +60,7 @@ struct SyncWait {
   template <class P>
   void prepare(std::coroutine_handle<P> continuation)
   {
-    require(current_context != nullptr);
+    require(current_context != nullptr, "waiting on a channel or semaphore needs a running Context");
 
     event.target = current_context;
     event.executor = current_executor;

@@ -14,21 +14,15 @@ int main(int argc, char **argv)
     return 1;
   }
   const auto result = runtime->run([&runtime]() -> weave::Task<int> {
-    auto first = runtime->spawn([](weave::Context &ctx) -> weave::Task<int> {
+    auto first = co_await weave::unwrap(runtime->spawn([](weave::Context &ctx) -> weave::Task<int> {
       co_await ctx.yield();
       co_return 20;
-    });
-    if (!first) {
-      co_await weave::fail(first.error());
-    }
-    auto second = runtime->spawn([]() -> weave::Task<int> {
+    }));
+    auto second = co_await weave::unwrap(runtime->spawn([]() -> weave::Task<int> {
       co_return 22;
-    });
-    if (!second) {
-      co_await weave::fail(second.error());
-    }
-    const auto a = co_await std::move(*first);
-    const auto b = co_await std::move(*second);
+    }));
+    const auto a = co_await std::move(first);
+    const auto b = co_await std::move(second);
     co_return a + b;
   });
   if (!result) {

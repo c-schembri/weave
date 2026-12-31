@@ -74,8 +74,8 @@ static weave::Task<void> serve_until_cancelled(weave::TcpListener &listener, Ser
   auto result = co_await weave::as_result(
     weave::tcp::serve(
       listener,
-      {.no_delay = true},
       ServeEchoHandler{state, std::make_unique<ServeHandlerLifetime>(state)},
+      {.no_delay = true},
       [&](weave::Error error) noexcept {
         if (error == std::errc::operation_canceled) {
           ++state.cancelled;
@@ -327,8 +327,8 @@ static weave::Task<void> serve_data_until_cancelled(weave::TcpListener &listener
   auto result = co_await weave::as_result(
     weave::tcp::serve(
       listener,
-      {.no_delay = true},
       weave::tcp::on_data(ServeDataEchoHandler{state, std::make_unique<ServeHandlerLifetime>(state)}),
+      {.no_delay = true},
       [&](weave::Error error) noexcept {
         if (error == std::errc::operation_canceled) {
           ++state.cancelled;

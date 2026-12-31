@@ -33,6 +33,8 @@ public:
       return "Use the PostgreSQL COPY streaming API for this command";
     case Error::target_session:
       return "No acceptable PostgreSQL target session";
+    case Error::transaction_state:
+      return "PostgreSQL transaction was already open, or was ended inside its own body";
     }
 
     return "Unknown PostgreSQL error";
@@ -48,7 +50,12 @@ public:
 
   std::string message(int value) const override
   {
-    return "PostgreSQL SQLSTATE " + sqlstate({value, *this});
+    const auto state = sqlstate({value, *this});
+    auto text = "PostgreSQL error " + state;
+    if (const auto name = detail::condition_name(state); !name.empty()) {
+      text.append(": ").append(name);
+    }
+    return text;
   }
 };
 
@@ -391,6 +398,8 @@ std::string_view status_name(std::error_code error) noexcept
       return "unexpected_copy";
     case Error::target_session:
       return "target_session";
+    case Error::transaction_state:
+      return "transaction_state";
     }
     return "unknown";
   }

@@ -1,3 +1,4 @@
+#include <weave/main.hpp>
 #include <weave/postgres.hpp>
 #include <weave/log.hpp>
 #include "app_migrations.hpp"
@@ -25,13 +26,5 @@ int main(int argc, char **argv)
   if (!options) {
     return weave::report_error(options.error());
   }
-  auto ctx = weave::Context::create();
-  if (!ctx) {
-    return weave::report_error(ctx.error());
-  }
-
-  auto result = ctx->run(example(std::move(*options)));
-  if (!result) {
-    return weave::report_error(result.error());
-  }
+  return weave::run_main(example(std::move(*options)));
 }

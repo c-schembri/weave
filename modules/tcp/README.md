@@ -21,11 +21,11 @@ The simplest server handles data as it arrives:
 co_await weave::tcp::serve(
   "127.0.0.1",
   8080,
-  {.backlog = 512, .no_delay = true},
   weave::tcp::on_data(
     [](weave::TcpStream &client, std::span<const std::byte> data) {
       return client.write_all(data);
-    }));
+    }),
+  {.backlog = 512, .no_delay = true});
 ```
 
 The data is valid only until the callback finishes. TCP has no message boundaries, so a callback may get

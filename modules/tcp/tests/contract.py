@@ -17,7 +17,7 @@ def main():
                 raise AssertionError(f"Unstarted setup touched the Context: {result.stderr!r}")
         elif result.returncode == 0 or b"Weave contract:" not in result.stderr:
             raise AssertionError(f"{mode} did not enforce its Context contract: {result.returncode}, {result.stderr!r}")
-        if mode.startswith("wrong-") and b"incompatible execution Context" not in result.stderr:
+        if mode.startswith("wrong-") and b"outside the Context" not in result.stderr:
             raise AssertionError(f"{mode} failed before the compatibility check: {result.stderr!r}")
 
 

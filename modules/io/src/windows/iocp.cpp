@@ -355,9 +355,11 @@ Context::Context(CreateKey, std::unique_ptr<Impl> impl) noexcept : impl_(std::mo
 Context::~Context()
 {
   check_thread();
-  detail::require(!impl_->running_);
+  detail::require(!impl_->running_, "a Context cannot be shut down or destroyed while it is running");
   shutdown();
-  detail::require(impl_->handles_ == 0 && impl_->metrics_.submitted == impl_->metrics_.completed);
+  detail::require(
+    impl_->handles_ == 0 && impl_->metrics_.submitted == impl_->metrics_.completed,
+    "a Context was destroyed before its sockets and pending I/O");
   detail::require(impl_->ready_first_ == nullptr);
   detail::require(impl_->timers_.heap.empty());
   if (impl_->thread_) {
@@ -373,7 +375,9 @@ Context::~Context()
 void Context::enter(void *scheduler_group) noexcept
 {
   check_thread();
-  detail::require(!impl_->running_ && !detail::current_context);
+  detail::require(
+    !impl_->running_ && !detail::current_context,
+    "Context::run() was called while a Context is already running on this thread");
   impl_->scheduler_group_ = scheduler_group;
   impl_->running_ = true;
   detail::current_context = this;
@@ -420,7 +424,7 @@ void Context::request_stop() noexcept
 void Context::shutdown()
 {
   check_thread();
-  detail::require(!impl_->running_);
+  detail::require(!impl_->running_, "a Context cannot be shut down or destroyed while it is running");
   request_stop();
   if (impl_->active_.load(std::memory_order_acquire) != 0) {
     run();
@@ -504,7 +508,7 @@ void Context::check_thread() const noexcept
   auto valid = impl_->scheduler_group_ && detail::current_context;
   auto correct_group = valid && detail::current_context->impl_->scheduler_group_ == impl_->scheduler_group_;
 
-  detail::require(correct_owner || correct_group);
+  detail::require(correct_owner || correct_group, "this Context belongs to another thread");
 }
 
 void detail::ContextAccess::check_execution(const Context &context) noexcept

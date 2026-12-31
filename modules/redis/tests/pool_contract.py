@@ -14,7 +14,7 @@ def main():
         )
         if result.returncode == 0 or b"Weave contract:" not in result.stderr:
             raise AssertionError(f"{mode} did not enforce ownership: {result.returncode}, {result.stderr!r}")
-        if mode == "context" and b"incompatible execution Context" not in result.stderr:
+        if mode == "context" and b"outside the Context" not in result.stderr:
             raise AssertionError(f"{mode} failed before checking the execution Context: {result.stderr!r}")
 
 

@@ -118,6 +118,11 @@ ctest --preset linux-full-debug --no-tests=error
 - `linux-full-debug`, `linux-full-release` and `linux-full-asan` include every module.
 - `linux-debug`, `linux-release` and `linux-asan` stop at TLS, for a faster build.
 - Run `ulimit -s 65536` before the AddressSanitizer tests.
+- In unoptimized GCC builds, a long loop of awaits that finish at once, such as reading thousands of buffered
+  rows, can overflow the stack. Compile with `-foptimize-sibling-calls` to prevent it. `-O2` includes it.
+- GCC 15.2 leaks memory when one coroutine has two `auto [a, b] = co_await ...` lines on a `std::tuple` or
+  `std::pair` and the second one waits. Structs are fine, and `when_all` returns one. For a tuple, store it
+  first: `auto pair = co_await ...; auto &[a, b] = pair;`.
 - Your distribution may ship an older OpenSSL than 3.5.
 
 In WSL, builds are faster on the Linux filesystem:

@@ -4,6 +4,8 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <string>
+#include <variant>
 #include <vector>
 
 namespace test_core {
@@ -358,6 +360,76 @@ TEST_CASE("Error adapters own mutable move-only observers across suspension")
   CHECK(result.error() == std::errc::operation_canceled);
   CHECK(calls == 1);
   CHECK(destroyed == std::vector<int>{1});
+}
+
+template <class T>
+static weave::Task<T> ready(T value)
+{
+  co_return std::move(value);
+}
+
+static weave::Task<void> nothing()
+{
+  co_return;
+}
+
+static weave::Task<int> refused(std::errc error)
+{
+  co_await weave::fail(error);
+  co_return 0;
+}
+
+TEST_CASE("Unwrap takes a synchronous value or fails the enclosing task")
+{
+  int reached = 0;
+  auto sum = [&](weave::Result<int> number, weave::Result<void> status) -> weave::Task<int> {
+    const int value = co_await weave::unwrap(number);
+    ++reached;
+    co_await weave::unwrap(status);
+    ++reached;
+    co_return value + 1;
+  };
+  CHECK(run(sum(41, {})) == 42);
+  CHECK(reached == 2);
+
+  auto failed = run(
+    sum(weave::Result<int>{std::unexpected(weave::Error{std::make_error_code(std::errc::io_error)})}, {}));
+  CHECK((!failed && failed.error() == std::errc::io_error));
+  CHECK(reached == 2);
+
+  auto status = run(sum(1, std::unexpected(weave::Error{std::make_error_code(std::errc::broken_pipe)})));
+  CHECK((!status && status.error() == std::errc::broken_pipe));
+  CHECK(reached == 3);
+
+  auto move_only = [](weave::Result<std::unique_ptr<int>> owner) -> weave::Task<int> {
+    auto value = co_await weave::unwrap(std::move(owner));
+    co_return *value;
+  };
+  CHECK(run(move_only(std::make_unique<int>(7))) == 7);
+}
+
+TEST_CASE("Joins return child values in argument order and keep void joins void")
+{
+  static_assert(std::same_as<decltype(weave::when_all(nothing(), nothing())), weave::Task<void>>);
+  static_assert(std::same_as<
+    decltype(weave::when_all(ready(1), nothing(), ready(std::string{}))),
+    weave::Task<weave::detail::Joined<int, std::monostate, std::string>>>);
+
+  auto join = []() -> weave::Task<std::string> {
+    auto [number, name, owner] = co_await weave::when_all(
+      ready(1),
+      ready(std::string{"two"}),
+      ready(std::make_unique<int>(3)));
+    auto [left, empty, right] = co_await weave::try_join(ready(4), nothing(), ready(5));
+    static_assert(std::same_as<decltype(empty), std::monostate>);
+    co_return std::to_string(number) + name + std::to_string(*owner) + std::to_string(left) + std::to_string(right);
+  };
+  CHECK(run(join()) == "1two345");
+
+  auto first = run(weave::when_all(ready(1), refused(std::errc::io_error), refused(std::errc::broken_pipe)));
+  CHECK((!first && first.error() == std::errc::io_error));
+  auto stopped = run(weave::try_join(refused(std::errc::broken_pipe), ready(1)));
+  CHECK((!stopped && stopped.error() == std::errc::broken_pipe));
 }
 
 TEST_CASE("Dropping an unstarted error adapter destroys owned state without invoking it")

@@ -1,6 +1,7 @@
 #include <doctest/doctest.h>
 #include <weave/io.hpp>
 #include <weave/interrupt.hpp>
+#include <weave/main.hpp>
 #include <weave/timer.hpp>
 #if defined(_WIN32)
 #include "windows/interrupt.hpp"
@@ -39,6 +40,53 @@ TEST_CASE("Interrupt waits are exclusive and release their handlers on cancellat
 #if defined(_WIN32)
   CHECK_FALSE(weave::detail::console_interrupt(CTRL_C_EVENT));
 #endif
+}
+
+static weave::Task<int> exit_code()
+{
+  co_return 7;
+}
+
+static weave::Task<void> refused()
+{
+  co_await weave::fail(std::errc::permission_denied);
+}
+
+TEST_CASE("Run main returns exit codes and stops on an interrupt after cleaning up")
+{
+  using namespace std::chrono_literals;
+  CHECK(weave::run_main(weave::sleep_for(1ms)) == 0);
+  CHECK(weave::run_main(exit_code()) == 7);
+  CHECK(weave::run_main(refused()) == 1);
+
+  bool cleaned = false;
+  auto serve = [&]() -> weave::Task<void> {
+    struct Cleanup {
+      bool &done;
+
+      ~Cleanup()
+      {
+        done = true;
+      }
+    } cleanup{cleaned};
+
+    // Let run_main install its handler first.
+    co_await weave::sleep_for(20ms);
+#if defined(_WIN32)
+    CHECK(weave::detail::console_interrupt(CTRL_C_EVENT));
+#else
+    CHECK(std::raise(SIGINT) == 0);
+#endif
+    co_await weave::sleep_for(10s);
+  };
+  CHECK(weave::run_main(serve()) == 0);
+  CHECK(cleaned);
+
+  // The handler is released, so a cancellation without an interrupt is an ordinary failure.
+  auto cancelled = []() -> weave::Task<void> {
+    co_await weave::fail(std::errc::operation_canceled);
+  };
+  CHECK(weave::run_main(cancelled()) == 1);
 }
 
 static weave::Task<int> cancellation_value(int &calls)

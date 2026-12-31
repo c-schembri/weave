@@ -112,31 +112,31 @@ Result<BlockingSubscription> BlockingSubscription::subscribe(
 
 Result<void> BlockingSubscription::subscribe(std::vector<std::string> names)
 {
-  weave::detail::require(driver_ != nullptr);
+  weave::detail::require(driver_ != nullptr, "this blocking Redis object was moved from");
   return driver_->ctx->run(driver_->subscription->subscribe(std::move(names)));
 }
 
 Result<void> BlockingSubscription::unsubscribe(std::vector<std::string> names)
 {
-  weave::detail::require(driver_ != nullptr);
+  weave::detail::require(driver_ != nullptr, "this blocking Redis object was moved from");
   return driver_->ctx->run(driver_->subscription->unsubscribe(std::move(names)));
 }
 
 Result<std::optional<Message>> BlockingSubscription::next()
 {
-  weave::detail::require(driver_ != nullptr);
+  weave::detail::require(driver_ != nullptr, "this blocking Redis object was moved from");
   return driver_->ctx->run(driver_->subscription->next());
 }
 
 Result<std::optional<Message>> BlockingSubscription::take_message()
 {
-  weave::detail::require(driver_ != nullptr);
+  weave::detail::require(driver_ != nullptr, "this blocking Redis object was moved from");
   return driver_->subscription->take_message();
 }
 
 Result<void> BlockingSubscription::disconnect()
 {
-  weave::detail::require(driver_ != nullptr);
+  weave::detail::require(driver_ != nullptr, "this blocking Redis object was moved from");
   return driver_->ctx->run(driver_->subscription->disconnect());
 }
 

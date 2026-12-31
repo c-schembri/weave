@@ -15,29 +15,17 @@ A pipeline sends several commands without waiting for each answer. If you just w
 commands, `batch` is simpler.
 
 ```cpp
-auto pipeline = database.pipeline();
-if (!pipeline) {
-  co_await weave::fail(pipeline.error());
-}
+auto pipeline = co_await weave::unwrap(database.pipeline());
 
-auto command = pipeline->execute({"SELECT $1::int", {{"42", 23}}});
-if (!command) {
-  co_await weave::fail(command.error());
-}
+auto command = co_await weave::unwrap(pipeline.execute({"SELECT $1::int", {{"42", 23}}}));
+co_await weave::unwrap(pipeline.sync());
+co_await pipeline.flush();
 
-if (auto barrier = pipeline->sync(); !barrier) {
-  co_await weave::fail(barrier.error());
-}
-
-co_await pipeline->flush();
-
-while (auto result = co_await pipeline->next()) {
+while (auto result = co_await pipeline.next()) {
   // result->id matches the command. Results arrive in order.
 }
 
-if (auto finished = pipeline->finish(); !finished) {
-  co_await weave::fail(finished.error());
-}
+co_await weave::unwrap(pipeline.finish());
 ```
 
 Adding commands only queues them.
@@ -60,11 +48,7 @@ send**, or `flush` can wait forever:
 
 ```cpp
 co_await weave::scope([&](weave::TaskScope &tasks) -> weave::Task<void> {
-  auto transport = tasks.spawn(weave::when_all(pipeline.send(), pipeline.receive()));
-  if (!transport) {
-    co_await weave::fail(transport.error());
-  }
-
+  co_await weave::unwrap(tasks.spawn(weave::when_all(pipeline.send(), pipeline.receive())));
   co_await consume(pipeline);
 });
 ```
@@ -78,17 +62,17 @@ Rows from an unfinished command can still be followed by an error.
 A portal fetches a large result one page at a time:
 
 ```cpp
-co_await database.query("BEGIN");
-co_await database.open_portal("items", "SELECT id FROM items ORDER BY id");
+co_await weave::pg::transaction(database, [](weave::pg::Connection &tx) -> weave::Task<void> {
+  co_await tx.open_portal("items", "SELECT id FROM items ORDER BY id");
 
-weave::pg::ResultSet page;
-do {
-  page = co_await database.fetch("items", 64);
-  // Use page.rows.
-} while (page.suspended);
+  weave::pg::ResultSet page;
+  do {
+    page = co_await tx.fetch("items", 64);
+    // Use page.rows.
+  } while (page.suspended);
 
-co_await database.close_portal("items");
-co_await database.query("COMMIT");
+  co_await tx.close_portal("items");
+});
 ```
 
 `suspended` means more rows are waiting. Close portals before you commit. `describe_portal` returns the

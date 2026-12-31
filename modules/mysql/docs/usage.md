@@ -2,7 +2,7 @@
 
 Start with the [overview](../README.md) and the [examples](../examples/README.md).
 
-- [Queries](#queries) and [parameters](#parameters)
+- [Queries](#queries), [parameters](#parameters) and [transactions](#transactions)
 - [Reading rows](#reading-rows) and [streaming](#streaming)
 - [Pooling](#pooling) and [blocking use](#blocking-use)
 - [Security](#security), [errors and cancellation](#errors-and-cancellation)
@@ -13,11 +13,14 @@ Start with the [overview](../README.md) and the [examples](../examples/README.md
 
 | Call | Use it for |
 | --- | --- |
-| `execute(sql)` | One result |
-| `execute(sql, parameters)` | One result, with parameters |
+| `query_one<T>(sql, args...)` | Exactly one row, as a struct |
+| `query_optional<T>(sql, args...)` | One row or none |
+| `query_all<T>(sql, args...)` | Every row, in a `std::vector<T>` |
+| `scalar<T>(sql, args...)` | One value |
+| `execute(sql, args...)` | One result, as rows you convert yourself |
 | `prepare(sql)`, then `Statement::execute(parameters)` | Statements you run often |
 | `query(sql)` | Several results, such as from a stored procedure |
-| `stream(sql)` | Large results, row by row |
+| `stream(sql, args...)` | Large results, row by row |
 | `batch(commands)` | Several commands in order. SQL errors come back with the results |
 | `reset()` | Clear the session state |
 
@@ -29,7 +32,13 @@ Start with the [overview](../README.md) and the [examples](../examples/README.md
 
 Use `?` in the SQL. Never build SQL from user input.
 
-A `Parameter` can be a number, boolean, string, bytes, date, time or exact decimal. An empty one is NULL.
+```cpp
+auto shipment = co_await db.query_optional<Shipment>("SELECT id, recipient FROM shipments WHERE id = ?", id);
+co_await db.execute("DELETE FROM shipments WHERE id = ?", id);
+```
+
+A parameter can be a number, boolean, string, bytes, date, time or exact decimal. `nullptr` and empty
+optionals become NULL. For a list built at run time, pass a `std::vector<Parameter>`.
 
 Normal calls copy your SQL and parameters. The `_borrowed` versions don't, so **keep everything you pass
 alive and unchanged until the Task finishes**, even if it is cancelled.
@@ -37,7 +46,25 @@ alive and unchanged until the Task finishes**, even if it is cancelled.
 `send_long_data` sends a large value in pieces. Then run the statement with an empty string or bytes at
 that position.
 
-With GCC 15, put parameters in a named array first. A compiler bug breaks nested lists inside `co_await`.
+With GCC 15, if you write a parameter list in braces, put it in a named array first. A compiler bug breaks nested lists inside `co_await`.
+
+## Transactions
+
+```cpp
+namespace mysql = weave::mysql;
+
+co_await mysql::transaction(db, [&](mysql::Connection &tx) -> weave::Task<void> {
+  co_await tx.execute("UPDATE accounts SET balance = balance - ? WHERE id = ?", amount, from);
+  co_await tx.execute("UPDATE accounts SET balance = balance + ? WHERE id = ?", amount, to);
+});
+```
+
+- It commits if the function succeeds. If it fails or is cancelled, it rolls back and passes the error up.
+- It returns whatever the function returns.
+- Set the isolation level or read-only mode with `TransactionOptions` as the last argument.
+- Transactions don't nest, and aren't retried after a deadlock.
+- MySQL commits at once on schema changes such as `CREATE TABLE`, so keep them out.
+- If the connection is lost during the commit, you can't tell whether it happened.
 
 ## Reading Rows
 
@@ -62,10 +89,7 @@ To map names that differ, use `weave::db::RowTraits`.
 ```cpp
 auto stream = co_await db.stream("SELECT id FROM shipments");
 while (auto row = co_await stream.next()) {
-  auto id = (*row)["id"].as<weave::i64>();
-  if (!id) {
-    co_await weave::fail(id.error());
-  }
+  auto id = co_await weave::unwrap((*row)["id"].as<weave::i64>());
 }
 co_await stream.finish();
 ```
@@ -103,7 +127,8 @@ if (!result) {
 }
 ```
 
-It has the same methods and blocks your thread. Use it from one thread, and never inside a Task.
+It blocks your thread, and has the same methods except `query_one`, `query_optional`, `query_all`, `scalar`
+and `transaction`. Use it from one thread, and never inside a Task.
 
 ## Security
 
@@ -123,6 +148,8 @@ Size limits in the options apply to each message or result. They aren't an exact
   message until the next command.
 - After a lost connection or a cancelled query, the connection is closed. **The server may still finish the
   query.**
+- `Options::command_timeout` limits each command. Reaching it fails with `timed_out` and closes the
+  connection. Streams and migrations aren't limited.
 - Nothing is retried or reconnected for you.
 - A connection isn't thread-safe. Creating a Task reserves it, even before you await it.
 - `disconnect()` says goodbye to the server. `close()` just drops the connection.

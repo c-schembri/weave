@@ -89,11 +89,11 @@ static weave::Task<void> roundtrip(weave::u16 port)
 TEST_CASE("TCP serve is lazy and reports setup errors without invoking client handlers")
 {
   static_assert(std::is_same_v<
-    decltype(weave::tcp::serve("127.0.0.1", 0, {.backlog = 512, .no_delay = true}, discard)),
+    decltype(weave::tcp::serve("127.0.0.1", 0, discard, {.backlog = 512, .no_delay = true})),
     weave::Task<void>>);
   ServerState state;
   {
-    auto unused = weave::tcp::serve("127.0.0.1", 0, {}, EchoHandler{state, std::make_unique<HandlerLifetime>(state)});
+    auto unused = weave::tcp::serve("127.0.0.1", 0, EchoHandler{state, std::make_unique<HandlerLifetime>(state)});
     CHECK(state.entered == 0);
     CHECK(state.handler_destroyed == 0);
   }
@@ -102,18 +102,18 @@ TEST_CASE("TCP serve is lazy and reports setup errors without invoking client ha
   auto ctx = weave::Context::create();
   REQUIRE(ctx);
   int observed = 0;
-  auto invalid = ctx->run(weave::tcp::serve("not-an-ip", 0, {}, discard, [&](weave::Error) noexcept {
+  auto invalid = ctx->run(weave::tcp::serve("not-an-ip", 0, discard, {}, [&](weave::Error) noexcept {
     ++observed;
   }));
   REQUIRE_FALSE(invalid);
   CHECK(invalid.error() == std::errc::invalid_argument);
   auto listener = weave::tcp::listen(*ctx, "127.0.0.1", 0);
   REQUIRE(listener);
-  CHECK_FALSE(ctx->run(weave::tcp::serve("127.0.0.1", listener->local_port(), {}, discard)));
+  CHECK_FALSE(ctx->run(weave::tcp::serve("127.0.0.1", listener->local_port(), discard)));
   CHECK(observed == 0);
   REQUIRE(listener->close());
 
-  auto closed = ctx->run(weave::tcp::serve(*listener, {}, discard));
+  auto closed = ctx->run(weave::tcp::serve(*listener, discard));
   CHECK_FALSE(closed);
   CHECK(weave::detail::IoAccess::state(*ctx).registered_handles_.empty());
 }
@@ -130,8 +130,8 @@ TEST_CASE("TCP serve isolates client failures, configures sockets and drains can
     auto server = ctx->spawn(
       weave::tcp::serve(
         *listener,
-        {.no_delay = true},
         EchoHandler{state, std::make_unique<HandlerLifetime>(state)},
+        {.no_delay = true},
         [&](weave::Error error) noexcept {
           if (error == std::errc::operation_canceled) {
             ++state.cancelled;
@@ -208,14 +208,14 @@ TEST_CASE("TCP serve retains a temporary coroutine lambda and owns its endpoint 
     weave::tcp::serve(
       "127.0.0.1",
       port,
-      {.backlog = 512, .no_delay = true},
       [lifetime = std::make_unique<HandlerLifetime>(state), &state](weave::TcpStream client) -> weave::Task<void> {
         CHECK(lifetime != nullptr);
         ClientLifetime active{state};
         std::array<std::byte, 1> buffer{};
         co_await client.read(buffer);
         FAIL("Cancelled client resumed its body");
-      }));
+      },
+      {.backlog = 512, .no_delay = true}));
   REQUIRE(server);
   auto exercise = [&]() -> weave::Task<void> {
     while (weave::detail::IoAccess::state(*ctx).registered_handles_.empty()) {
@@ -248,8 +248,7 @@ TEST_CASE("TCP serve drains clients before reporting a native accept failure")
   REQUIRE(listener);
   auto idle = support::connect(listener->local_port());
   ServerState state;
-  auto server = ctx->spawn(
-    weave::tcp::serve(*listener, {}, EchoHandler{state, std::make_unique<HandlerLifetime>(state)}));
+  auto server = ctx->spawn(weave::tcp::serve(*listener, EchoHandler{state, std::make_unique<HandlerLifetime>(state)}));
   REQUIRE(server);
   auto exercise = [&]() -> weave::Task<void> {
     while (state.entered == 0) {
@@ -281,7 +280,7 @@ TEST_CASE("Context shutdown drains TCP serve and its pending clients")
     auto idle = support::connect(listener->local_port());
     ServerState state;
     auto server = ctx->spawn(
-      weave::tcp::serve(*listener, {}, EchoHandler{state, std::make_unique<HandlerLifetime>(state)}));
+      weave::tcp::serve(*listener, EchoHandler{state, std::make_unique<HandlerLifetime>(state)}));
     REQUIRE(server);
     auto wait = [&]() -> weave::Task<void> {
       while (state.entered == 0) {
@@ -317,8 +316,8 @@ TEST_CASE("Precancelling TCP serve reclaims handlers without opening sockets")
     weave::tcp::serve(
       "127.0.0.1",
       0,
-      {},
       EchoHandler{state, std::make_unique<HandlerLifetime>(state)},
+      {},
       [&](weave::Error) noexcept {
         ++observed;
       }),

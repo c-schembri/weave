@@ -238,7 +238,7 @@ Task<std::vector<Endpoint>> resolve(Context &context, std::string host, u16 port
 Task<std::vector<Endpoint>> resolve(std::string host, u16 port, ResolveOptions options)
 {
   auto *context = detail::current_context;
-  detail::require(context != nullptr);
+  detail::require(context != nullptr, "resolve() needs a running Context");
   co_return co_await resolve(*context, std::move(host), port, options);
 }
 

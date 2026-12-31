@@ -57,7 +57,9 @@ struct Semaphore::Acquire : detail::SyncWait {
 
 Semaphore::~Semaphore()
 {
-  detail::require(waiters_.empty() && held_ == 0);
+  detail::require(
+    waiters_.empty() && held_ == 0,
+    "a Semaphore was destroyed while permits were held or tasks were waiting");
 }
 
 Task<Semaphore::Permit> Semaphore::acquire()

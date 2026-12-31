@@ -18,7 +18,7 @@ namespace tcp {
 /// Client errors are isolated; accept/submission failure cancels and drains clients before return.
 /// Shared callables may run concurrently on a stealing Runtime; captured references are not owned.
 template <detail::TcpServeHandler F, detail::ErrorObserver H = detail::IgnoreError>
-Task<void> serve(TcpListener &listener, AcceptOptions options, F handler, H on_error = {})
+Task<void> serve(TcpListener &listener, F handler, AcceptOptions options = {}, H on_error = {})
 {
   return weave::scope(detail::TcpServeBody<F, H>{listener, options, std::move(handler), std::move(on_error)});
 }
@@ -26,18 +26,18 @@ Task<void> serve(TcpListener &listener, AcceptOptions options, F handler, H on_e
 /// Own a listener on the active Context and serve until failure/cancellation, draining clients.
 /// Owns handler/observer, not their reference captures. Port zero selects an ephemeral port.
 template <detail::TcpServeHandler F, detail::ErrorObserver H = detail::IgnoreError>
-Task<void> serve(Endpoint endpoint, ServeOptions options, F handler, H on_error = {})
+Task<void> serve(Endpoint endpoint, F handler, ServeOptions options = {}, H on_error = {})
 {
   auto listener = co_await listen(endpoint, {.backlog = options.backlog, .ipv6_only = options.ipv6_only});
-  co_await serve(listener, {.no_delay = options.no_delay}, std::move(handler), std::move(on_error));
+  co_await serve(listener, std::move(handler), {.no_delay = options.no_delay}, std::move(on_error));
 }
 
 /// Serve a numeric IP literal on the active Context; borrow address through lazy listener setup.
 /// No DNS lookup or detached clients; owned handlers survive structured cancellation cleanup.
 template <detail::TcpServeHandler F, detail::ErrorObserver H = detail::IgnoreError>
-Task<void> serve(const char *address, u16 port, ServeOptions options, F handler, H on_error = {})
+Task<void> serve(const char *address, u16 port, F handler, ServeOptions options = {}, H on_error = {})
 {
-  detail::require(detail::current_context != nullptr);
+  detail::require(detail::current_context != nullptr, "tcp::serve() needs a running Context");
   if (!address) {
     co_await fail(std::errc::invalid_argument);
   }
@@ -45,7 +45,7 @@ Task<void> serve(const char *address, u16 port, ServeOptions options, F handler,
   if (!endpoint) {
     co_await fail(endpoint.error());
   }
-  co_await serve(*endpoint, options, std::move(handler), std::move(on_error));
+  co_await serve(*endpoint, std::move(handler), options, std::move(on_error));
 }
 
 } // namespace tcp

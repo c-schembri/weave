@@ -57,8 +57,12 @@ struct Options {
   std::optional<TlsContext> tls;
   bool plaintext = false;
   Protocol protocol = Protocol::resp2;
-  /// One positive deadline covering DNS, TCP, TLS, AUTH, HELLO and SELECT. Later commands use caller timeouts.
+  /// One positive deadline covering DNS, TCP, TLS, AUTH, HELLO and SELECT. See command_timeout for later commands.
   std::chrono::milliseconds connect_timeout{10000};
+  /// Limit for each command, pipeline or transaction, including waiting for its reply. Zero disables.
+  /// Reaching it fails with timed_out and closes the connection, because the reply may still arrive.
+  /// Pushes, pub/sub and xread/xreadgroup calls that block are not limited; other blocking commands are.
+  std::chrono::milliseconds command_timeout{0};
   std::size_t max_request_bytes = 16 * 1024 * 1024;
   /// Wire-byte delivery budget, not an exact heap/RSS cap. Replies additionally obey value/depth limits.
   std::size_t max_response_bytes = 64 * 1024 * 1024;
@@ -122,7 +126,15 @@ class Connection {
   static Task<std::optional<Message>> subscription_next_impl(Borrow borrow);
   Result<std::optional<Message>> take_message();
   template <class T>
-  static Task<T> typed_impl(Borrow borrow, Result<Command> command, Result<T> (*decode)(Value, const Command &));
+  static Task<T> bounded(Impl *impl, Task<T> operation);
+  template <class T>
+  static Task<T> typed_run(Borrow borrow, Result<Command> command, Result<T> (*decode)(Value, const Command &));
+  template <class T>
+  static Task<T> typed_impl(
+    Borrow borrow,
+    Result<Command> command,
+    Result<T> (*decode)(Value, const Command &),
+    bool blocking = false);
   friend Task<Connection> connect(Options options);
   friend class Subscription;
   friend class Cluster;

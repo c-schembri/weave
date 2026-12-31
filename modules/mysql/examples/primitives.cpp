@@ -1,5 +1,5 @@
+#include <weave/main.hpp>
 #include <weave/mysql.hpp>
-#include <weave/io.hpp>
 #include <weave/log.hpp>
 #include <weave/port.hpp>
 #include <cstdlib>
@@ -13,34 +13,18 @@ static weave::Task<void> query(weave::u16 port)
     "SELECT 42 AS id, 12.5e0 AS weight, TRUE AS delivered, 'Alex' AS recipient, NULL AS notes");
 
   for (const auto &row : result.rows) {
-    auto id = row["id"].as<weave::i64>();
-    auto weight = row["weight"].as<double>();
-    auto delivered = row["delivered"].as<bool>();
-    auto recipient = row["recipient"].as<std::string_view>();
-    auto notes = row["notes"].as<std::optional<std::string_view>>();
+    auto id = co_await weave::unwrap(row["id"].as<weave::i64>());
+    auto weight = co_await weave::unwrap(row["weight"].as<double>());
+    auto delivered = co_await weave::unwrap(row["delivered"].as<bool>());
+    auto recipient = co_await weave::unwrap(row["recipient"].as<std::string_view>());
+    auto notes = co_await weave::unwrap(row["notes"].as<std::optional<std::string_view>>());
 
-    if (!id) {
-      co_await weave::fail(id.error());
-    }
-    if (!weight) {
-      co_await weave::fail(weight.error());
-    }
-    if (!delivered) {
-      co_await weave::fail(delivered.error());
-    }
-    if (!recipient) {
-      co_await weave::fail(recipient.error());
-    }
-    if (!notes) {
-      co_await weave::fail(notes.error());
-    }
-
-    WEAVE_LOG_INFO("%lld: %.1f kg, delivered=%d", static_cast<long long>(*id), *weight, *delivered);
+    WEAVE_LOG_INFO("%lld: %.1f kg, delivered=%d", static_cast<long long>(id), weight, delivered);
     WEAVE_LOG_INFO(
       "Recipient: %.*s, notes present=%d",
-      static_cast<int>(recipient->size()),
-      recipient->data(),
-      notes->has_value());
+      static_cast<int>(recipient.size()),
+      recipient.data(),
+      notes.has_value());
   }
 
   co_await db.disconnect();
@@ -54,13 +38,5 @@ int main(int argc, char **argv)
     return EXIT_FAILURE;
   }
 
-  auto ctx = weave::Context::create();
-  if (!ctx) {
-    return weave::report_error(ctx.error());
-  }
-
-  auto result = ctx->run(query(*port));
-  if (!result) {
-    return weave::report_error(result.error());
-  }
+  return weave::run_main(query(*port));
 }

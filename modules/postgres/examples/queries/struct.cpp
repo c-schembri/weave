@@ -1,3 +1,4 @@
+#include <weave/main.hpp>
 #include <weave/postgres.hpp>
 #include <weave/log.hpp>
 #include <array>
@@ -29,25 +30,19 @@ static weave::Task<void> example(pg::Options options)
       format);
 
     // Bind once for repeated rows; row.as<Shipment>() also works directly.
-    auto decoder = result.decoder<Shipment>();
-    if (!decoder) {
-      co_await weave::fail(decoder.error());
-    }
+    auto decoder = co_await weave::unwrap(result.decoder<Shipment>());
 
     for (const auto &row : result.rows) {
-      auto shipment = decoder->decode(row);
-      if (!shipment) {
-        co_await weave::fail(shipment.error());
-      }
+      auto shipment = co_await weave::unwrap(decoder.decode(row));
 
       std::printf(
         "%s: shipment %lld, %.2f kg, delivered=%s, recipient=%s, notes=%s\n",
         format == pg::Format::text ? "text" : "binary",
-        static_cast<long long>(shipment->id),
-        shipment->weight,
-        shipment->delivered ? "true" : "false",
-        shipment->recipient.c_str(),
-        shipment->notes ? shipment->notes->c_str() : "NULL");
+        static_cast<long long>(shipment.id),
+        shipment.weight,
+        shipment.delivered ? "true" : "false",
+        shipment.recipient.c_str(),
+        shipment.notes ? shipment.notes->c_str() : "NULL");
     }
   }
 
@@ -66,13 +61,5 @@ int main(int argc, char **argv)
     return weave::report_error(options.error());
   }
 
-  auto ctx = weave::Context::create();
-  if (!ctx) {
-    return weave::report_error(ctx.error());
-  }
-
-  auto result = ctx->run(example(std::move(*options)));
-  if (!result) {
-    return weave::report_error(result.error());
-  }
+  return weave::run_main(example(std::move(*options)));
 }

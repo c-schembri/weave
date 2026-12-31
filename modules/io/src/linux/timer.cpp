@@ -31,7 +31,7 @@ struct TimerAwaiter {
   template <class P>
   bool await_suspend(std::coroutine_handle<P> continuation)
   {
-    detail::require(detail::current_context != nullptr);
+    detail::require(detail::current_context != nullptr, "a timer needs a running Context");
     timer.context = detail::current_context;
     auto token = continuation.promise().cancellation;
     auto stopping = detail::context_cancellation(*timer.context);

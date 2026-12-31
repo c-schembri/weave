@@ -397,7 +397,21 @@ Task<std::size_t> ResponseStream::read(std::span<std::byte> buffer)
   co_return *result;
 }
 
+template <class T>
+Task<T> Client::bounded(Task<T> operation) const
+{
+  if (!state_ || state_->options.request_timeout.count() == 0) {
+    return operation;
+  }
+  return timeout(state_->options.request_timeout, std::move(operation));
+}
+
 Task<ResponseStream> Client::open(std::string target, Headers headers)
+{
+  return bounded(start(std::move(target), std::move(headers)));
+}
+
+Task<ResponseStream> Client::start(std::string target, Headers headers)
 {
   if (!state_ || !state_->admit()) {
     co_await fail(std::errc::not_connected);
@@ -441,7 +455,7 @@ Task<Client> Client::create(ClientOptions options)
   }
   if (origin->target != "/" || (!origin->secure && options.tls) || !options.limits.header_bytes ||
     !options.limits.streams || !options.max_connections || options.idle_timeout.count() < 0 ||
-    origin->authority.size() > options.limits.header_bytes) {
+    options.request_timeout.count() < 0 || origin->authority.size() > options.limits.header_bytes) {
     co_await fail(std::errc::invalid_argument);
   }
 
@@ -556,6 +570,11 @@ Task<void> Client::close()
 }
 
 Task<Response> Client::request(Request request)
+{
+  return bounded(perform(std::move(request)));
+}
+
+Task<Response> Client::perform(Request request)
 {
   if (!state_ || !state_->admit()) {
     co_await fail(std::errc::not_connected);

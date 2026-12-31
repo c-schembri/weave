@@ -12,6 +12,17 @@ namespace detail {
 
 struct PoolAccess;
 struct MigrationAccess;
+struct TransactionAccess;
+
+template <class T>
+inline constexpr bool bindable = std::constructible_from<Parameter, T>;
+
+template <class T>
+inline constexpr bool bindable<std::optional<T>> = bindable<T>;
+
+// A single C++ value that params() can bind, as opposed to an already-built parameter vector.
+template <class T>
+concept Bindable = bindable<std::decay_t<T>>;
 
 } // namespace detail
 
@@ -44,6 +55,10 @@ struct Options {
   bool plaintext = false;
   /// Positive deadline for the entire connect/authentication exchange, not later queries.
   std::chrono::milliseconds connect_timeout{10000};
+  /// Limit for each execute, query, prepare, batch or transaction command. Zero disables.
+  /// Reaching it fails with timed_out and closes the session, because the server may still be working.
+  /// Streams, long-data sends, reset and migrations are not limited.
+  std::chrono::milliseconds command_timeout{0};
   /// Maximum logical message size, including all 0xffffff-byte continuation chunks.
   std::size_t max_packet_bytes = 32 * 1024 * 1024;
   /// Delivery budget for wire payload and row/schema sizes; not an exact heap/RSS cap.
@@ -110,8 +125,12 @@ class Connection {
   static Task<void> reset_impl(Borrow borrow);
   static Task<void> finish(Borrow borrow);
   friend Task<Connection> connect(Options options);
+  static Task<RowStream> bound_stream(Borrow borrow, std::string sql, std::vector<Parameter> parameters);
+  template <class T>
+  static Task<T> bounded(Impl *impl, Task<T> operation);
   friend class Statement;
   friend class RowStream;
+  friend struct detail::TransactionAccess;
   friend struct detail::PoolAccess;
   friend struct detail::MigrationAccess;
 
@@ -129,6 +148,27 @@ public:
   Task<ResultSet> execute_borrowed(std::string_view sql);
   /// Prepare/execute/close one owned parameterized statement; use prepare() for repeated execution.
   Task<ResultSet> execute(std::string sql, std::vector<Parameter> parameters);
+  /// Execute with values in order for each ?: execute("delete from users where id = ?", id).
+  /// Binds them like params(), so they never become part of the SQL text. Include <weave/mysql.hpp>.
+  template <class... Args>
+    requires(sizeof...(Args) > 0 && (detail::Bindable<Args> && ...))
+  Task<ResultSet> execute(std::string sql, Args &&...args);
+  /// Execute one statement and decode exactly one row into an owning record by column name.
+  /// Include <weave/mysql.hpp>. Own SQL and bind values immediately; borrow this serialized session until
+  /// the lazy Task is dropped or drained. Fails with no_rows, too_many_rows or a decoding error.
+  template <class T, class... Args>
+  Task<T> query_one(std::string sql, Args &&...args);
+  /// Like query_one, but no rows returns nullopt. T can also be an owning single-column value;
+  /// use optional<T> as the column type to distinguish SQL NULL from an absent row.
+  template <class T, class... Args>
+  Task<std::optional<T>> query_optional(std::string sql, Args &&...args);
+  /// Like query_one, but decode every row into a vector, which may be empty. T is an owning record,
+  /// or an owning value for a single column. Use stream() for results too large to hold at once.
+  template <class T, class... Args>
+  Task<std::vector<T>> query_all(std::string sql, Args &&...args);
+  /// Like query_one, but require exactly one column and decode an owning value or optional value.
+  template <class T, class... Args>
+  Task<T> scalar(std::string sql, Args &&...args);
   /// Borrow SQL/parameter bytes through one-shot preparation/execution/close cleanup; response owns data.
   Task<ResultSet> execute_borrowed(std::string_view sql, std::span<const ParameterView> parameters);
   /// Own SQL and return every response result. Multi-statement SQL requires explicit Options opt-in.
@@ -141,6 +181,12 @@ public:
   Task<Statement> prepare_borrowed(std::string_view sql);
   /// Own/borrow SQL through start cleanup, then retain only the result/session lease.
   Task<RowStream> stream(std::string sql);
+  /// Prepare one parameterized statement and stream its rows; the statement closes with the stream.
+  Task<RowStream> stream(std::string sql, std::vector<Parameter> parameters);
+  /// Stream with values in order for each ?. Include <weave/mysql.hpp>.
+  template <class... Args>
+    requires(sizeof...(Args) > 0 && (detail::Bindable<Args> && ...))
+  Task<RowStream> stream(std::string sql, Args &&...args);
   /// Borrow SQL through startup cleanup, then retain only the stream/session lease.
   Task<RowStream> stream_borrowed(std::string_view sql);
   /// Own all commands, execute sequentially and return ordered SQL outcomes; no wire pipelining or implicit

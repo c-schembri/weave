@@ -33,7 +33,7 @@ public:
   /// Create a permit source; permits must be positive (a contract requirement).
   explicit Semaphore(std::size_t permits) noexcept : available_(permits)
   {
-    detail::require(permits > 0);
+    detail::require(permits > 0, "Semaphore needs at least one permit");
   }
 
   Semaphore(const Semaphore &) = delete;

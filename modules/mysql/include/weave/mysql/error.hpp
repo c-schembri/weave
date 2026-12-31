@@ -20,7 +20,11 @@ enum class ClientError {
   missing_column,
   ambiguous_column,
   multiple_results,
-  unsupported
+  unsupported,
+  no_rows,
+  too_many_rows,
+  unexpected_shape,
+  transaction_state
 };
 
 std::error_code make_error_code(ClientError error) noexcept;

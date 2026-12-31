@@ -1,5 +1,5 @@
+#include <weave/main.hpp>
 #include <weave/sync.hpp>
-#include <weave/io.hpp>
 #include <weave/log.hpp>
 
 static weave::Task<void> produce(weave::Channel<int> &channel)
@@ -19,21 +19,17 @@ static weave::Task<void> consume(weave::Channel<int> &channel, int &total)
   }
 }
 
-int main()
+static weave::Task<int> pipeline()
 {
-  auto ctx = weave::Context::create();
-  if (!ctx) {
-    return weave::report_error(ctx.error());
-  }
-
   weave::Channel<int> channel(2);
   int total = 0;
-
-  auto result = ctx->run(weave::when_all(produce(channel), consume(channel, total)));
-  if (!result) {
-    return weave::report_error(result.error());
-  }
+  co_await weave::when_all(produce(channel), consume(channel, total));
 
   WEAVE_LOG_INFO("Total: %d", total);
-  return total == 36 ? 0 : 1;
+  co_return total == 36 ? 0 : 1;
+}
+
+int main()
+{
+  return weave::run_main(pipeline());
 }

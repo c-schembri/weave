@@ -153,8 +153,7 @@ bool acquire_group(detail::Operation &operation) noexcept
   // can still be referencing them when the lease becomes available.
   for (unsigned i = 0; i < group.count; ++i) {
     auto id = group.entries[i].id;
-    io_uring_buf_ring_add(
-      group.ring, &group.buffers[id], sizeof(ReceiveGroup::Buffer), id, ReceiveGroup::depth - 1, i);
+    io_uring_buf_ring_add(group.ring, &group.buffers[id], sizeof(ReceiveGroup::Buffer), id, ReceiveGroup::depth - 1, i);
   }
   io_uring_buf_ring_advance(group.ring, group.count);
   group.count = group.next = 0;
@@ -493,16 +492,22 @@ Context::Context(CreateKey, std::unique_ptr<Impl> impl) noexcept : impl_(std::mo
 Context::~Context()
 {
   check_thread();
-  detail::require(!impl_->running_);
+  detail::require(!impl_->running_, "a Context cannot be shut down or destroyed while it is running");
   shutdown();
-  detail::require(impl_->handles_ == 0 && impl_->metrics_.submitted == impl_->metrics_.completed);
+  detail::require(
+    impl_->handles_ == 0 && impl_->metrics_.submitted == impl_->metrics_.completed,
+    "a Context was destroyed before its sockets and pending I/O");
   detail::require(impl_->ready_first_ == nullptr && impl_->operations_.empty() && impl_->timers_.heap.empty());
 
 #if defined(WEAVE_HAS_MULTISHOT_RECVMSG)
   if (impl_->receive_group_) {
     detail::require(!impl_->receive_group_->leased.load(std::memory_order_acquire));
-    detail::require(io_uring_free_buf_ring(
-      &impl_->ring_, impl_->receive_group_->ring, detail::ReceiveGroup::depth, receive_group_id) == 0);
+    detail::require(
+      io_uring_free_buf_ring(
+        &impl_->ring_,
+        impl_->receive_group_->ring,
+        detail::ReceiveGroup::depth,
+        receive_group_id) == 0);
   }
 #endif
 
@@ -538,7 +543,9 @@ Context::~Context()
 void Context::enter(void *scheduler_group) noexcept
 {
   check_thread();
-  detail::require(!impl_->running_ && !detail::current_context);
+  detail::require(
+    !impl_->running_ && !detail::current_context,
+    "Context::run() was called while a Context is already running on this thread");
   impl_->scheduler_group_ = scheduler_group;
   impl_->running_ = true;
   detail::current_context = this;
@@ -589,7 +596,7 @@ void Context::request_stop() noexcept
 void Context::shutdown()
 {
   check_thread();
-  detail::require(!impl_->running_);
+  detail::require(!impl_->running_, "a Context cannot be shut down or destroyed while it is running");
   request_stop();
   if (impl_->active_.load(std::memory_order_acquire) != 0) {
     run();
@@ -663,7 +670,7 @@ void Context::check_thread() const noexcept
   const bool correct_owner = impl_->owner_ == std::this_thread::get_id();
   const bool valid = impl_->scheduler_group_ && detail::current_context;
   const bool correct_group = valid && detail::current_context->impl_->scheduler_group_ == impl_->scheduler_group_;
-  detail::require(correct_owner || correct_group);
+  detail::require(correct_owner || correct_group, "this Context belongs to another thread");
 }
 
 void detail::ContextAccess::check_execution(const Context &context) noexcept

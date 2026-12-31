@@ -12,10 +12,13 @@ static weave::Task<void> serve(weave::u16 port)
 
   co_await weave::tcp::serve(
     listener,
+    weave::tcp::on_data([](weave::TcpStream &client, std::span<const std::byte> data) {
+      return client.write_all(data);
+    }),
     {.no_delay = true},
-    weave::tcp::on_data(
-      [](weave::TcpStream &client, std::span<const std::byte> data) { return client.write_all(data); }),
-    [](std::error_code error) noexcept { std::fprintf(stderr, "Client: %s\n", error.message().c_str()); });
+    [](std::error_code error) noexcept {
+      std::fprintf(stderr, "Client: %s\n", error.message().c_str());
+    });
 }
 
 int main(int argc, char **argv)

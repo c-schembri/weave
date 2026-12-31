@@ -51,6 +51,18 @@ inline constexpr bool owning_record = []<class... Members>(std::tuple<Members...
   return (owning_column<std::remove_cvref_t<Members>> && ...);
 }(static_cast<typename RowShape<T>::Members *>(nullptr));
 
+template <class T>
+Result<T> decode_owned(const Row &row)
+{
+  if constexpr (primitive_value<T>) {
+    static_assert(owning_column<T>, "Select std::string instead of borrowing a temporary result");
+    return row.template get<T>(0);
+  } else {
+    static_assert(owning_record<T>, "Query records must own their fields; use std::string, not std::string_view");
+    return row.template as<T>();
+  }
+}
+
 // The nested execute Task already holds the session borrow before initial suspension.
 // Its result storage dies here, so no decoded field may borrow wire bytes.
 template <class T, bool Optional>
@@ -71,15 +83,7 @@ Task<std::conditional_t<Optional, std::optional<T>, T>> decode_single(Task<Resul
     co_await fail(make_error_code(DecodeError::too_many_rows));
   }
 
-  auto decoded = [&] {
-    if constexpr (primitive_value<T>) {
-      static_assert(owning_column<T>, "Select std::string instead of borrowing a temporary result");
-      return result.rows[0].template get<T>(0);
-    } else {
-      static_assert(owning_record<T>, "Query records must own their fields; use std::string, not std::string_view");
-      return result.rows[0].template as<T>();
-    }
-  }();
+  auto decoded = decode_owned<T>(result.rows[0]);
   if (!decoded) {
     co_await fail(decoded.error());
   }
@@ -88,6 +92,22 @@ Task<std::conditional_t<Optional, std::optional<T>, T>> decode_single(Task<Resul
   } else {
     co_return std::move(*decoded);
   }
+}
+
+template <class T>
+Task<std::vector<T>> decode_all(Task<ResultSet> operation)
+{
+  auto result = co_await std::move(operation);
+  if (result.kind != ResultKind::tuples || (primitive_value<T> && result.columns.size() != 1)) {
+    co_await fail(make_error_code(DecodeError::unexpected_shape));
+  }
+
+  std::vector<T> values;
+  values.reserve(result.rows.size());
+  for (const auto &row : result.rows) {
+    values.push_back(co_await unwrap(decode_owned<T>(row)));
+  }
+  co_return std::move(values);
 }
 
 template <class T, class Selectors>
@@ -108,6 +128,26 @@ std::vector<Parameter> params(Args &&...args)
   values.reserve(sizeof...(Args));
   (values.push_back(detail::bind_parameter(std::forward<Args>(args))), ...);
   return values;
+}
+
+template <class... Args>
+  requires(sizeof...(Args) > 0 && (detail::Bindable<Args> && ...))
+Task<ResultSet> Connection::execute(std::string sql, Args &&...args)
+{
+  return execute(std::move(sql), params(std::forward<Args>(args)...));
+}
+
+template <class... Args>
+  requires(sizeof...(Args) > 0 && (detail::Bindable<Args> && ...))
+Task<RowStream> Connection::stream(std::string sql, Args &&...args)
+{
+  return stream(std::move(sql), params(std::forward<Args>(args)...));
+}
+
+template <class T, class... Args>
+Task<std::vector<T>> Connection::query_all(std::string sql, Args &&...args)
+{
+  return detail::decode_all<T>(execute(std::move(sql), params(std::forward<Args>(args)...)));
 }
 
 template <class T, class... Args>

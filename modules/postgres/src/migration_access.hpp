@@ -10,6 +10,8 @@ struct MigrationAccess {
   static Borrow borrow(Connection &connection) noexcept;
   static Result<u32> server_version(Connection &connection) noexcept;
   static Result<Failure> failure(Connection &connection);
+  // Swap in a command timeout and return the previous one.
+  static std::chrono::milliseconds command_timeout(Connection &connection, std::chrono::milliseconds timeout) noexcept;
 };
 
 } // namespace weave::pg::detail

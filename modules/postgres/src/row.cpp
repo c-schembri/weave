@@ -272,13 +272,17 @@ Result<double> Value::binary_floating() const noexcept
 
 bool Field::is_null() const noexcept
 {
-  weave::detail::require(value_ != nullptr && !error_);
+  weave::detail::require(
+    value_ != nullptr && !error_,
+    "is_null() was called on a missing PostgreSQL column; as<T>() reports it as an error");
   return value_->is_null();
 }
 
 std::string_view Field::bytes() const noexcept
 {
-  weave::detail::require(value_ != nullptr && !error_);
+  weave::detail::require(
+    value_ != nullptr && !error_,
+    "bytes() was called on a missing PostgreSQL column; as<T>() reports it as an error");
   return value_->bytes();
 }
 

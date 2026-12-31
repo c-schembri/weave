@@ -174,7 +174,7 @@ Task<OAuthToken> OAuthProvider::acquire(std::shared_ptr<const Impl> impl, OAuthR
 
 Task<OAuthToken> OAuthProvider::request(OAuthRequest request) const
 {
-  weave::detail::require(impl_ != nullptr);
+  weave::detail::require(impl_ != nullptr, "this OAuth provider was moved from");
   return acquire(impl_, std::move(request));
 }
 

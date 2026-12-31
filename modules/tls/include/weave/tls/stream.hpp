@@ -344,7 +344,7 @@ public:
   /// Destroy an idle stream without a graceful TLS shutdown; drain active operations first.
   ~TlsStream()
   {
-    detail::require(!engine_.active());
+    detail::require(!engine_.active(), "a TlsStream was destroyed while an operation was pending");
   }
 
   /// Read decrypted bytes into borrowed storage; zero with a nonempty buffer means close_notify EOF.
@@ -515,7 +515,7 @@ public:
 private:
   static S take_transport(TlsStream &other) noexcept
   {
-    detail::require(!other.engine_.active());
+    detail::require(!other.engine_.active(), "a TlsStream was moved while an operation was pending");
     return std::move(other.transport_);
   }
 };

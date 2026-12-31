@@ -1,3 +1,4 @@
+#include <weave/main.hpp>
 #include <weave/tcp.hpp>
 #include <weave/log.hpp>
 #include <weave/port.hpp>
@@ -12,10 +13,13 @@ static weave::Task<void> serve(weave::u16 port)
 
   co_await weave::tcp::serve(
     listener,
+    weave::tcp::on_data([](weave::TcpStream &client, std::span<const std::byte> data) {
+      return client.write_all(data);
+    }),
     {.no_delay = true},
-    weave::tcp::on_data(
-      [](weave::TcpStream &client, std::span<const std::byte> data) { return client.write_all(data); }),
-    [](std::error_code error) noexcept { WEAVE_LOG_ERROR("Client: %s", error.message().c_str()); });
+    [](std::error_code error) noexcept {
+      WEAVE_LOG_ERROR("Client: %s", error.message().c_str());
+    });
 }
 
 int main(int argc, char **argv)
@@ -26,13 +30,5 @@ int main(int argc, char **argv)
     return EXIT_FAILURE;
   }
 
-  auto ctx = weave::Context::create();
-  if (!ctx) {
-    return weave::report_error(ctx.error());
-  }
-
-  auto result = ctx->run(serve(*port));
-  if (!result) {
-    return weave::report_error(result.error());
-  }
+  return weave::run_main(serve(*port));
 }

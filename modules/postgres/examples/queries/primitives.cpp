@@ -1,3 +1,4 @@
+#include <weave/main.hpp>
 #include <weave/postgres.hpp>
 #include <weave/log.hpp>
 #include <array>
@@ -21,63 +22,30 @@ static weave::Task<void> example(pg::Options options)
       format);
 
     // Resolve once, then reuse the handle without column-name searches.
-    auto weight_column = result.column("weight");
-    if (!weight_column) {
-      co_await weave::fail(weight_column.error());
-    }
+    auto weight_column = co_await weave::unwrap(result.column("weight"));
 
     for (const auto &row : result.rows) {
-      auto id = row[0].as<weave::i64>();
-      if (!id) {
-        co_await weave::fail(id.error());
-      }
-
-      auto weight = row[*weight_column].floating();
-      if (!weight) {
-        co_await weave::fail(weight.error());
-      }
-
-      auto delivered = row["delivered"].boolean();
-      if (!delivered) {
-        co_await weave::fail(delivered.error());
-      }
-
-      auto recipient = row.get<std::string>("recipient");
-      if (!recipient) {
-        co_await weave::fail(recipient.error());
-      }
-
-      auto notes = row["notes"].optional<std::string_view>();
-      if (!notes) {
-        co_await weave::fail(notes.error());
-      }
+      auto id = co_await weave::unwrap(row[0].as<weave::i64>());
+      auto weight = co_await weave::unwrap(row[weight_column].floating());
+      auto delivered = co_await weave::unwrap(row["delivered"].boolean());
+      auto recipient = co_await weave::unwrap(row.get<std::string>("recipient"));
+      auto notes = co_await weave::unwrap(row["notes"].optional<std::string_view>());
 
       // Each reader has its own position. Both sequential styles work together.
       auto fields = row.reader();
-      auto skipped = fields.skip(1);
-      if (!skipped) {
-        co_await weave::fail(skipped.error());
-      }
-
-      auto quantity = fields.next<int>();
-      if (!quantity) {
-        co_await weave::fail(quantity.error());
-      }
-
-      auto sequential_weight = fields.next().as<double>();
-      if (!sequential_weight) {
-        co_await weave::fail(sequential_weight.error());
-      }
+      co_await weave::unwrap(fields.skip(1));
+      auto quantity = co_await weave::unwrap(fields.next<int>());
+      co_await weave::unwrap(fields.next().as<double>());
 
       std::printf(
         "%s: shipment %lld, %d packages, %.2f kg, delivered=%s, recipient=%s, notes=%s\n",
         format == pg::Format::text ? "text" : "binary",
-        static_cast<long long>(*id),
-        *quantity,
-        *weight,
-        *delivered ? "true" : "false",
-        recipient->c_str(),
-        *notes ? "present" : "NULL");
+        static_cast<long long>(id),
+        quantity,
+        weight,
+        delivered ? "true" : "false",
+        recipient.c_str(),
+        notes ? "present" : "NULL");
     }
   }
 
@@ -96,13 +64,5 @@ int main(int argc, char **argv)
     return weave::report_error(options.error());
   }
 
-  auto ctx = weave::Context::create();
-  if (!ctx) {
-    return weave::report_error(ctx.error());
-  }
-
-  auto result = ctx->run(example(std::move(*options)));
-  if (!result) {
-    return weave::report_error(result.error());
-  }
+  return weave::run_main(example(std::move(*options)));
 }

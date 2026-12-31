@@ -23,7 +23,8 @@ if (response.status == 200) {
 - HTTPS certificates and hostnames are checked by default.
 - A 404 is a normal response, not an error. Errors mean the exchange itself failed.
 - Nothing is retried, and redirects are off unless you enable them.
-- There is no overall deadline. Add one with `weave::timeout(10s, http::get(url))`.
+- There is no overall deadline. Add one with `weave::timeout(10s, http::get(url))`, or set
+  `ClientOptions::request_timeout`.
 
 Query values are escaped for you:
 
@@ -41,6 +42,7 @@ weave::Task<http::Response> submit(std::string origin, std::string payload)
 {
   http::ClientOptions options;
   options.base_url = std::move(origin);
+  options.request_timeout = std::chrono::seconds{10};
   auto client = co_await http::Client::create(std::move(options));
 
   auto response = co_await client.post("/events", std::move(payload));
@@ -63,11 +65,7 @@ weave::Task<http::Response> user(http::Request &request)
 weave::Task<void> listen()
 {
   http::Router router;
-  auto route = router.get("/users/:id", user);
-  if (!route) {
-    co_await weave::fail(route.error());
-  }
-
+  co_await weave::unwrap(router.get("/users/:id", user));
   co_await http::serve("127.0.0.1", 8080, std::move(router));
 }
 ```
@@ -108,11 +106,7 @@ weave::Task<http::Response> create_user(http::Request &request)
     co_return http::text("Invalid user", 400);
   }
 
-  auto response = http::json(*user, 201);
-  if (!response) {
-    co_await weave::fail(response.error());
-  }
-  co_return std::move(*response);
+  co_return co_await weave::unwrap(http::json(*user, 201));
 }
 ```
 
@@ -123,17 +117,12 @@ From a client, `http::post_json(client, "/users", User{"Alex"})` sends a struct.
 Clients choose HTTP/2 automatically over HTTPS when the server offers it. For a server, supply a certificate:
 
 ```cpp
-auto credentials = weave::TlsContext::server({
+http::ServerOptions options;
+options.tls = co_await weave::unwrap(weave::TlsContext::server({
   .certificate_file = "server.pem",
   .private_key_file = "server-key.pem",
   .alpn = {"h2", "http/1.1"},
-});
-if (!credentials) {
-  co_await weave::fail(credentials.error());
-}
-
-http::ServerOptions options;
-options.tls = *credentials;
+}));
 ```
 
 `Version::automatic` uses HTTP/1.1 without TLS. Choose `Version::http2` to use HTTP/2 without TLS; the

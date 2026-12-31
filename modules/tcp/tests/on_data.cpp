@@ -115,7 +115,6 @@ TEST_CASE("TCP on_data reuses its buffer only after awaited handlers finish and 
     auto server = ctx->spawn(
       weave::tcp::serve(
         *listener,
-        {},
         weave::tcp::on_data<64>(
           [lifetime = std::make_unique<DataHandlerLifetime>(state),
             &ctx,
@@ -126,6 +125,7 @@ TEST_CASE("TCP on_data reuses its buffer only after awaited handlers finish and 
             co_await ctx->yield();
             co_await client.write_all(data);
           }),
+        {},
         [&](weave::Error) noexcept {
           ++errors;
         }));
@@ -173,7 +173,6 @@ TEST_CASE("TCP on_data isolates handler errors and retains borrowed data through
     auto server = ctx->spawn(
       weave::tcp::serve(
         *listener,
-        {},
         weave::tcp::on_data(
           [lifetime = std::make_unique<DataHandlerLifetime>(state),
             &ctx,
@@ -190,6 +189,7 @@ TEST_CASE("TCP on_data isolates handler errors and retains borrowed data through
             }
             co_await client.write_all(data);
           }),
+        {},
         [&](weave::Error error) noexcept {
           if (error == std::errc::operation_canceled) {
             ++cancellations;

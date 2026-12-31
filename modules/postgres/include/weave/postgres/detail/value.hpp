@@ -210,13 +210,13 @@ public:
 
   ValueText &value() noexcept
   {
-    weave::detail::require(has_value());
+    weave::detail::require(has_value(), "value() was called on a NULL PostgreSQL value");
     return text_;
   }
 
   const ValueText &value() const noexcept
   {
-    weave::detail::require(has_value());
+    weave::detail::require(has_value(), "value() was called on a NULL PostgreSQL value");
     return text_;
   }
 

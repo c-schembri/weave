@@ -113,7 +113,7 @@ struct Cluster::Impl {
   explicit Impl(ClusterOptions configuration)
       : options(std::move(configuration)), context(weave::detail::current_context)
   {
-    weave::detail::require(context != nullptr);
+    weave::detail::require(context != nullptr, "redis::Cluster needs a running Context");
   }
 
   struct Guard {
@@ -392,13 +392,17 @@ Cluster::Cluster(std::unique_ptr<Impl> impl) noexcept : impl_(std::move(impl))
 
 Cluster::Cluster(Cluster &&other) noexcept
 {
-  weave::detail::require(!other.impl_ || (!other.impl_->busy && other.impl_->borrowers.load() == 0));
+  weave::detail::require(
+    !other.impl_ || (!other.impl_->busy && other.impl_->borrowers.load() == 0),
+    "a Redis Cluster was moved while a command still uses it");
   impl_ = std::move(other.impl_);
 }
 
 Cluster::~Cluster()
 {
-  weave::detail::require(!impl_ || (!impl_->busy && impl_->borrowers.load() == 0));
+  weave::detail::require(
+    !impl_ || (!impl_->busy && impl_->borrowers.load() == 0),
+    "a Redis Cluster was destroyed while a command still uses it");
 }
 
 Task<Cluster> Cluster::establish(ClusterOptions options)
@@ -631,37 +635,37 @@ Result<BlockingCluster> BlockingCluster::connect(ClusterOptions options)
 
 Result<Value> BlockingCluster::execute(Command command, std::vector<std::size_t> key_indexes)
 {
-  weave::detail::require(driver_ != nullptr);
+  weave::detail::require(driver_ != nullptr, "this blocking Redis object was moved from");
   return driver_->ctx->run(driver_->cluster->execute(std::move(command), std::move(key_indexes)));
 }
 
 Result<std::optional<std::string>> BlockingCluster::get(std::string key)
 {
-  weave::detail::require(driver_ != nullptr);
+  weave::detail::require(driver_ != nullptr, "this blocking Redis object was moved from");
   return driver_->ctx->run(driver_->cluster->get(std::move(key)));
 }
 
 Result<void> BlockingCluster::set(std::string key, std::string value)
 {
-  weave::detail::require(driver_ != nullptr);
+  weave::detail::require(driver_ != nullptr, "this blocking Redis object was moved from");
   return driver_->ctx->run(driver_->cluster->set(std::move(key), std::move(value)));
 }
 
 Result<void> BlockingCluster::refresh()
 {
-  weave::detail::require(driver_ != nullptr);
+  weave::detail::require(driver_ != nullptr, "this blocking Redis object was moved from");
   return driver_->ctx->run(driver_->cluster->refresh());
 }
 
 Result<std::vector<SlotRange>> BlockingCluster::topology() const
 {
-  weave::detail::require(driver_ != nullptr);
+  weave::detail::require(driver_ != nullptr, "this blocking Redis object was moved from");
   return driver_->cluster->topology();
 }
 
 Result<void> BlockingCluster::disconnect()
 {
-  weave::detail::require(driver_ != nullptr);
+  weave::detail::require(driver_ != nullptr, "this blocking Redis object was moved from");
   return driver_->ctx->run(driver_->cluster->disconnect());
 }
 

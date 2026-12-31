@@ -99,14 +99,14 @@ public:
   /// Nonblocking, thread-safe completion observation; does not consume the result.
   bool ready() const noexcept
   {
-    detail::require(state_ != nullptr);
+    detail::require(state_ != nullptr, "this JoinHandle was already consumed or moved from");
     return state_->ready();
   }
 
   /// Request cooperative cancellation without waiting; get/co_await still drains and observes the outcome.
   void cancel() noexcept
   {
-    detail::require(state_ != nullptr);
+    detail::require(state_ != nullptr, "this JoinHandle was already consumed or moved from");
     state_->cancellation.cancel();
   }
 
@@ -114,7 +114,9 @@ public:
   /// An executor must drive the task elsewhere; this call does not run a Context event loop.
   Result<T> get() &&
   {
-    detail::require(state_ && !detail::current_context);
+    detail::require(
+      state_ && !detail::current_context,
+      "JoinHandle::get() blocks: call it once, outside a running Context; inside a Task co_await the handle");
     auto *state = std::exchange(state_, nullptr);
 
     while (!state->ready()) {
@@ -148,7 +150,7 @@ public:
 
     bool await_suspend(std::coroutine_handle<> continuation) noexcept
     {
-      detail::require(detail::current_context != nullptr);
+      detail::require(detail::current_context != nullptr, "awaiting a JoinHandle needs a running Context");
 
       message.target = detail::current_context;
       message.executor = detail::current_executor;
@@ -190,7 +192,7 @@ public:
   /// Consume the handle into a lazy join Task; failure propagates normally when awaited.
   Task<T> as_task() && noexcept
   {
-    detail::require(state_ != nullptr);
+    detail::require(state_ != nullptr, "this JoinHandle was already consumed or moved from");
     return wait(std::move(*this));
   }
 

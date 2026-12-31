@@ -128,6 +128,8 @@ struct Message {
   std::optional<CopyRead> copied;
 };
 
+// PostgreSQL's name for a SQLSTATE, such as undefined_table for 42P01; empty when unknown.
+std::string_view condition_name(std::string_view state) noexcept;
 Result<Diagnostic> diagnostic(std::span<const std::byte> body);
 Result<std::vector<Column>> columns(std::span<const std::byte> body, ResultArena arena = {});
 Result<Row> row(std::span<const std::byte> body, std::size_t columns, ResultArena arena = {});

@@ -1,3 +1,4 @@
+#include <weave/main.hpp>
 #include <weave/postgres.hpp>
 #include <weave/database.hpp>
 #include <weave/log.hpp>
@@ -25,12 +26,10 @@ static weave::Task<void> example(weave::pg::Options options)
   auto result = co_await db.execute_borrowed("SELECT 42::bigint AS shipment_id, 'Ada'::text AS recipient");
 
   for (const auto &row : result.rows) {
-    auto shipment = weave::db::decode<Shipment>(row); // row.as<Shipment>() also uses the shared mapping.
-    if (!shipment) {
-      co_await weave::fail(shipment.error());
-    }
+    // row.as<Shipment>() also uses the shared mapping.
+    auto shipment = co_await weave::unwrap(weave::db::decode<Shipment>(row));
 
-    std::printf("Shipment %lld for %s\n", static_cast<long long>(shipment->id), shipment->recipient.c_str());
+    std::printf("Shipment %lld for %s\n", static_cast<long long>(shipment.id), shipment.recipient.c_str());
   }
   co_await db.disconnect();
 }
@@ -47,13 +46,5 @@ int main(int argc, char **argv)
     return weave::report_error(options.error());
   }
 
-  auto ctx = weave::Context::create();
-  if (!ctx) {
-    return weave::report_error(ctx.error());
-  }
-
-  auto result = ctx->run(example(std::move(*options)));
-  if (!result) {
-    return weave::report_error(result.error());
-  }
+  return weave::run_main(example(std::move(*options)));
 }

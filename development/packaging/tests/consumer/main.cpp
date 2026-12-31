@@ -834,11 +834,11 @@ int main()
     return 5;
   }
   // Instantiate the server helper against installed TCP/IO headers, without Runtime.
-  auto invalid = context->run(weave::tcp::serve("invalid", 0, {.no_delay = true}, discard_client));
+  auto invalid = context->run(weave::tcp::serve("invalid", 0, discard_client, {.no_delay = true}));
   if (invalid || invalid.error() != std::errc::invalid_argument) {
     return 6;
   }
-  auto buffered = context->run(weave::tcp::serve("invalid", 0, {}, weave::tcp::on_data(echo_data)));
+  auto buffered = context->run(weave::tcp::serve("invalid", 0, weave::tcp::on_data(echo_data)));
   if (buffered || buffered.error() != std::errc::invalid_argument) {
     return 7;
   }

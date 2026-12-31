@@ -129,8 +129,11 @@ struct UdpSocket::Transfer {
   Transfer(UdpSocket &socket, std::span<std::byte> buffer)
       : message(buffer, socket.connected_),
 #ifdef _WIN32
-        operation(socket.connected_ ? Operation::receive : Operation::receive_from,
-          *socket.context_, socket.socket_, socket.skip_success_)
+        operation(
+          socket.connected_ ? Operation::receive : Operation::receive_from,
+          *socket.context_,
+          socket.socket_,
+          socket.skip_success_)
 #else
         operation(Operation::receive_message, *socket.context_, static_cast<Native>(socket.socket_))
 #endif
@@ -141,8 +144,11 @@ struct UdpSocket::Transfer {
   Transfer(UdpSocket &socket, std::span<const std::byte> buffer, const Endpoint *destination)
       : message(buffer, destination),
 #ifdef _WIN32
-        operation(destination ? Operation::send_to : Operation::send,
-          *socket.context_, socket.socket_, socket.skip_success_)
+        operation(
+          destination ? Operation::send_to : Operation::send,
+          *socket.context_,
+          socket.socket_,
+          socket.skip_success_)
 #else
         operation(Operation::send_message, *socket.context_, static_cast<Native>(socket.socket_))
 #endif
@@ -207,7 +213,7 @@ Result<UdpSocket> udp::bind(Context &context, Endpoint local, BindOptions option
 Task<UdpSocket> udp::bind(Endpoint local, BindOptions options)
 {
   auto *context = weave::detail::current_context;
-  weave::detail::require(context != nullptr);
+  weave::detail::require(context != nullptr, "udp::bind() and udp::connect() need a running Context, or pass one");
   co_await cancellation_point();
   auto socket = udp::bind(*context, local, options);
   if (!socket) {
@@ -218,7 +224,9 @@ Task<UdpSocket> udp::bind(Endpoint local, BindOptions options)
 
 Task<UdpSocket> udp::bind(const char *address, u16 port, BindOptions options)
 {
-  weave::detail::require(weave::detail::current_context != nullptr);
+  weave::detail::require(
+    weave::detail::current_context != nullptr,
+    "udp::bind() and udp::connect() need a running Context, or pass one");
   if (!address) {
     co_await fail(std::errc::invalid_argument);
   }
@@ -232,7 +240,7 @@ Task<UdpSocket> udp::bind(const char *address, u16 port, BindOptions options)
 UdpSocket::UdpSocket(UdpSocket &&other) noexcept
     : context_(other.context_), connected_(other.connected_), skip_success_(other.skip_success_)
 {
-  detail::require(other.active_ == 0);
+  detail::require(other.active_ == 0, "a UdpSocket was moved while an operation was pending");
   socket_ = std::exchange(other.socket_, invalid_socket);
 #ifdef __linux__
   spill_ = other.spill_.exchange(nullptr);
@@ -515,8 +523,7 @@ Task<udp::BatchResult> UdpSocket::send_batch(std::span<const udp::SendSlot> slot
   co_return send_ready(slots, 1, token);
 }
 
-udp::BatchResult UdpSocket::send_ready(
-  std::span<const udp::SendSlot> slots, std::size_t done, const CancelToken &token)
+udp::BatchResult UdpSocket::send_ready(std::span<const udp::SendSlot> slots, std::size_t done, const CancelToken &token)
 {
   auto limit = std::min(slots.size(), batch_limit);
   for (std::size_t i = done; i < limit;) {
@@ -667,8 +674,7 @@ Task<udp::BatchResult> UdpSocket::receive_regular(std::span<udp::ReceiveSlot> sl
   co_return receive_ready(slots, 1, token);
 }
 
-udp::BatchResult UdpSocket::receive_ready(
-  std::span<udp::ReceiveSlot> slots, std::size_t done, const CancelToken &token)
+udp::BatchResult UdpSocket::receive_ready(std::span<udp::ReceiveSlot> slots, std::size_t done, const CancelToken &token)
 {
   auto limit = std::min(slots.size(), batch_limit);
   for (std::size_t i = done; i < limit;) {

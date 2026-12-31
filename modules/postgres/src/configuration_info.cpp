@@ -53,6 +53,7 @@ OptionsInfo Options::info() const
   info.allow_md5_password = allow_md5_password;
   info.channel_binding = channel_binding;
   info.connect_timeout = connect_timeout;
+  info.command_timeout = command_timeout;
   info.limits = limits;
   info.hosts.reserve(hosts.size());
   for (const auto &destination : hosts) {

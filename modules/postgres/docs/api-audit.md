@@ -146,7 +146,7 @@ PostgreSQL docs: [running commands](https://www.postgresql.org/docs/18/libpq-exe
 | `PQsendQueryParams` | Mapped | Async execute or synchronous Pipeline::execute queueing with explicit progress |
 | `PQsendPrepare` | Mapped | Async prepare or Pipeline::prepare queueing |
 | `PQsendQueryPrepared` | Mapped | Async execute_prepared or Pipeline::execute_prepared queueing |
-| `PQsetSingleRowMode` | Mapped | start_rows/read_row; pipeline RowOptions.chunk_rows = 1 for extended-query delivery |
+| `PQsetSingleRowMode` | Mapped | stream, or start_rows/read_row; pipeline RowOptions.chunk_rows = 1 for extended-query delivery |
 | `PQsetChunkedRowsMode` | Mapped | `RowOptions::chunk_rows` on pipelines and `exchange`. Set it before sending |
 | `PQgetResult` | Mapped | Await query, Exchange::next, Pipeline::next or read_row; owning typed events replace PGresult/null cycles |
 | `PQisBusy` | Different | Task completion and busy admission errors, not a pollable ordinary-session progress flag |

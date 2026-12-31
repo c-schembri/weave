@@ -13,13 +13,16 @@
 #include <functional>
 #include <source_location>
 #include <system_error>
+#include <tuple>
 #include <type_traits>
+#include <variant>
 
 namespace weave {
 
 /// Operational failure code; Weave does not throw exceptions to report these failures.
 using Error = std::error_code;
 /// Synchronous value-or-error result. Check before dereferencing; it is not awaitable.
+/// Inside a Task, co_await unwrap(result) takes the value or fails the Task.
 template <class T>
 using Result = std::expected<T, Error>;
 /// Move-only lazy computation yielding T or failing with Error. Awaiting consumes the Task;
@@ -40,6 +43,16 @@ inline void contract_failed(std::source_location location) noexcept
   std::fprintf(stderr, "Weave contract: %s:%u\n", location.file_name(), location.line());
   std::abort();
 }
+
+[[noreturn]]
+#if defined(__GNUC__) || defined(__clang__)
+[[gnu::cold, gnu::noinline]]
+#endif
+inline void contract_failed(const char *reason, std::source_location location) noexcept
+{
+  std::fprintf(stderr, "Weave contract: %s (%s:%u)\n", reason, location.file_name(), location.line());
+  std::abort();
+}
 #endif
 
 inline void require(bool condition, std::source_location location = std::source_location::current()) noexcept
@@ -53,6 +66,24 @@ inline void require(bool condition, std::source_location location = std::source_
 #else
   if (!condition) {
     contract_failed(location);
+  }
+#endif
+}
+
+// Contracts that application code can break say what went wrong.
+inline void require(
+  bool condition,
+  const char *reason,
+  std::source_location location = std::source_location::current()) noexcept
+{
+#if defined(_MSC_VER)
+  if (!condition) {
+    std::fprintf(stderr, "Weave contract: %s (%s:%u)\n", reason, location.file_name(), location.line());
+    std::abort();
+  }
+#else
+  if (!condition) {
+    contract_failed(reason, location);
   }
 #endif
 }
@@ -172,6 +203,30 @@ struct FailureAwaiter {
   void await_resume() const noexcept
   {
     require(result.has_value());
+  }
+};
+
+template <class T>
+struct UnwrapAwaiter {
+  Result<T> result;
+
+  bool await_ready() const noexcept
+  {
+    return result.has_value();
+  }
+
+  template <class P>
+  std::coroutine_handle<> await_suspend(std::coroutine_handle<P> parent) noexcept
+  {
+    return propagate(parent.promise(), result.error());
+  }
+
+  T await_resume() noexcept
+  {
+    require(result.has_value());
+    if constexpr (!std::is_void_v<T>) {
+      return std::move(*result);
+    }
   }
 };
 
@@ -587,6 +642,15 @@ inline auto fail(std::errc error) noexcept
   return fail(std::make_error_code(error));
 }
 
+/// co_await to take the value of a synchronous Result, or fail the enclosing Task with its error.
+/// Use it for calls that return Result, such as row["id"].as<int>(). It never suspends on success and
+/// performs no asynchronous work. Moves rvalue results; pass std::move(result) to avoid copying an lvalue.
+template <class T>
+auto unwrap(Result<T> result) noexcept
+{
+  return detail::UnwrapAwaiter<T>{std::move(result)};
+}
+
 /// Consume and await a Task, returning Result<T> for recovery instead of propagating failure.
 /// Still drains the child; does not turn a synchronous Result into an asynchronous operation.
 template <class T>
@@ -614,16 +678,109 @@ Task<T> observe_error(Task<T> task, F observer)
   }
 }
 
-template <std::size_t N>
+// Void children contribute no value; mixed joins mark their position with an empty std::monostate.
+template <class T>
+using JoinValue = std::conditional_t<std::is_void_v<T>, std::monostate, T>;
+
+// Values of a finished join, for auto [a, b] = co_await when_all(...).
+// Plain structs rather than std::tuple: GCC 15 leaks the first of two tuple bindings in one coroutine
+// when the second one suspends, and handles struct bindings correctly.
+template <class... T>
+struct Joined {
+  static_assert(sizeof...(T) == 0, "A join returns at most eight values; nest joins or use a TaskScope");
+};
+
+template <class A>
+struct Joined<A> {
+  A first;
+};
+
+template <class A, class B>
+struct Joined<A, B> {
+  A first;
+  B second;
+};
+
+template <class A, class B, class C>
+struct Joined<A, B, C> {
+  A first;
+  B second;
+  C third;
+};
+
+template <class A, class B, class C, class D>
+struct Joined<A, B, C, D> {
+  A first;
+  B second;
+  C third;
+  D fourth;
+};
+
+template <class A, class B, class C, class D, class E>
+struct Joined<A, B, C, D, E> {
+  A first;
+  B second;
+  C third;
+  D fourth;
+  E fifth;
+};
+
+template <class A, class B, class C, class D, class E, class F>
+struct Joined<A, B, C, D, E, F> {
+  A first;
+  B second;
+  C third;
+  D fourth;
+  E fifth;
+  F sixth;
+};
+
+template <class A, class B, class C, class D, class E, class F, class G>
+struct Joined<A, B, C, D, E, F, G> {
+  A first;
+  B second;
+  C third;
+  D fourth;
+  E fifth;
+  F sixth;
+  G seventh;
+};
+
+template <class A, class B, class C, class D, class E, class F, class G, class H>
+struct Joined<A, B, C, D, E, F, G, H> {
+  A first;
+  B second;
+  C third;
+  D fourth;
+  E fifth;
+  F sixth;
+  G seventh;
+  H eighth;
+};
+
+template <class... T>
+using JoinResult = std::conditional_t<(std::is_void_v<T> && ...), void, Joined<JoinValue<T>...>>;
+
+template <class T>
+JoinValue<T> join_value(Result<T> &result) noexcept
+{
+  if constexpr (std::is_void_v<T>) {
+    return {};
+  } else {
+    return std::move(*result);
+  }
+}
+
+template <class... T>
 struct AllAwaiter {
-  std::array<Task<void>, N> operations;
-  std::size_t remaining = N;
+  std::tuple<Task<T>...> operations;
+  std::size_t remaining = sizeof...(T);
   std::coroutine_handle<> continuation{};
   bool armed = false;
 
   bool await_ready() const noexcept
   {
-    return N == 0;
+    return sizeof...(T) == 0;
   }
 
   static std::coroutine_handle<> complete(void *state) noexcept
@@ -637,26 +794,54 @@ struct AllAwaiter {
   bool await_suspend(std::coroutine_handle<P> caller) noexcept
   {
     continuation = caller;
-    for (auto &operation : operations) {
+    auto start = [&](auto &operation) {
       TaskAccess::inherit(operation, caller.promise().cancellation);
       TaskAccess::start(operation, this, complete);
-    }
+    };
+    std::apply(
+      [&](auto &...operation) {
+        (start(operation), ...);
+      },
+      operations);
 
     armed = true;
     return remaining != 0;
   }
 
-  Result<void> await_resume() noexcept
+  Result<JoinResult<T...>> await_resume() noexcept
   {
-    Result<void> result;
-    for (auto &operation : operations) {
+    Result<void> status;
+    auto take = [&](auto &operation) {
       auto child = TaskAccess::take(operation);
-      if (result && !child) {
-        result = std::unexpected(child.error());
+      if (status && !child) {
+        status = std::unexpected(child.error());
       }
-    }
+      return child;
+    };
 
-    return result;
+    if constexpr (std::is_void_v<JoinResult<T...>>) {
+      std::apply(
+        [&](auto &...operation) {
+          (static_cast<void>(take(operation)), ...);
+        },
+        operations);
+      return status;
+    } else {
+      // Braced initialization drains children in argument order.
+      auto children = std::apply(
+        [&](auto &...operation) {
+          return std::tuple<Result<T>...>{take(operation)...};
+        },
+        operations);
+      if (!status) {
+        return std::unexpected(status.error());
+      }
+      return std::apply(
+        [](auto &...child) {
+          return JoinResult<T...>{join_value(child)...};
+        },
+        children);
+    }
   }
 };
 
@@ -671,32 +856,36 @@ Task<T> Task<T>::on_error(F observer) && noexcept
   return detail::observe_error(std::move(*this), std::move(observer));
 }
 
-/// Start all Task<void> children and drain every one, then propagate the first failure in argument order.
+/// Start every child and wait for all of them, then propagate the first failure in argument order.
+/// Values arrive in order, up to eight: auto [user, items] = co_await when_all(load_user(), load_items()).
+/// Joining only Task<void> yields nothing; a Task<void> among value tasks yields std::monostate.
 /// Failure does not cancel siblings. Children inherit cancellation and form one serialized coroutine graph,
 /// not independently scheduled roots; keep borrowed resources alive until the entire join completes.
-template <class... Operations>
-  requires(std::same_as<Operations, Task<void>> && ...)
-Task<void> when_all(Operations... operations)
+template <class... T>
+Task<detail::JoinResult<T...>> when_all(Task<T>... operations)
 {
-  auto result = co_await detail::AllAwaiter<sizeof...(Operations)>{{std::move(operations)...}};
+  auto result = co_await detail::AllAwaiter<T...>{{std::move(operations)...}};
   if (!result) {
     co_await fail(result.error());
   }
+  if constexpr (!std::is_void_v<detail::JoinResult<T...>>) {
+    co_return std::move(*result);
+  }
 }
 
-/// Run owned Task<void> children in one serialized graph. The first observed failure cancels siblings;
-/// drain all children before reporting that failure. A cancelled, not-yet-started child skips its body.
+/// Like when_all(), but the first observed failure cancels the siblings and is the one reported.
+/// Drains all children before returning. A cancelled, not-yet-started child skips its body.
 /// Parent cancellation is forwarded. Keep all borrowed resources alive through the join.
-template <class... Operations>
-  requires(sizeof...(Operations) > 0 && (std::same_as<Operations, Task<void>> && ...))
-Task<void> try_join(Operations... operations)
+template <class... T>
+  requires(sizeof...(T) > 0)
+Task<detail::JoinResult<T...>> try_join(Task<T>... operations)
 {
   CancelSource siblings;
   auto parent = co_await detail::GetCancellation{};
   detail::CancelLink link(parent.native_token(), detail::ForwardCancel{siblings});
   std::optional<Error> first;
 
-  auto watch = [&](Task<void> task) {
+  auto watch = [&](auto task) {
     auto child = std::move(task).on_error([&](Error error) noexcept {
       if (!first) {
         first = error;
@@ -707,12 +896,15 @@ Task<void> try_join(Operations... operations)
     return child;
   };
 
-  auto result = co_await detail::AllAwaiter<sizeof...(Operations)>{{watch(std::move(operations))...}};
+  auto result = co_await detail::AllAwaiter<T...>{{watch(std::move(operations))...}};
   if (first) {
     co_await fail(*first);
   }
   if (!result) {
     co_await fail(result.error());
+  }
+  if constexpr (!std::is_void_v<detail::JoinResult<T...>>) {
+    co_return std::move(*result);
   }
 }
 

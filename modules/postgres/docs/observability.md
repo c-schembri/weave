@@ -56,12 +56,9 @@ nested structs need a mapping.
 For many rows, look up the columns once:
 
 ```cpp
-auto decoder = result.decoder<Shipment>();
-if (!decoder) {
-  co_await weave::fail(decoder.error());
-}
+auto decoder = co_await weave::unwrap(result.decoder<Shipment>());
 for (const auto &row : result.rows) {
-  auto shipment = decoder->decode(row);
+  auto shipment = co_await weave::unwrap(decoder.decode(row));
 }
 ```
 
@@ -119,6 +116,9 @@ Weave checks text but doesn't convert it. PostgreSQL does any conversion, based 
 safe to read back as CSV**.
 
 ## Diagnostics
+
+An SQL error's `message()` names the problem, such as `PostgreSQL error 42P01: undefined_table`. For the
+server's own words, use `last_error()`.
 
 | Call | Tells you |
 | --- | --- |

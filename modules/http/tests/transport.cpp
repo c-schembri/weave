@@ -1119,6 +1119,36 @@ TEST_CASE("A client opens a new connection for the request after a lost one")
   }
 }
 
+TEST_CASE("A request timeout covers the response and leaves the client usable")
+{
+  for (auto version : versions) {
+    // HTTP/1.1 gives up the connection of a request that timed out; HTTP/2 only resets its stream.
+    const bool replaced = version == http::Version::http1;
+    Reconnecting server;
+    server.run(version, replaced ? 3 : 1, [&](http::ClientOptions options) -> Task<void> {
+      options.request_timeout = 150ms;
+      auto client = co_await http::Client::create(std::move(options));
+      auto slow = co_await as_result(client.get("/slow"));
+      CHECK((!slow && slow.error() == std::errc::timed_out));
+      co_await server.lost(replaced ? 1 : 0);
+      auto quiet = co_await as_result(client.get("/quiet"));
+      CHECK((!quiet && quiet.error() == std::errc::timed_out));
+
+      co_await server.lost(replaced ? 2 : 0);
+
+      // Only the headers of an opened response are timed.
+      auto stream = co_await client.open("/quiet");
+      std::array<std::byte, 64> buffer;
+      while (co_await stream.read(buffer)) {
+        continue;
+      }
+      auto fast = co_await client.get("/fast");
+      CHECK(fast.status == 200);
+      co_await client.close();
+    });
+  }
+}
+
 TEST_CASE("A client replaces an idle connection before the next request")
 {
   for (auto version : versions) {

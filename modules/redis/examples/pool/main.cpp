@@ -1,5 +1,5 @@
+#include <weave/main.hpp>
 #include <weave/redis.hpp>
-#include <weave/io.hpp>
 #include <weave/log.hpp>
 #include <weave/port.hpp>
 #include <weave/timer.hpp>
@@ -40,12 +40,5 @@ int main(int argc, char **argv)
   if (const auto *user = std::getenv("REDIS_USER")) {
     options.user = user;
   }
-  auto ctx = weave::Context::create();
-  if (!ctx) {
-    return weave::report_error(ctx.error());
-  }
-  auto completed = ctx->run(weave::timeout(std::chrono::seconds{10}, example(std::move(options))));
-  if (!completed) {
-    return weave::report_error(completed.error());
-  }
+  return weave::run_main(weave::timeout(std::chrono::seconds{10}, example(std::move(options))));
 }

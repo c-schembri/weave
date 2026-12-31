@@ -1,5 +1,5 @@
+#include <weave/main.hpp>
 #include <weave/mysql.hpp>
-#include <weave/io.hpp>
 #include <weave/log.hpp>
 #include <weave/port.hpp>
 #include <cstdlib>
@@ -27,18 +27,10 @@ int main(int argc, char **argv)
   if (!tls) {
     return weave::report_error(tls.error());
   }
-  auto ctx = weave::Context::create();
-  if (!ctx) {
-    return weave::report_error(ctx.error());
-  }
-
-  auto result = ctx->run(query(
+  return weave::run_main(query(
     {.host = "127.0.0.1",
       .port = *port,
       .user = "weave",
       .password = std::getenv("MYSQL_PASSWORD"),
       .tls = std::move(*tls)}));
-  if (!result) {
-    return weave::report_error(result.error());
-  }
 }

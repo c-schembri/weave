@@ -1,5 +1,5 @@
+#include <weave/main.hpp>
 #include <weave/mysql.hpp>
-#include <weave/io.hpp>
 #include <weave/log.hpp>
 #include <weave/port.hpp>
 #include <array>
@@ -13,11 +13,8 @@ static weave::Task<void> query(weave::u16 port)
   auto result = co_await statement.execute_borrowed(parameters);
 
   for (const auto &row : result.rows) {
-    auto recipient = row["recipient"].as<std::string_view>();
-    if (!recipient) {
-      co_await weave::fail(recipient.error());
-    }
-    WEAVE_LOG_INFO("Recipient: %.*s", static_cast<int>(recipient->size()), recipient->data());
+    auto recipient = co_await weave::unwrap(row["recipient"].as<std::string_view>());
+    WEAVE_LOG_INFO("Recipient: %.*s", static_cast<int>(recipient.size()), recipient.data());
   }
 
   co_await statement.close();
@@ -32,13 +29,5 @@ int main(int argc, char **argv)
     return EXIT_FAILURE;
   }
 
-  auto ctx = weave::Context::create();
-  if (!ctx) {
-    return weave::report_error(ctx.error());
-  }
-
-  auto result = ctx->run(query(*port));
-  if (!result) {
-    return weave::report_error(result.error());
-  }
+  return weave::run_main(query(*port));
 }

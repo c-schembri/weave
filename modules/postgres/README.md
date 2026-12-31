@@ -33,20 +33,36 @@ Struct members are matched to columns by name, so there is nothing to register.
 | --- | --- | --- |
 | `query_one<T>(sql, args...)` | `T` | Exactly one |
 | `query_optional<T>(sql, args...)` | `std::optional<T>` | None or one |
+| `query_all<T>(sql, args...)` | `std::vector<T>` | Any number |
 | `scalar<T>(sql, args...)` | One value | Exactly one, with one column |
-| `execute(sql, params(...))` | Every row | Any number |
+| `execute(sql, args...)` | Rows you convert yourself | Any number |
 
 ```cpp
 auto shipment = co_await db.query_optional<Shipment>("SELECT id, recipient FROM shipments WHERE id = $1", id);
 auto count = co_await db.scalar<weave::i64>("SELECT count(*) FROM shipments WHERE active = $1", true);
-auto rows = co_await db.execute("SELECT * FROM shipments WHERE id > $1", weave::pg::params(id));
+auto shipments = co_await db.query_all<Shipment>("SELECT id, recipient FROM shipments WHERE id > $1", id);
+co_await db.execute("DELETE FROM shipments WHERE id = $1", id);
 ```
 
-- The first three fail if there are too many rows. They don't add a `LIMIT`.
-- Convert rows from `execute` with `row.as<T>()`, and check each result.
+- `query_one`, `query_optional` and `scalar` fail if there are too many rows. They don't add a `LIMIT`.
+- For results too big to hold in memory, use a [stream](docs/usage.md#streaming-and-copy).
 - Arguments are sent separately from the SQL, so they are safe from injection. `nullptr` and empty
   optionals become NULL.
 - If PostgreSQL can't work out an argument's type, cast it in the SQL: `$1::bigint`.
+
+## Transactions
+
+```cpp
+namespace pg = weave::pg;
+
+co_await pg::transaction(db, [&](pg::Connection &tx) -> weave::Task<void> {
+  co_await tx.execute("UPDATE accounts SET balance = balance - $1 WHERE id = $2", amount, from);
+  co_await tx.execute("UPDATE accounts SET balance = balance + $1 WHERE id = $2", amount, to);
+});
+```
+
+It commits if the function succeeds. If it fails or is cancelled, it rolls back and passes the error up.
+[More about transactions](docs/usage.md#transactions).
 
 ## Connect
 
@@ -64,7 +80,7 @@ auto options = weave::pg::Options::parse(
 ## Learn More
 
 - [Examples](examples/README.md)
-- [Usage](docs/usage.md): prepared statements, pooling, streaming and COPY
+- [Usage](docs/usage.md): transactions, prepared statements, pooling, streaming and COPY
 - [Connections](docs/connections.md): configuration, TLS, passwords, OAuth, Kerberos and failover
 - [Results and diagnostics](docs/observability.md): conversion, errors, notifications and tracing
 - [Advanced](docs/advanced.md): pipelines, portals, replication and large objects

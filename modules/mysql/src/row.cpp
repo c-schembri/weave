@@ -1,5 +1,7 @@
 #include <weave/mysql/row.hpp>
 #include <weave/database/selection.hpp>
+#include <algorithm>
+#include <array>
 
 namespace weave::mysql {
 
@@ -43,10 +45,74 @@ public:
       return "MySQL command returned multiple results; use query() or stream()";
     case ClientError::unsupported:
       return "Unsupported MySQL operation or type";
+    case ClientError::no_rows:
+      return "MySQL query returned no rows";
+    case ClientError::too_many_rows:
+      return "MySQL query returned more than one row";
+    case ClientError::unexpected_shape:
+      return "MySQL query did not return the expected columns";
+    case ClientError::transaction_state:
+      return "MySQL transaction was already open, or was ended inside its own body";
     }
     return "Unknown MySQL client error";
   }
 };
+
+struct Condition {
+  int number;
+  std::string_view name;
+};
+
+// Names of the server errors applications meet most often, sorted by number.
+constexpr std::array conditions{
+  Condition{1007, "ER_DB_CREATE_EXISTS"},
+  Condition{1008, "ER_DB_DROP_EXISTS"},
+  Condition{1040, "ER_CON_COUNT_ERROR"},
+  Condition{1044, "ER_DBACCESS_DENIED_ERROR"},
+  Condition{1045, "ER_ACCESS_DENIED_ERROR"},
+  Condition{1046, "ER_NO_DB_ERROR"},
+  Condition{1048, "ER_BAD_NULL_ERROR"},
+  Condition{1049, "ER_BAD_DB_ERROR"},
+  Condition{1050, "ER_TABLE_EXISTS_ERROR"},
+  Condition{1051, "ER_BAD_TABLE_ERROR"},
+  Condition{1052, "ER_NON_UNIQ_ERROR"},
+  Condition{1054, "ER_BAD_FIELD_ERROR"},
+  Condition{1060, "ER_DUP_FIELDNAME"},
+  Condition{1061, "ER_DUP_KEYNAME"},
+  Condition{1062, "ER_DUP_ENTRY"},
+  Condition{1064, "ER_PARSE_ERROR"},
+  Condition{1065, "ER_EMPTY_QUERY"},
+  Condition{1091, "ER_CANT_DROP_FIELD_OR_KEY"},
+  Condition{1114, "ER_RECORD_FILE_FULL"},
+  Condition{1136, "ER_WRONG_VALUE_COUNT_ON_ROW"},
+  Condition{1142, "ER_TABLEACCESS_DENIED_ERROR"},
+  Condition{1143, "ER_COLUMNACCESS_DENIED_ERROR"},
+  Condition{1146, "ER_NO_SUCH_TABLE"},
+  Condition{1153, "ER_NET_PACKET_TOO_LARGE"},
+  Condition{1203, "ER_TOO_MANY_USER_CONNECTIONS"},
+  Condition{1205, "ER_LOCK_WAIT_TIMEOUT"},
+  Condition{1213, "ER_LOCK_DEADLOCK"},
+  Condition{1227, "ER_SPECIFIC_ACCESS_DENIED_ERROR"},
+  Condition{1264, "ER_WARN_DATA_OUT_OF_RANGE"},
+  Condition{1292, "ER_TRUNCATED_WRONG_VALUE"},
+  Condition{1295, "ER_UNSUPPORTED_PS"},
+  Condition{1305, "ER_SP_DOES_NOT_EXIST"},
+  Condition{1317, "ER_QUERY_INTERRUPTED"},
+  Condition{1364, "ER_NO_DEFAULT_FOR_FIELD"},
+  Condition{1365, "ER_DIVISION_BY_ZERO"},
+  Condition{1366, "ER_TRUNCATED_WRONG_VALUE_FOR_FIELD"},
+  Condition{1406, "ER_DATA_TOO_LONG"},
+  Condition{1451, "ER_ROW_IS_REFERENCED_2"},
+  Condition{1452, "ER_NO_REFERENCED_ROW_2"},
+  Condition{1644, "ER_SIGNAL_EXCEPTION"},
+  Condition{1690, "ER_DATA_OUT_OF_RANGE"},
+  Condition{1792, "ER_CANT_EXECUTE_IN_READ_ONLY_TRANSACTION"},
+  Condition{1820, "ER_MUST_CHANGE_PASSWORD"},
+  Condition{3024, "ER_QUERY_TIMEOUT"},
+  Condition{3819, "ER_CHECK_CONSTRAINT_VIOLATED"},
+};
+
+static_assert(std::ranges::is_sorted(conditions, {}, &Condition::number));
 
 class ServerCategory final : public std::error_category {
 public:
@@ -57,7 +123,12 @@ public:
 
   std::string message(int value) const override
   {
-    return "MySQL server error " + std::to_string(value);
+    auto text = "MySQL error " + std::to_string(value);
+    const auto found = std::ranges::lower_bound(conditions, value, {}, &Condition::number);
+    if (found != conditions.end() && found->number == value) {
+      text.append(": ").append(found->name);
+    }
+    return text;
   }
 };
 

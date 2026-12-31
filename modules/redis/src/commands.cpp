@@ -661,10 +661,12 @@ Task<std::vector<StreamEntry>> Connection::xrange(std::string key, std::string f
 
 Task<std::vector<StreamRead>> Connection::xread(std::vector<StreamOffset> streams, StreamReadOptions options)
 {
+  const bool blocking = options.block.has_value();
   return typed_impl<std::vector<StreamRead>>(
     Borrow{*this},
     read_command({"XREAD"}, std::move(streams), options, false),
-    stream_reads);
+    stream_reads,
+    blocking);
 }
 
 Task<void> Connection::xgroup_create(std::string key, std::string group, std::string id, bool make_stream)
@@ -682,10 +684,12 @@ Task<std::vector<StreamRead>> Connection::xreadgroup(
   std::vector<StreamOffset> streams,
   StreamReadOptions options)
 {
+  const bool blocking = options.block.has_value();
   return typed_impl<std::vector<StreamRead>>(
     Borrow{*this},
     read_command({"XREADGROUP", "GROUP", std::move(group), std::move(consumer)}, std::move(streams), options, true),
-    stream_reads);
+    stream_reads,
+    blocking);
 }
 
 Task<i64> Connection::xack(std::string key, std::string group, std::vector<std::string> ids)

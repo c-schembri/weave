@@ -1,5 +1,5 @@
+#include <weave/main.hpp>
 #include <weave/mysql.hpp>
-#include <weave/io.hpp>
 #include <weave/log.hpp>
 #include <weave/port.hpp>
 #include <cstdlib>
@@ -10,11 +10,8 @@ static weave::Task<void> query(weave::u16 port)
   auto stream = co_await db.stream("SELECT 1 AS id UNION ALL SELECT 2");
 
   while (auto row = co_await stream.next()) {
-    auto id = (*row)["id"].as<int>();
-    if (!id) {
-      co_await weave::fail(id.error());
-    }
-    WEAVE_LOG_INFO("ID: %d", *id);
+    auto id = co_await weave::unwrap((*row)["id"].as<int>());
+    WEAVE_LOG_INFO("ID: %d", id);
   }
 
   co_await stream.finish();
@@ -29,13 +26,5 @@ int main(int argc, char **argv)
     return EXIT_FAILURE;
   }
 
-  auto ctx = weave::Context::create();
-  if (!ctx) {
-    return weave::report_error(ctx.error());
-  }
-
-  auto result = ctx->run(query(*port));
-  if (!result) {
-    return weave::report_error(result.error());
-  }
+  return weave::run_main(query(*port));
 }

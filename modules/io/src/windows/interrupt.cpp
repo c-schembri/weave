@@ -110,7 +110,7 @@ BOOL WINAPI detail::console_interrupt(DWORD event) noexcept
 
 Task<void> wait_for_interrupt()
 {
-  detail::require(detail::current_context != nullptr);
+  detail::require(detail::current_context != nullptr, "wait_for_interrupt() needs a running Context");
   InterruptWait wait{*detail::current_context};
   if (auto error = co_await wait) {
     co_await fail(error);

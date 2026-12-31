@@ -49,7 +49,8 @@ wait for one. You can't run a command while `next_push()` is waiting.
 
 - A server error fails the Task. `last_failure()` has the message, and you can keep using the connection.
 - **Cancelling a running command closes the connection.** The server may still have done it.
-- Use `weave::timeout` to limit a command. `connect_timeout` covers the whole connection setup.
+- `command_timeout` limits every command, and `weave::timeout` a single one. Either closes the connection.
+  `connect_timeout` covers the whole connection setup.
 - A second operation at the same time fails with `busy`. That isn't a lock, so don't share a connection
   between threads.
 - Creating a Task reserves the connection. Finish or destroy it before you move or destroy the connection.

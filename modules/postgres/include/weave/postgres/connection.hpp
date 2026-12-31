@@ -29,6 +29,7 @@ namespace detail {
 struct LargeObjectAccess;
 struct PoolAccess;
 struct MigrationAccess;
+struct TransactionAccess;
 struct OwnedOptions;
 struct ResultEvents;
 struct EventAccess;
@@ -46,6 +47,7 @@ enum class Error {
   busy,
   unexpected_copy,
   target_session,
+  transaction_state,
 };
 
 /// Convert a PostgreSQL client failure to the standard error-code channel.
@@ -242,6 +244,7 @@ struct OptionsInfo {
   bool allow_md5_password = false;
   ChannelBinding channel_binding = ChannelBinding::prefer;
   std::chrono::milliseconds connect_timeout{30000};
+  std::chrono::milliseconds command_timeout{0};
   Limits limits;
   std::vector<HostInfo> hosts;
   TargetSession target_session = TargetSession::any;
@@ -308,6 +311,11 @@ struct Options {
   bool allow_md5_password = false;
   ChannelBinding channel_binding = ChannelBinding::prefer;
   std::chrono::milliseconds connect_timeout{30000};
+  /// Limit for each query, execute, prepare, describe, batch, portal or transaction command. Zero disables.
+  /// Reaching it fails with timed_out and closes the session, because the server may still be working.
+  /// Streams, COPY, pipelines, notification waits and migrations are not limited. To cancel a slow
+  /// statement but keep the session, set the server's own limit: settings = {{"statement_timeout", "5s"}}.
+  std::chrono::milliseconds command_timeout{0};
   Limits limits;
   std::vector<Host> hosts;
   TargetSession target_session = TargetSession::any;
@@ -587,6 +595,21 @@ struct Notification {
 /// Owned inline noexcept observer; notification is borrowed for this invocation only.
 using NotificationHandler = std::move_only_function<void(const Notification &) noexcept>;
 
+namespace detail {
+
+template <class T>
+inline constexpr bool bindable = std::same_as<T, Parameter> || std::same_as<T, std::nullopt_t> ||
+  std::same_as<T, std::nullptr_t> || primitive_value<T> || std::convertible_to<T, std::string_view>;
+
+template <class T>
+inline constexpr bool bindable<std::optional<T>> = bindable<T>;
+
+// A single C++ value that params() can bind, as opposed to an already-built parameter vector.
+template <class T>
+concept Bindable = bindable<std::decay_t<T>>;
+
+} // namespace detail
+
 /// Owned SQL/parameters queued for batch or pipeline execution; lvalues copy, rvalues transfer.
 struct Command {
   std::string sql;
@@ -815,6 +838,34 @@ public:
   Result<void> request_blocking() const;
 };
 
+/// Rows of one statement, read as they arrive. Holds the session until the last row, a failure or finish();
+/// dropping it before then closes the connection. Rows own their data. One reader at a time.
+/// Tasks from next() and finish() keep the stream's state alive even if this handle is dropped.
+class RowStream {
+  struct State;
+  std::shared_ptr<State> state_;
+  friend class Connection;
+
+  explicit RowStream(std::shared_ptr<State> state) noexcept;
+  static Task<std::optional<Row>> ended(std::shared_ptr<State> state);
+  static Task<void> drain(std::shared_ptr<State> state);
+
+public:
+  RowStream(RowStream &&other) noexcept;
+  RowStream(const RowStream &) = delete;
+  ~RowStream();
+
+  /// Read the next row; nullopt means every row was read and the session is free again.
+  /// SQL errors keep the session usable. Cancellation and transport or protocol errors close it.
+  Task<std::optional<Row>> next();
+  /// Skip the remaining rows and free the session. SQL errors still fail the Task.
+  Task<void> finish();
+  /// Column metadata, known before the first row; empty for a statement without rows. Borrows this stream.
+  std::span<const Column> columns() const noexcept;
+  /// Whether the session has been released, after success or failure.
+  bool done() const noexcept;
+};
+
 /// An owned session. Method Tasks borrow this session even before they start;
 /// keep it alive and drain those Tasks before moving or destroying it.
 /// By-value strings/containers are owned by operations; view/span inputs are borrowed unless documented as snapshotted.
@@ -832,6 +883,7 @@ class Connection {
 
     Borrow() noexcept = default;
     explicit Borrow(Connection &connection) noexcept;
+    explicit Borrow(Impl &owner) noexcept;
     Borrow(Borrow &&other) noexcept;
     Borrow(const Borrow &) = delete;
     ~Borrow();
@@ -870,8 +922,10 @@ class Connection {
   friend struct detail::LargeObjectAccess;
   friend struct detail::PoolAccess;
   friend struct detail::MigrationAccess;
+  friend struct detail::TransactionAccess;
   friend class Pipeline;
   friend class Exchange;
+  friend class RowStream;
 
   template <class F>
   static Task<void> each_row(Connection &connection, [[maybe_unused]] Borrow borrow, std::string sql, F handler)
@@ -918,6 +972,12 @@ public:
   /// Returned results own their data. Use execute_borrowed() to avoid copying caller input storage.
   Task<ResultSet> execute(std::string sql, std::vector<Parameter> parameters = {}, Format format = Format::text);
 
+  /// Execute with values in order for $1, $2 and so on: execute("delete from users where id = $1", id).
+  /// Binds them like params(), so they never become part of the SQL text. Include <weave/postgres.hpp>.
+  template <class... Args>
+    requires(sizeof...(Args) > 0 && (detail::Bindable<Args> && ...))
+  Task<ResultSet> execute(std::string sql, Args &&...args);
+
   /// Execute one statement and decode exactly one row into an owning record by column name.
   /// Include <weave/postgres.hpp>. Own SQL and bind values immediately; borrow this serialized
   /// connection until the lazy Task is dropped or drained. Missing or extra rows fail decoding.
@@ -928,6 +988,11 @@ public:
   /// use optional<T> as the column type to distinguish SQL NULL from an absent row.
   template <class T, class... Args>
   Task<std::optional<T>> query_optional(std::string sql, Args &&...args);
+
+  /// Like query_one, but decode every row into a vector, which may be empty. T is an owning record,
+  /// or an owning primitive for a single column. Use stream() for results too large to hold at once.
+  template <class T, class... Args>
+  Task<std::vector<T>> query_all(std::string sql, Args &&...args);
 
   /// Like query_one, but require exactly one column and decode an owning primitive or optional primitive.
   template <class T, class... Args>
@@ -1009,6 +1074,13 @@ public:
   Result<ResultSet> copy_result() const;
   /// Copy all retained terminal COPY results in wire order, including replication completion results.
   Result<Results> copy_results() const;
+  /// Own SQL and parameters, start one statement and return its rows as a RowStream. SQL errors found
+  /// before the first row fail this Task. The session is busy until the stream ends.
+  Task<RowStream> stream(std::string sql, std::vector<Parameter> parameters = {});
+  /// Start a stream with values in order for $1, $2 and so on. Include <weave/postgres.hpp>.
+  template <class... Args>
+    requires(sizeof...(Args) > 0 && (detail::Bindable<Args> && ...))
+  Task<RowStream> stream(std::string sql, Args &&...args);
   /// Own SQL and start single-row streaming; consume read_row() to completion before reusing the session.
   Task<void> start_rows(std::string sql);
   /// Return the next retained row or nullopt after ReadyForQuery; SQL/transport failures fail the task.

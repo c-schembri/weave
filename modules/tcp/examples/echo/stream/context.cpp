@@ -1,3 +1,4 @@
+#include <weave/main.hpp>
 #include <weave/tcp.hpp>
 #include <weave/io/detach.hpp>
 #include <weave/log.hpp>
@@ -38,13 +39,5 @@ int main(int argc, char **argv)
     return EXIT_FAILURE;
   }
 
-  auto ctx = weave::Context::create();
-  if (!ctx) {
-    return weave::report_error(ctx.error());
-  }
-
-  auto result = ctx->run(serve(*port));
-  if (!result) {
-    return weave::report_error(result.error());
-  }
+  return weave::run_main(serve(*port));
 }

@@ -38,7 +38,7 @@ struct Sentinel::Impl {
   explicit Impl(SentinelOptions configuration)
       : options(std::move(configuration)), context(weave::detail::current_context)
   {
-    weave::detail::require(context != nullptr);
+    weave::detail::require(context != nullptr, "redis::Sentinel needs a running Context");
   }
 
   struct Guard {
@@ -260,13 +260,17 @@ Sentinel::Sentinel(std::unique_ptr<Impl> impl) noexcept : impl_(std::move(impl))
 
 Sentinel::Sentinel(Sentinel &&other) noexcept
 {
-  weave::detail::require(!other.impl_ || (!other.impl_->busy && other.impl_->borrowers.load() == 0));
+  weave::detail::require(
+    !other.impl_ || (!other.impl_->busy && other.impl_->borrowers.load() == 0),
+    "a Redis Sentinel was moved while a command still uses it");
   impl_ = std::move(other.impl_);
 }
 
 Sentinel::~Sentinel()
 {
-  weave::detail::require(!impl_ || (!impl_->busy && impl_->borrowers.load() == 0));
+  weave::detail::require(
+    !impl_ || (!impl_->busy && impl_->borrowers.load() == 0),
+    "a Redis Sentinel was destroyed while a command still uses it");
 }
 
 Task<Sentinel> Sentinel::establish(SentinelOptions options)
@@ -870,187 +874,187 @@ Result<BlockingSentinel> BlockingSentinel::connect(SentinelOptions options)
 
 Result<Value> BlockingSentinel::execute(Command arguments)
 {
-  weave::detail::require(driver_ != nullptr);
+  weave::detail::require(driver_ != nullptr, "this blocking Redis object was moved from");
   return driver_->ctx->run(driver_->client->execute(std::move(arguments)));
 }
 
 Result<std::vector<Value>> BlockingSentinel::pipeline(std::vector<Command> commands)
 {
-  weave::detail::require(driver_ != nullptr);
+  weave::detail::require(driver_ != nullptr, "this blocking Redis object was moved from");
   return driver_->ctx->run(driver_->client->pipeline(std::move(commands)));
 }
 
 Result<Value> BlockingSentinel::transaction(std::vector<Command> commands)
 {
-  weave::detail::require(driver_ != nullptr);
+  weave::detail::require(driver_ != nullptr, "this blocking Redis object was moved from");
   return driver_->ctx->run(driver_->client->transaction(std::move(commands)));
 }
 
 Result<void> BlockingSentinel::ping()
 {
-  weave::detail::require(driver_ != nullptr);
+  weave::detail::require(driver_ != nullptr, "this blocking Redis object was moved from");
   return driver_->ctx->run(driver_->client->ping());
 }
 
 Result<std::optional<std::string>> BlockingSentinel::get(std::string key)
 {
-  weave::detail::require(driver_ != nullptr);
+  weave::detail::require(driver_ != nullptr, "this blocking Redis object was moved from");
   return driver_->ctx->run(driver_->client->get(std::move(key)));
 }
 
 Result<void> BlockingSentinel::set(std::string key, std::string value)
 {
-  weave::detail::require(driver_ != nullptr);
+  weave::detail::require(driver_ != nullptr, "this blocking Redis object was moved from");
   return driver_->ctx->run(driver_->client->set(std::move(key), std::move(value)));
 }
 
 Result<bool> BlockingSentinel::set(std::string key, std::string value, SetOptions options)
 {
-  weave::detail::require(driver_ != nullptr);
+  weave::detail::require(driver_ != nullptr, "this blocking Redis object was moved from");
   return driver_->ctx->run(driver_->client->set(std::move(key), std::move(value), std::move(options)));
 }
 
 Result<i64> BlockingSentinel::del(std::vector<std::string> keys)
 {
-  weave::detail::require(driver_ != nullptr);
+  weave::detail::require(driver_ != nullptr, "this blocking Redis object was moved from");
   return driver_->ctx->run(driver_->client->del(std::move(keys)));
 }
 
 Result<i64> BlockingSentinel::exists(std::vector<std::string> keys)
 {
-  weave::detail::require(driver_ != nullptr);
+  weave::detail::require(driver_ != nullptr, "this blocking Redis object was moved from");
   return driver_->ctx->run(driver_->client->exists(std::move(keys)));
 }
 
 Result<i64> BlockingSentinel::increment(std::string key, i64 amount)
 {
-  weave::detail::require(driver_ != nullptr);
+  weave::detail::require(driver_ != nullptr, "this blocking Redis object was moved from");
   return driver_->ctx->run(driver_->client->increment(std::move(key), std::move(amount)));
 }
 
 Result<bool> BlockingSentinel::expire(std::string key, std::chrono::seconds lifetime)
 {
-  weave::detail::require(driver_ != nullptr);
+  weave::detail::require(driver_ != nullptr, "this blocking Redis object was moved from");
   return driver_->ctx->run(driver_->client->expire(std::move(key), std::move(lifetime)));
 }
 
 Result<i64> BlockingSentinel::ttl(std::string key)
 {
-  weave::detail::require(driver_ != nullptr);
+  weave::detail::require(driver_ != nullptr, "this blocking Redis object was moved from");
   return driver_->ctx->run(driver_->client->ttl(std::move(key)));
 }
 
 Result<std::vector<std::optional<std::string>>> BlockingSentinel::mget(std::vector<std::string> keys)
 {
-  weave::detail::require(driver_ != nullptr);
+  weave::detail::require(driver_ != nullptr, "this blocking Redis object was moved from");
   return driver_->ctx->run(driver_->client->mget(std::move(keys)));
 }
 
 Result<void> BlockingSentinel::mset(Fields values)
 {
-  weave::detail::require(driver_ != nullptr);
+  weave::detail::require(driver_ != nullptr, "this blocking Redis object was moved from");
   return driver_->ctx->run(driver_->client->mset(std::move(values)));
 }
 
 Result<std::optional<std::string>> BlockingSentinel::hget(std::string key, std::string field)
 {
-  weave::detail::require(driver_ != nullptr);
+  weave::detail::require(driver_ != nullptr, "this blocking Redis object was moved from");
   return driver_->ctx->run(driver_->client->hget(std::move(key), std::move(field)));
 }
 
 Result<i64> BlockingSentinel::hset(std::string key, Fields fields)
 {
-  weave::detail::require(driver_ != nullptr);
+  weave::detail::require(driver_ != nullptr, "this blocking Redis object was moved from");
   return driver_->ctx->run(driver_->client->hset(std::move(key), std::move(fields)));
 }
 
 Result<Fields> BlockingSentinel::hgetall(std::string key)
 {
-  weave::detail::require(driver_ != nullptr);
+  weave::detail::require(driver_ != nullptr, "this blocking Redis object was moved from");
   return driver_->ctx->run(driver_->client->hgetall(std::move(key)));
 }
 
 Result<i64> BlockingSentinel::hdel(std::string key, std::vector<std::string> fields)
 {
-  weave::detail::require(driver_ != nullptr);
+  weave::detail::require(driver_ != nullptr, "this blocking Redis object was moved from");
   return driver_->ctx->run(driver_->client->hdel(std::move(key), std::move(fields)));
 }
 
 Result<i64> BlockingSentinel::lpush(std::string key, std::vector<std::string> values)
 {
-  weave::detail::require(driver_ != nullptr);
+  weave::detail::require(driver_ != nullptr, "this blocking Redis object was moved from");
   return driver_->ctx->run(driver_->client->lpush(std::move(key), std::move(values)));
 }
 
 Result<i64> BlockingSentinel::rpush(std::string key, std::vector<std::string> values)
 {
-  weave::detail::require(driver_ != nullptr);
+  weave::detail::require(driver_ != nullptr, "this blocking Redis object was moved from");
   return driver_->ctx->run(driver_->client->rpush(std::move(key), std::move(values)));
 }
 
 Result<std::vector<std::string>> BlockingSentinel::lrange(std::string key, i64 first, i64 last)
 {
-  weave::detail::require(driver_ != nullptr);
+  weave::detail::require(driver_ != nullptr, "this blocking Redis object was moved from");
   return driver_->ctx->run(driver_->client->lrange(std::move(key), std::move(first), std::move(last)));
 }
 
 Result<i64> BlockingSentinel::sadd(std::string key, std::vector<std::string> members)
 {
-  weave::detail::require(driver_ != nullptr);
+  weave::detail::require(driver_ != nullptr, "this blocking Redis object was moved from");
   return driver_->ctx->run(driver_->client->sadd(std::move(key), std::move(members)));
 }
 
 Result<i64> BlockingSentinel::srem(std::string key, std::vector<std::string> members)
 {
-  weave::detail::require(driver_ != nullptr);
+  weave::detail::require(driver_ != nullptr, "this blocking Redis object was moved from");
   return driver_->ctx->run(driver_->client->srem(std::move(key), std::move(members)));
 }
 
 Result<std::vector<std::string>> BlockingSentinel::smembers(std::string key)
 {
-  weave::detail::require(driver_ != nullptr);
+  weave::detail::require(driver_ != nullptr, "this blocking Redis object was moved from");
   return driver_->ctx->run(driver_->client->smembers(std::move(key)));
 }
 
 Result<i64> BlockingSentinel::zadd(std::string key, std::vector<ScoredMember> members)
 {
-  weave::detail::require(driver_ != nullptr);
+  weave::detail::require(driver_ != nullptr, "this blocking Redis object was moved from");
   return driver_->ctx->run(driver_->client->zadd(std::move(key), std::move(members)));
 }
 
 Result<std::vector<std::string>> BlockingSentinel::zrange(std::string key, i64 first, i64 last)
 {
-  weave::detail::require(driver_ != nullptr);
+  weave::detail::require(driver_ != nullptr, "this blocking Redis object was moved from");
   return driver_->ctx->run(driver_->client->zrange(std::move(key), std::move(first), std::move(last)));
 }
 
 Result<std::optional<f64>> BlockingSentinel::zscore(std::string key, std::string member)
 {
-  weave::detail::require(driver_ != nullptr);
+  weave::detail::require(driver_ != nullptr, "this blocking Redis object was moved from");
   return driver_->ctx->run(driver_->client->zscore(std::move(key), std::move(member)));
 }
 
 Result<ScanPage> BlockingSentinel::scan(std::string cursor, ScanOptions options)
 {
-  weave::detail::require(driver_ != nullptr);
+  weave::detail::require(driver_ != nullptr, "this blocking Redis object was moved from");
   return driver_->ctx->run(driver_->client->scan(std::move(cursor), std::move(options)));
 }
 
 Result<i64> BlockingSentinel::publish(std::string channel, std::string payload)
 {
-  weave::detail::require(driver_ != nullptr);
+  weave::detail::require(driver_ != nullptr, "this blocking Redis object was moved from");
   return driver_->ctx->run(driver_->client->publish(std::move(channel), std::move(payload)));
 }
 
 Result<i64> BlockingSentinel::spublish(std::string channel, std::string payload)
 {
-  weave::detail::require(driver_ != nullptr);
+  weave::detail::require(driver_ != nullptr, "this blocking Redis object was moved from");
   return driver_->ctx->run(driver_->client->spublish(std::move(channel), std::move(payload)));
 }
 
 Result<std::string> BlockingSentinel::xadd(std::string key, Fields fields, StreamAddOptions options)
 {
-  weave::detail::require(driver_ != nullptr);
+  weave::detail::require(driver_ != nullptr, "this blocking Redis object was moved from");
   return driver_->ctx->run(driver_->client->xadd(std::move(key), std::move(fields), std::move(options)));
 }
 
@@ -1060,20 +1064,20 @@ Result<std::vector<StreamEntry>> BlockingSentinel::xrange(
   std::string last,
   u64 count)
 {
-  weave::detail::require(driver_ != nullptr);
+  weave::detail::require(driver_ != nullptr, "this blocking Redis object was moved from");
   return driver_->ctx->run(
     driver_->client->xrange(std::move(key), std::move(first), std::move(last), std::move(count)));
 }
 
 Result<std::vector<StreamRead>> BlockingSentinel::xread(std::vector<StreamOffset> streams, StreamReadOptions options)
 {
-  weave::detail::require(driver_ != nullptr);
+  weave::detail::require(driver_ != nullptr, "this blocking Redis object was moved from");
   return driver_->ctx->run(driver_->client->xread(std::move(streams), std::move(options)));
 }
 
 Result<void> BlockingSentinel::xgroup_create(std::string key, std::string group, std::string id, bool make_stream)
 {
-  weave::detail::require(driver_ != nullptr);
+  weave::detail::require(driver_ != nullptr, "this blocking Redis object was moved from");
   return driver_->ctx->run(
     driver_->client->xgroup_create(std::move(key), std::move(group), std::move(id), std::move(make_stream)));
 }
@@ -1084,32 +1088,32 @@ Result<std::vector<StreamRead>> BlockingSentinel::xreadgroup(
   std::vector<StreamOffset> streams,
   StreamReadOptions options)
 {
-  weave::detail::require(driver_ != nullptr);
+  weave::detail::require(driver_ != nullptr, "this blocking Redis object was moved from");
   return driver_->ctx->run(
     driver_->client->xreadgroup(std::move(group), std::move(consumer), std::move(streams), std::move(options)));
 }
 
 Result<i64> BlockingSentinel::xack(std::string key, std::string group, std::vector<std::string> ids)
 {
-  weave::detail::require(driver_ != nullptr);
+  weave::detail::require(driver_ != nullptr, "this blocking Redis object was moved from");
   return driver_->ctx->run(driver_->client->xack(std::move(key), std::move(group), std::move(ids)));
 }
 
 Result<i64> BlockingSentinel::xdel(std::string key, std::vector<std::string> ids)
 {
-  weave::detail::require(driver_ != nullptr);
+  weave::detail::require(driver_ != nullptr, "this blocking Redis object was moved from");
   return driver_->ctx->run(driver_->client->xdel(std::move(key), std::move(ids)));
 }
 
 Result<i64> BlockingSentinel::xlen(std::string key)
 {
-  weave::detail::require(driver_ != nullptr);
+  weave::detail::require(driver_ != nullptr, "this blocking Redis object was moved from");
   return driver_->ctx->run(driver_->client->xlen(std::move(key)));
 }
 
 Result<PendingSummary> BlockingSentinel::xpending(std::string key, std::string group)
 {
-  weave::detail::require(driver_ != nullptr);
+  weave::detail::require(driver_ != nullptr, "this blocking Redis object was moved from");
   return driver_->ctx->run(driver_->client->xpending(std::move(key), std::move(group)));
 }
 
@@ -1121,7 +1125,7 @@ Result<AutoClaim> BlockingSentinel::xautoclaim(
   std::string start,
   u64 count)
 {
-  weave::detail::require(driver_ != nullptr);
+  weave::detail::require(driver_ != nullptr, "this blocking Redis object was moved from");
   return driver_->ctx->run(driver_->client->xautoclaim(
     std::move(key),
     std::move(group),
@@ -1133,37 +1137,37 @@ Result<AutoClaim> BlockingSentinel::xautoclaim(
 
 Result<Value> BlockingSentinel::next_push()
 {
-  weave::detail::require(driver_ != nullptr);
+  weave::detail::require(driver_ != nullptr, "this blocking Redis object was moved from");
   return driver_->ctx->run(driver_->client->next_push());
 }
 
 Result<void> BlockingSentinel::refresh()
 {
-  weave::detail::require(driver_ != nullptr);
+  weave::detail::require(driver_ != nullptr, "this blocking Redis object was moved from");
   return driver_->ctx->run(driver_->client->refresh());
 }
 
 Result<std::optional<Server>> BlockingSentinel::primary() const
 {
-  weave::detail::require(driver_ != nullptr);
+  weave::detail::require(driver_ != nullptr, "this blocking Redis object was moved from");
   return driver_->client->primary();
 }
 
 Result<std::vector<Server>> BlockingSentinel::sentinels() const
 {
-  weave::detail::require(driver_ != nullptr);
+  weave::detail::require(driver_ != nullptr, "this blocking Redis object was moved from");
   return driver_->client->sentinels();
 }
 
 Result<std::optional<Value>> BlockingSentinel::take_push()
 {
-  weave::detail::require(driver_ != nullptr);
+  weave::detail::require(driver_ != nullptr, "this blocking Redis object was moved from");
   return driver_->client->take_push();
 }
 
 Result<void> BlockingSentinel::disconnect()
 {
-  weave::detail::require(driver_ != nullptr);
+  weave::detail::require(driver_ != nullptr, "this blocking Redis object was moved from");
   return driver_->ctx->run(driver_->client->disconnect());
 }
 
@@ -1182,7 +1186,7 @@ bool BlockingSentinel::open() const noexcept
 
 Result<std::optional<Failure>> BlockingSentinel::last_failure() const
 {
-  weave::detail::require(driver_ != nullptr);
+  weave::detail::require(driver_ != nullptr, "this blocking Redis object was moved from");
   return driver_->client->last_failure();
 }
 

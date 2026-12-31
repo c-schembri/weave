@@ -157,7 +157,7 @@ Result<void> close_socket(Context &context, SOCKET socket)
 Task<TcpListener> tcp::listen(const char *ipv4, u16 port, int backlog)
 {
   auto *ctx = detail::current_context;
-  detail::require(ctx != nullptr);
+  detail::require(ctx != nullptr, "tcp::listen() and tcp::connect() need a running Context, or pass one");
   auto listener = tcp::listen(*ctx, ipv4, port, backlog);
   if (!listener) {
     co_await fail(listener.error());
@@ -168,14 +168,14 @@ Task<TcpListener> tcp::listen(const char *ipv4, u16 port, int backlog)
 Task<TcpStream> tcp::connect(const char *ipv4, u16 port)
 {
   auto *ctx = detail::current_context;
-  detail::require(ctx != nullptr);
+  detail::require(ctx != nullptr, "tcp::listen() and tcp::connect() need a running Context, or pass one");
   co_return co_await tcp::connect(*ctx, ipv4, port);
 }
 
 Task<TcpListener> tcp::listen(Endpoint endpoint, ListenOptions options)
 {
   auto *ctx = detail::current_context;
-  detail::require(ctx != nullptr);
+  detail::require(ctx != nullptr, "tcp::listen() and tcp::connect() need a running Context, or pass one");
   auto listener = tcp::listen(*ctx, endpoint, options);
   if (!listener) {
     co_await fail(listener.error());
@@ -281,21 +281,21 @@ Task<TcpStream> tcp::connect(Context &context, std::string host, u16 port)
 Task<TcpStream> tcp::connect(std::string host, u16 port)
 {
   auto *context = detail::current_context;
-  detail::require(context != nullptr);
+  detail::require(context != nullptr, "tcp::listen() and tcp::connect() need a running Context, or pass one");
   co_return co_await tcp::connect(*context, std::move(host), port);
 }
 
 Task<TcpStream> tcp::connect(Endpoint endpoint)
 {
   auto *context = detail::current_context;
-  detail::require(context != nullptr);
+  detail::require(context != nullptr, "tcp::listen() and tcp::connect() need a running Context, or pass one");
   co_return co_await tcp::connect(*context, endpoint);
 }
 
 Task<TcpStream> tcp::connect(std::vector<Endpoint> endpoints)
 {
   auto *context = detail::current_context;
-  detail::require(context != nullptr);
+  detail::require(context != nullptr, "tcp::listen() and tcp::connect() need a running Context, or pass one");
   co_return co_await tcp::connect(*context, std::move(endpoints));
 }
 
@@ -369,7 +369,7 @@ Task<TcpStream> tcp::connect(Context &context, Endpoint endpoint)
 
 TcpStream::TcpStream(TcpStream &&other) noexcept : ctx_(other.ctx_), socket_(INVALID_SOCKET)
 {
-  detail::require(!other.reading_ && !other.writing_);
+  detail::require(!other.reading_ && !other.writing_, "a TcpStream was moved while a read or write was pending");
   socket_ = std::exchange(other.socket_, INVALID_SOCKET);
   skip_success_ = other.skip_success_;
 }
@@ -666,7 +666,7 @@ Task<void> TcpStream::write_all(std::span<const std::byte> buffer)
 
 TcpListener::TcpListener(TcpListener &&other) noexcept : ctx_(other.ctx_), socket_(INVALID_SOCKET)
 {
-  detail::require(!other.accepting_);
+  detail::require(!other.accepting_, "a TcpListener was moved while accept() was pending");
   socket_ = std::exchange(other.socket_, INVALID_SOCKET);
   local_ = std::exchange(other.local_, Endpoint{});
   skip_success_ = other.skip_success_;

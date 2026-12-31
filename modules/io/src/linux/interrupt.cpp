@@ -67,7 +67,7 @@ struct Registration {
 
 Task<void> wait_for_interrupt()
 {
-  detail::require(detail::current_context != nullptr);
+  detail::require(detail::current_context != nullptr, "wait_for_interrupt() needs a running Context");
   if (waiting.test_and_set()) {
     co_await fail(std::errc::device_or_resource_busy);
   }

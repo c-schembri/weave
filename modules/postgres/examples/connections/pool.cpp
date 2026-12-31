@@ -1,3 +1,4 @@
+#include <weave/main.hpp>
 #include <weave/postgres.hpp>
 #include <weave/log.hpp>
 #include <cstdio>
@@ -12,12 +13,9 @@ static weave::Task<void> query(pg::Pool &pool)
   auto result = co_await db->execute_borrowed("SELECT pg_backend_pid() AS session");
 
   for (const auto &row : result.rows) {
-    auto session = row["session"].as<int>();
-    if (!session) {
-      co_await weave::fail(session.error());
-    }
+    auto session = co_await weave::unwrap(row["session"].as<int>());
 
-    std::printf("Session %d\n", *session);
+    std::printf("Session %d\n", session);
   }
   // The lease returns to the pool at scope exit; do not finish the connection.
 }
@@ -45,13 +43,5 @@ int main(int argc, char **argv)
     return weave::report_error(options.error());
   }
 
-  auto ctx = weave::Context::create();
-  if (!ctx) {
-    return weave::report_error(ctx.error());
-  }
-
-  auto result = ctx->run(example(std::move(*options)));
-  if (!result) {
-    return weave::report_error(result.error());
-  }
+  return weave::run_main(example(std::move(*options)));
 }

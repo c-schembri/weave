@@ -46,7 +46,7 @@ class TaskScope {
 
     bool await_suspend(std::coroutine_handle<> continuation) noexcept
     {
-      detail::require(detail::current_context != nullptr);
+      detail::require(detail::current_context != nullptr, "a TaskScope needs a running Context");
       event.target = detail::current_context;
       event.executor = detail::current_executor;
       event.state = continuation.address();
@@ -88,7 +88,7 @@ public:
 
   ~TaskScope()
   {
-    detail::require(active_ == 0);
+    detail::require(active_ == 0, "a TaskScope was destroyed while its tasks were still running");
   }
 
   /// Return the cancellation token shared by this scope's children.
@@ -117,10 +117,10 @@ public:
   template <detail::SpawnFactory F>
   auto spawn(F &&factory) -> Result<JoinHandle<detail::SpawnResult<std::decay_t<F>>>>
   {
-    detail::require(detail::current_context != nullptr);
+    detail::require(detail::current_context != nullptr, "a TaskScope needs a running Context");
     {
       std::lock_guard lock(mutex_);
-      detail::require(!closing_);
+      detail::require(!closing_, "spawn() was called on a TaskScope that is already closing");
       ++active_;
     }
     using Function = std::decay_t<F>;

@@ -119,14 +119,16 @@ public:
   /// Allocate fixed queue storage; capacity must be positive (a contract requirement).
   explicit Channel(std::size_t capacity) : buffer_(capacity)
   {
-    detail::require(capacity > 0);
+    detail::require(capacity > 0, "Channel capacity must be greater than zero");
   }
 
   Channel(const Channel &) = delete;
 
   ~Channel()
   {
-    detail::require(senders_.empty() && receivers_.empty());
+    detail::require(
+      senders_.empty() && receivers_.empty(),
+      "a Channel was destroyed while tasks were still waiting on it");
   }
 
   /// Own value before suspension: copy an lvalue or move an rvalue, then wait for capacity.

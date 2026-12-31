@@ -11,7 +11,7 @@ MySQL and Redis. Runs on Windows (IOCP) and Linux (io_uring), without exceptions
 
 ```cpp
 #include <weave/http.hpp>
-#include <cstdio>
+#include <weave/main.hpp>
 
 static weave::Task<weave::http::Response> hello(weave::http::Request &)
 {
@@ -20,20 +20,13 @@ static weave::Task<weave::http::Response> hello(weave::http::Request &)
 
 int main()
 {
-  auto ctx = weave::Context::create();
-  if (!ctx) {
-    return 1;
-  }
-
-  auto result = ctx->run(weave::http::serve("127.0.0.1", 8080, hello));
-  if (!result) {
-    std::fprintf(stderr, "HTTP server: %s\n", result.error().message().c_str());
-  }
+  return weave::run_main(weave::http::serve("127.0.0.1", 8080, hello));
 }
 ```
 
 - Asynchronous calls return `Task<T>`. Awaiting one gives you the value or passes the error up.
-- Synchronous calls that can fail return `Result<T>`, which you check directly.
+- Synchronous calls that can fail return `Result<T>`. Check it, or use `co_await weave::unwrap(result)`.
+- `run_main` prints errors and stops cleanly on Ctrl+C.
 - `Context` runs tasks on your thread. `Runtime` adds a pool of worker threads.
 
 ## Modules

@@ -126,7 +126,9 @@ struct ResolverAwaiter {
     query.context = &context;
     query.event.executor = detail::current_executor;
     query.event.state = continuation.address();
-    query.event.invoke = [](void *address) noexcept { std::coroutine_handle<>::from_address(address).resume(); };
+    query.event.invoke = [](void *address) noexcept {
+      std::coroutine_handle<>::from_address(address).resume();
+    };
     const auto error = api.query(
       host.c_str(),
       service.c_str(),
@@ -238,7 +240,7 @@ Task<std::vector<Endpoint>> resolve(Context &context, std::string host, u16 port
 Task<std::vector<Endpoint>> resolve(std::string host, u16 port, ResolveOptions options)
 {
   auto *context = detail::current_context;
-  detail::require(context != nullptr);
+  detail::require(context != nullptr, "resolve() needs a running Context");
   co_return co_await resolve(*context, std::move(host), port, options);
 }
 

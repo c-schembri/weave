@@ -13,7 +13,9 @@ namespace weave {
 template <detail::SpawnFactory F, detail::ErrorObserver H = detail::IgnoreError>
 void detach(F &&factory, SpawnOptions options, H on_error = {})
 {
-  detail::require(detail::current_context != nullptr);
+  detail::require(
+    detail::current_context != nullptr,
+    "detach() needs a running Context; outside one use Context::detach() or Runtime::detach()");
   const auto *scope = detail::current_submission;
   if (!scope) {
     detail::current_context->detach(std::forward<F>(factory), options, std::move(on_error));

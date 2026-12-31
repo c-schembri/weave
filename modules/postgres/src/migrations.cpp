@@ -822,6 +822,17 @@ Task<RunResult> run(
   std::size_t steps,
   [[maybe_unused]] detail::MigrationAccess::Borrow borrow)
 {
+  // Schema changes and the migration lock can take far longer than ordinary commands.
+  struct Untimed {
+    Connection &connection;
+    std::chrono::milliseconds previous;
+
+    ~Untimed()
+    {
+      static_cast<void>(detail::MigrationAccess::command_timeout(connection, previous));
+    }
+  } untimed{connection, detail::MigrationAccess::command_timeout(connection, {})};
+
   RunState state{connection, std::move(options)};
   if (state.options.failure) {
     *state.options.failure = {};

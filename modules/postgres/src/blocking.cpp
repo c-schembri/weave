@@ -42,7 +42,7 @@ BlockingExchange::~BlockingExchange() = default;
 
 BlockingExchange::Impl &BlockingExchange::state() const noexcept
 {
-  weave::detail::require(impl_ != nullptr);
+  weave::detail::require(impl_ != nullptr, "this blocking PostgreSQL object was moved from");
   return *impl_;
 }
 
@@ -116,7 +116,7 @@ BlockingPipeline::~BlockingPipeline() = default;
 
 BlockingPipeline::Impl &BlockingPipeline::state() const noexcept
 {
-  weave::detail::require(impl_ != nullptr);
+  weave::detail::require(impl_ != nullptr, "this blocking PostgreSQL object was moved from");
   return *impl_;
 }
 
@@ -355,7 +355,7 @@ BlockingConnection::~BlockingConnection() = default;
 
 BlockingConnection::Impl &BlockingConnection::state() const noexcept
 {
-  weave::detail::require(impl_ != nullptr);
+  weave::detail::require(impl_ != nullptr, "this blocking PostgreSQL object was moved from");
   return *impl_;
 }
 

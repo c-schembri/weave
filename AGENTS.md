@@ -14,6 +14,9 @@
   Check results from spawn, explicit-Context listen, no_delay, shutdown_send, cancel,
   and close directly. Inside Tasks propagate synchronous failures with co_await fail(error),
   a dedicated failure-routing awaiter, not an asynchronous operation or Result adapter.
+  co_await unwrap(result) is its value-taking counterpart: it moves the value out or fails
+  the Task, never suspends on success, and is the only explicit Result adapter. Prefer it
+  in examples and docs over a check followed by fail().
   Await actual Tasks, join handles, and asynchronous operations instead.
 - Simple API ergonomics are the primary product goal; correctness is non-negotiable.
   Keep common workflows obvious, preserve clear ownership, and base performance
@@ -23,6 +26,14 @@
   a JoinHandle; Context::run() serves submissions until request_stop(), then drains.
   Runtime coordinates contexts and worker threads; it is not required for concurrency.
   Prefer one clear name per operation over aliases and redundant API choices.
+- run_main(task) in <weave/main.hpp> is the one-line entry point for programs and examples.
+  It composes Context, wait_for_interrupt and report_error; add no policy that those
+  primitives cannot express. An interrupt that cancels the root returns 0, and cleanup always drains.
+- when_all and try_join return child values in argument order as a plain struct, void when
+  every child is void, and std::monostate for void children among values. Do not return
+  std::tuple or std::pair from awaited public APIs: GCC 15 leaks repeated tuple bindings.
+- Contracts that application code can break use require(condition, reason), naming the
+  misuse in plain words. Never include payloads, SQL, credentials or endpoints in a reason.
 - Use spawn when a join handle is wanted and detach for deliberately unjoined work.
   Both retain execution ownership; detach returns void and is never co_awaited.
   Its optional noexcept error handler observes both submission rejection and task
@@ -288,6 +299,21 @@
   schema ownership alone cannot retain a cursor buffer or session-bound LOB.
   Preserve the PostgreSQL API during extraction. Do not introduce an ORM, SQL
   dialect rewriting, automatic query retry or placeholder vendor modules.
+- Keep the PostgreSQL and MySQL convenience surface matched: params, variadic execute/stream,
+  query_one, query_optional, query_all, scalar and transaction. Decoded results must own
+  their data. Values are always bound, never interpolated into SQL.
+- transaction(connection, body) owns its body through cleanup, commits only on success and
+  returns the body's error unchanged with its server diagnostic. Rollback is shielded from
+  cancellation and time-bounded; a failed rollback closes the session. Reject an open or
+  nested transaction and one ended by its body. Never retry, add implicit savepoints or
+  infer the outcome of an interrupted COMMIT. PostgreSQL also fails a body that ignored an
+  SQL error; MySQL error packets carry no status, so only a deadlock clears its open flag.
+- command_timeout (PostgreSQL, MySQL, Redis) and HTTP request_timeout are off by default,
+  cancel through the ordinary timeout path and report timed_out. A database or Redis
+  command that times out closes its session. Do not apply them to row streams, COPY,
+  PostgreSQL pipelines/exchanges, notification waits, blocking XREAD/XREADGROUP or migrations.
+- SQL error messages append a static condition name for the SQLSTATE or MySQL number.
+  Server text can hold private data, so it stays in last_error()/last_failure().
 - Database migrations describe explicit schema operations, never C++ object schemas
   or an ORM. Keep canonical descriptions/history-prefix validation vendor-neutral;
   dialect compilation, locking and transaction capabilities belong to drivers.
@@ -786,7 +812,8 @@
   initial suspension and distinguishes credential setup failure from endpoint
   availability: callback timeout, disconnect and target-session errors must not
   cause host failover, including ping and reset.
-- tcp::serve is a TaskScope-backed convenience layer: client handlers take owned
+- serve overloads take (where, handler, options, on_error) in every module; keep that order.
+  tcp::serve is a TaskScope-backed convenience layer: client handlers take owned
   TcpStreams and return Task<void>. Isolate handler errors with an optional noexcept
   observer; accept/submission failures and cancellation cancel and drain clients
   before returning. Retain shared handler/observer objects until all clients finish,

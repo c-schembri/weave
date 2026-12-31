@@ -69,7 +69,7 @@ Task<Pool> Pool::create_impl(detail::OwnedOptions options, PoolOptions limits)
     co_await fail(std::errc::operation_not_supported);
   }
 
-  weave::detail::require(weave::detail::current_context != nullptr);
+  weave::detail::require(weave::detail::current_context != nullptr, "Pool::create() needs a running Context");
   co_await cancellation_point();
   auto impl = std::make_shared<Impl>(std::move(options), limits, *weave::detail::current_context);
   Pool pool{impl};
@@ -84,7 +84,7 @@ Task<Pool> Pool::create_impl(detail::OwnedOptions options, PoolOptions limits)
 
 Task<PooledConnection> Pool::acquire()
 {
-  weave::detail::require(impl_ != nullptr);
+  weave::detail::require(impl_ != nullptr, "this Pool was moved from");
   // Capture state now, including for a deferred Task that outlives the Pool handle.
   return acquire_timed(impl_);
 }
@@ -166,7 +166,7 @@ void Pool::close() noexcept
 
 PoolStats Pool::stats() const noexcept
 {
-  weave::detail::require(impl_ != nullptr);
+  weave::detail::require(impl_ != nullptr, "this Pool was moved from");
   return impl_->stats();
 }
 
@@ -195,7 +195,7 @@ PooledConnection::~PooledConnection()
 
 Connection &PooledConnection::operator*() const noexcept
 {
-  weave::detail::require(entry_ != nullptr);
+  weave::detail::require(entry_ != nullptr, "this PooledConnection was already released or moved from");
   return entry_->connection;
 }
 

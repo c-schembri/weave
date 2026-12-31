@@ -596,7 +596,7 @@ void Runtime::request_stop() noexcept
 
 void Runtime::join()
 {
-  detail::require(!detail::current_context);
+  detail::require(!detail::current_context, "Runtime::join() blocks and cannot be called inside a running Context");
   impl_->join();
 }
 

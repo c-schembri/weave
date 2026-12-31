@@ -10,13 +10,11 @@
 ## Configuration
 
 ```cpp
-auto options = weave::pg::Options::parse("postgresql://app@db.example/app?sslmode=verify-full&sslrootcert=ca.pem");
-if (!options) {
-  co_await weave::fail(options.error());
-}
+auto options = co_await weave::unwrap(
+  weave::pg::Options::parse("postgresql://app@db.example/app?sslmode=verify-full&sslrootcert=ca.pem"));
 
-options->password = password;
-auto database = co_await weave::pg::connect(std::move(*options));
+options.password = password;
+auto database = co_await weave::pg::connect(std::move(options));
 ```
 
 `parse` accepts URIs and `key=value` strings. It reads no files or environment variables. Unknown settings
@@ -29,8 +27,14 @@ fail instead of being ignored.
 | Database | Same as the user |
 | TLS | Required, with certificate and hostname checked |
 | Connect timeout | 30 seconds per host |
+| Command timeout | None |
 | Protocol | 3.0 to 3.2 |
 | Encoding | UTF8 |
+
+Set `options.command_timeout` to limit each command. Reaching it fails with `timed_out` and closes the
+connection. To cancel a slow statement but keep the connection, use the server's own limit instead:
+`options.settings = {{"statement_timeout", "5s"}}`. Neither COPY, streams, pipelines nor migrations count
+towards `command_timeout`.
 
 If a server can't negotiate protocol 3.2, set the maximum to 3.0.
 
@@ -177,13 +181,10 @@ List several hosts and Weave tries them in order, or shuffled. It connects to th
 ## Cancellation And Reset
 
 ```cpp
-auto cancel = database.cancel_handle();
-if (!cancel) {
-  co_await weave::fail(cancel.error());
-}
+auto cancel = co_await weave::unwrap(database.cancel_handle());
 
 // Elsewhere, while a query is running:
-co_await cancel->request();
+co_await cancel.request();
 ```
 
 Then keep waiting for the original query. It fails if it was cancelled in time, but may already have

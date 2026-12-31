@@ -384,3 +384,53 @@ TEST_CASE("Redis stream reads retain deferred leases and cancel without replay o
 {
   run(cancelled_stream());
 }
+
+static weave::Task<void> command_timeouts()
+{
+  auto listener = co_await weave::tcp::listen("127.0.0.1", 0);
+
+  auto server = [&]() -> weave::Task<void> {
+    auto stream = co_await listener.accept();
+    Peer peer{stream};
+    co_await peer.expect({"XREAD", "BLOCK", "0", "STREAMS", "events", "$"});
+    co_await weave::sleep_for(400ms);
+    co_await peer.send("*-1\r\n");
+    co_await peer.expect({"INCRBY", "counter", "1"});
+    co_await peer.eof();
+
+    auto second = co_await listener.accept();
+    Peer pipelined{second};
+    co_await pipelined.expect({"PING"});
+    co_await pipelined.eof();
+  };
+
+  auto client = [&]() -> weave::Task<void> {
+    weave::redis::Options options{.port = listener.local_port(), .plaintext = true, .command_timeout = 150ms};
+    auto db = co_await weave::redis::connect(options);
+    // Named arguments avoid GCC's crash on nested braces inside co_await.
+    std::vector<weave::redis::StreamOffset> offsets{{"events", "$"}};
+    weave::redis::StreamReadOptions blocking{.block = 0ms};
+    auto blocked = co_await db.xread(offsets, blocking);
+    CHECK(blocked.empty());
+    auto slow = co_await weave::as_result(db.increment("counter", 1));
+    CHECK((!slow && slow.error() == std::errc::timed_out));
+    CHECK_FALSE(db.open());
+
+    auto other = co_await weave::redis::connect(options);
+    std::vector<weave::redis::Command> ping{{"PING"}};
+    auto pipeline = co_await weave::as_result(other.pipeline(ping));
+    CHECK((!pipeline && pipeline.error() == std::errc::timed_out));
+    CHECK_FALSE(other.open());
+
+    options.command_timeout = -1ms;
+    auto invalid = co_await weave::as_result(weave::redis::connect(options));
+    CHECK_FALSE(invalid);
+  };
+
+  co_await weave::when_all(server(), client());
+}
+
+TEST_CASE("Redis command timeouts close the session but leave blocking stream reads alone")
+{
+  run(command_timeouts());
+}

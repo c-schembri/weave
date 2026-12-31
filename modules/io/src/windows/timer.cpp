@@ -27,7 +27,7 @@ struct TimerAwaiter {
   template <class P>
   bool await_suspend(std::coroutine_handle<P> continuation)
   {
-    detail::require(detail::current_context != nullptr);
+    detail::require(detail::current_context != nullptr, "a timer needs a running Context");
     timer.context = detail::current_context;
     auto token = continuation.promise().cancellation;
     auto stopping = detail::context_cancellation(*timer.context);
@@ -41,7 +41,9 @@ struct TimerAwaiter {
 
     timer.event.executor = detail::current_executor;
     timer.event.state = continuation.address();
-    timer.event.invoke = [](void *address) noexcept { std::coroutine_handle<>::from_address(address).resume(); };
+    timer.event.invoke = [](void *address) noexcept {
+      std::coroutine_handle<>::from_address(address).resume();
+    };
     detail::IoAccess::start_timer(timer);
     cancellation.emplace(token.native_token(), TimerCancel{&timer});
     shutdown.emplace(stopping.native_token(), TimerCancel{&timer});

@@ -36,10 +36,31 @@ if (!result) {
 ```
 
 Synchronous functions return `Result<T>`, which is `std::expected<T, std::error_code>`. **You can't await
-one**, so check it. Inside a Task, pass its error up with `co_await weave::fail(result.error())`.
+one** directly. Check it, or inside a Task use `unwrap` to take the value or pass the error up:
+
+```cpp
+auto id = co_await weave::unwrap(row["id"].as<int>());
+```
 
 Weave doesn't use exceptions. Breaking a documented rule or running out of memory ends the program.
 Your own code can use them, but must catch them before they leave a task or callback.
+
+## Start A Program
+
+Include `<weave/main.hpp>` and link `weave::io`:
+
+```cpp
+int main()
+{
+  return weave::run_main(serve(8080));
+}
+```
+
+`run_main` runs one task to the end. It prints an error and returns 1 if the task fails. Ctrl+C cancels the
+task, waits for its cleanup and returns 0. A second Ctrl+C ends the program at once. A `Task<int>` sets its
+own exit code.
+
+For more control, use a Context or Runtime yourself.
 
 ## Context
 
@@ -108,11 +129,8 @@ Linux doesn't support it.
 | `weave::detach(task)` | The same, from inside a task |
 
 ```cpp
-auto job = ctx->spawn(operation());
-if (!job) {
-  co_await weave::fail(job.error());
-}
-auto value = co_await std::move(*job);
+auto job = co_await weave::unwrap(ctx->spawn(operation()));
+auto value = co_await std::move(job);
 ```
 
 - Dropping a handle doesn't cancel the work.
@@ -131,6 +149,14 @@ reference is still up to you.
 | `when_all(a, b)` | Waits for the rest, then fails |
 | `try_join(a, b)` | Cancels the rest, waits for them, then fails |
 
+Both return the values, in the same order:
+
+```cpp
+auto [user, items] = co_await weave::when_all(load_user(id), load_items(id));
+```
+
+`Task<void>` children on their own return nothing. Mixed with others, each gives an empty `std::monostate`.
+
 Use `try_join` for work that belongs together, such as reading and writing one connection.
 
 `with_cleanup` runs a second step afterwards, even on failure or cancellation:
@@ -148,10 +174,7 @@ For a varying number of children, use a scope. It waits for all of them before r
 ```cpp
 co_await weave::scope([&](weave::TaskScope &tasks) -> weave::Task<void> {
   for (auto &item : items) {
-    auto job = tasks.spawn(process(item));
-    if (!job) {
-      co_await weave::fail(job.error());
-    }
+    co_await weave::unwrap(tasks.spawn(process(item)));
   }
 });
 ```
@@ -214,6 +237,8 @@ connection.
 `weave::bytes` views an array or buffer as bytes. For a string literal, that includes the final NUL.
 
 ## Stop On Ctrl+C
+
+[`run_main`](#start-a-program) does this for you. With your own Context:
 
 ```cpp
 #include <weave/interrupt.hpp>

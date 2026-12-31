@@ -1,5 +1,5 @@
+#include <weave/main.hpp>
 #include <weave/mysql.hpp>
-#include <weave/io.hpp>
 #include <weave/log.hpp>
 #include <weave/port.hpp>
 #include "mysql_migrations.hpp"
@@ -23,13 +23,5 @@ int main(int argc, char **argv)
     return EXIT_FAILURE;
   }
 
-  auto ctx = weave::Context::create();
-  if (!ctx) {
-    return weave::report_error(ctx.error());
-  }
-
-  auto result = ctx->run(migrate(*port));
-  if (!result) {
-    return weave::report_error(result.error());
-  }
+  return weave::run_main(migrate(*port));
 }

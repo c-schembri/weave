@@ -180,7 +180,9 @@ The defaults are in the [overview](../README.md#timeouts).
 An unused connection closes quietly. Any other timeout closes the connection, including its other
 HTTP/2 streams, and reports `timed_out` to `on_error`.
 
-Clients have no default deadline. Wrap calls in `weave::timeout`.
+Clients have no default deadline. `ClientOptions::request_timeout` limits every request, including waiting
+for a free connection, redirects and the body. For `open` it covers only the headers. A request that times
+out may still have reached the server.
 
 ## Shutdown
 

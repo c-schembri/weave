@@ -76,14 +76,14 @@ Result<void> close_socket(Context &context, std::uintptr_t socket)
 Task<LocalStream> local::connect(std::string address)
 {
   auto *context = detail::current_context;
-  detail::require(context != nullptr);
+  detail::require(context != nullptr, "local::listen() and local::connect() need a running Context, or pass one");
   co_return co_await local::connect(*context, std::move(address));
 }
 
 Task<LocalListener> local::listen(std::string address, int backlog)
 {
   auto *context = detail::current_context;
-  detail::require(context != nullptr);
+  detail::require(context != nullptr, "local::listen() and local::connect() need a running Context, or pass one");
   auto listener = local::listen(*context, std::move(address), backlog);
   if (!listener) {
     co_await fail(listener.error());
@@ -147,7 +147,7 @@ Result<LocalListener> local::listen(Context &context, std::string address, int b
 
 LocalStream::LocalStream(LocalStream &&other) noexcept : ctx_(other.ctx_), socket_(invalid_socket)
 {
-  detail::require(!other.reading_ && !other.writing_);
+  detail::require(!other.reading_ && !other.writing_, "a LocalStream was moved while a read or write was pending");
   socket_ = std::exchange(other.socket_, invalid_socket);
   skip_success_ = other.skip_success_;
 }
@@ -309,7 +309,7 @@ Result<LocalPeer> LocalStream::peer_credentials() const
 
 LocalListener::LocalListener(LocalListener &&other) noexcept : ctx_(other.ctx_), socket_(invalid_socket)
 {
-  detail::require(!other.accepting_);
+  detail::require(!other.accepting_, "a LocalListener was moved while accept() was pending");
   socket_ = std::exchange(other.socket_, invalid_socket);
   address_ = std::move(other.address_);
   skip_success_ = other.skip_success_;

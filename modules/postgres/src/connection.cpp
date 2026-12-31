@@ -9,6 +9,7 @@
 #include "result_access.hpp"
 #include "pool_access.hpp"
 #include "migration_access.hpp"
+#include <weave/postgres/transaction.hpp>
 #include <weave/timer.hpp>
 #include <weave/channel.hpp>
 #include <weave/semaphore.hpp>
@@ -395,7 +396,7 @@ Result<void> valid_options(const Options &options)
     options.keep_alive.idle.count() > maximum_socket_option || options.keep_alive.interval.count() < 0 ||
     options.keep_alive.interval.count() > maximum_socket_option ||
     options.keep_alive.probes > static_cast<u32>(maximum_socket_option) || options.tcp_user_timeout.count() < 0 ||
-    options.tcp_user_timeout.count() > maximum_socket_option;
+    options.command_timeout.count() < 0 || options.tcp_user_timeout.count() > maximum_socket_option;
   bool invalid_host = options.hosts.empty() &&
     (options.host.empty() || options.host.size() > 65536 || !detail::cstring_valid(options.host) || !options.port);
   bool invalid_identity = options.user.empty() || !detail::cstring_valid(options.user) ||
@@ -1170,13 +1171,15 @@ CancelHandle::CancelHandle(std::shared_ptr<const Impl> impl) noexcept : impl_(st
 
 Task<void> CancelHandle::request() const
 {
-  weave::detail::require(impl_ != nullptr);
+  weave::detail::require(impl_ != nullptr, "this PostgreSQL object was moved from");
   return timeout(impl_->deadline, Impl::send(impl_));
 }
 
 Result<void> CancelHandle::request_blocking() const
 {
-  weave::detail::require(impl_ != nullptr && !weave::detail::current_context);
+  weave::detail::require(
+    impl_ != nullptr && !weave::detail::current_context,
+    "request_blocking() cannot be called inside a running Context; await request() there");
   auto ctx = Context::create();
   if (!ctx) {
     return std::unexpected(ctx.error());
@@ -1195,7 +1198,7 @@ struct Connection::NoticeReceiver {
 
   void deliver(const Diagnostic &notice) noexcept
   {
-    weave::detail::require(!invoking);
+    weave::detail::require(!invoking, "a PostgreSQL callback was entered again while still running");
     invoking = true;
     handler(notice);
     invoking = false;
@@ -1212,7 +1215,7 @@ struct Connection::NotificationReceiver {
 
   void deliver(const Notification &notification) noexcept
   {
-    weave::detail::require(!invoking);
+    weave::detail::require(!invoking, "a PostgreSQL callback was entered again while still running");
     invoking = true;
     handler(notification);
     invoking = false;
@@ -1250,6 +1253,25 @@ struct Connection::TraceReceiver {
 
     invoking.store(false, std::memory_order_release);
     active = previous;
+  }
+};
+
+// Shared by a RowStream and its reads. Holds the session lease until the last row or a failure.
+struct RowStream::State {
+  Connection::Borrow borrow;
+  std::vector<Column> columns;
+  std::error_code failure;
+  bool completed = false;
+
+  explicit State(Connection::Borrow owner) noexcept : borrow(std::move(owner))
+  {
+  }
+
+  void release() noexcept;
+
+  ~State()
+  {
+    release();
   }
 };
 
@@ -1300,6 +1322,7 @@ struct Connection::Impl {
   std::vector<Column> streaming_columns;
   std::shared_ptr<const detail::RowSchema> streaming_schema;
   bool streaming_description = false;
+  bool streaming_extended = false;
   std::array<std::byte, 65536> input;
   std::size_t begin = 0;
   std::size_t end = 0;
@@ -1313,7 +1336,8 @@ struct Connection::Impl {
   {
     weave::detail::require(
       !busy.load(std::memory_order_acquire) && !copy_writing.load(std::memory_order_acquire) &&
-      borrowers.load(std::memory_order_acquire) == 0);
+        borrowers.load(std::memory_order_acquire) == 0,
+      "a PostgreSQL Connection was destroyed while a Task or stream still uses it");
     if (events) {
       events->destroy();
     }
@@ -1402,6 +1426,32 @@ struct Connection::Impl {
     if (!operation_error || sql || operation_error == std::errc::operation_canceled) {
       operation_error = failure;
     }
+  }
+
+  // A timed-out command was cancelled mid-exchange, which closes the session.
+  template <class T>
+  static Task<T> timed(Impl &connection, Task<T> operation)
+  {
+    auto result = co_await as_result(timeout(connection.options.command_timeout, std::move(operation)));
+    if (!result) {
+      if (result.error() == std::errc::timed_out && connection.operation_error == std::errc::operation_canceled) {
+        connection.operation_error = result.error();
+      }
+      co_await fail(result.error());
+    }
+    if constexpr (!std::is_void_v<T>) {
+      co_return std::move(*result);
+    }
+  }
+
+  // The operation already owns its session lease, so an unstarted wrapper needs none of its own.
+  template <class T>
+  Task<T> bounded(Task<T> operation)
+  {
+    if (options.command_timeout.count() == 0) {
+      return operation;
+    }
+    return timed(*this, std::move(operation));
   }
 
   void observe_result(ResultSet &result)
@@ -2928,17 +2978,14 @@ struct Connection::Impl {
     }
   }
 
-  template <bool RetainErrors = false, class Sql = std::string, class Parameters = std::vector<Parameter>>
-  Task<std::conditional_t<RetainErrors, Outcome, ResultSet>> execute(
-    Sql sql,
-    Parameters parameters,
-    Format format,
-    bool prepared,
-    [[maybe_unused]] Borrow borrow = {})
+  template <class Sql, class Parameters>
+  Result<detail::Writer> command_request(const Sql &sql, const Parameters &parameters, Format format, bool prepared)
+    const
   {
     if (sql.size() > options.limits.message_bytes - 16 || parameters.size() > 65535) {
-      co_await fail(Error::resource_limit);
+      return std::unexpected(make_error_code(Error::resource_limit));
     }
+
     detail::Writer request;
     if (!prepared) {
       auto types = parameters | std::views::transform([](const auto &parameter) {
@@ -2947,9 +2994,8 @@ struct Connection::Impl {
 
       auto parsed = parse("", sql, types);
       if (!parsed) {
-        co_await fail(parsed.error());
+        return std::unexpected(parsed.error());
       }
-
       request = std::move(*parsed);
     }
 
@@ -2960,11 +3006,25 @@ struct Connection::Impl {
       format,
       options.limits.message_bytes);
     if (!bound) {
-      co_await fail(bound.error());
+      return std::unexpected(bound.error());
     }
-
     execution(request);
-    auto results = co_await exchange<RetainErrors>(std::move(request), 1);
+    return request;
+  }
+
+  template <bool RetainErrors = false, class Sql = std::string, class Parameters = std::vector<Parameter>>
+  Task<std::conditional_t<RetainErrors, Outcome, ResultSet>> execute(
+    Sql sql,
+    Parameters parameters,
+    Format format,
+    bool prepared,
+    [[maybe_unused]] Borrow borrow = {})
+  {
+    auto request = command_request(sql, parameters, format, prepared);
+    if (!request) {
+      co_await fail(request.error());
+    }
+    auto results = co_await exchange<RetainErrors>(std::move(*request), 1);
     if (results.size() != 1) {
       co_await fail(Error::protocol);
     }
@@ -3843,28 +3903,72 @@ struct Connection::Impl {
       co_await fail(std::errc::invalid_argument);
     }
 
+    detail::Writer body;
+    body.string(sql);
+    detail::Writer request;
+    request.message('Q', body);
+    co_await send_rows(std::move(request), false);
+  }
+
+  Task<void> send_rows(detail::Writer request, bool extended)
+  {
     Guard guard{*this};
     if (auto result = guard.acquire(); !result) {
       co_await fail(result.error());
     }
     co_await guard.capture();
 
-    detail::Writer body;
-    body.string(sql);
-    detail::Writer request;
-    request.message('Q', body);
     co_await write(request.bytes);
     copy = CopyMode::rows;
     streaming_columns.clear();
     streaming_schema.reset();
     streaming_description = false;
+    streaming_extended = extended;
     error = {};
     operation_error = {};
     guard.completed = true;
   }
 
-  Task<std::optional<Row>> read_row([[maybe_unused]] Borrow borrow = {})
+  // Wait for the description so SQL errors and column names are known before the first row.
+  Task<RowStream> stream(std::string sql, std::vector<Parameter> parameters, Borrow borrow)
   {
+    co_await cancellation_point();
+    if (copy != CopyMode::none) {
+      co_await fail(Error::busy);
+    }
+    if (options.replication != Replication::disabled) {
+      co_await fail(std::errc::operation_not_supported);
+    }
+    auto request = command_request(sql, parameters, Format::text, false);
+    if (!request) {
+      co_await fail(request.error());
+    }
+
+    auto stream = std::make_shared<RowStream::State>(std::move(borrow));
+    co_await send_rows(std::move(*request), true);
+    co_await read_row({}, stream, true);
+    stream->columns = streaming_columns;
+    co_return RowStream{std::move(stream)};
+  }
+
+  Task<std::optional<Row>> read_row(
+    [[maybe_unused]] Borrow borrow = {},
+    std::shared_ptr<RowStream::State> stream = {},
+    bool opening = false)
+  {
+    // Declared before the guard: release a finished stream's lease after the guard settles the session.
+    struct Settle {
+      Impl &connection;
+      RowStream::State *stream;
+
+      ~Settle()
+      {
+        if (stream && (connection.copy != CopyMode::rows || !connection.connected)) {
+          stream->release();
+        }
+      }
+    } settle{*this, stream.get()};
+
     co_await cancellation_point();
     if (copy != CopyMode::rows) {
       co_await fail(std::errc::invalid_argument);
@@ -3909,10 +4013,24 @@ struct Connection::Impl {
         copy = CopyMode::none;
         guard.completed = true;
         if (failure) {
+          if (stream) {
+            stream->failure = failure;
+          }
           co_await fail(failure);
+        }
+        if (stream) {
+          stream->completed = true;
         }
 
         co_return std::nullopt;
+      } else if (!failure && streaming_extended && (message.kind == '1' || message.kind == '2') &&
+        message.body.empty()) {
+        // The one-shot statement was parsed and bound.
+      } else if (!failure && streaming_extended && message.kind == 'n' && message.body.empty()) {
+        if (opening) {
+          guard.completed = true;
+          co_return std::nullopt;
+        }
       } else if (!failure && message.kind == 'T') {
         if (streaming_description) {
           co_await fail(Error::protocol);
@@ -3925,6 +4043,10 @@ struct Connection::Impl {
         streaming_columns = std::move(*columns);
         streaming_schema = detail::make_row_schema(streaming_columns);
         streaming_description = true;
+        if (opening) {
+          guard.completed = true;
+          co_return std::nullopt;
+        }
       } else if (!failure && message.kind == 'D') {
         if (!streaming_description) {
           co_await fail(Error::protocol);
@@ -4575,7 +4697,7 @@ Exchange::~Exchange() = default;
 
 Exchange::Impl &Exchange::state() const noexcept
 {
-  weave::detail::require(impl_ != nullptr);
+  weave::detail::require(impl_ != nullptr, "this PostgreSQL object was moved from");
   return *impl_;
 }
 
@@ -5024,7 +5146,7 @@ Pipeline::~Pipeline() = default;
 
 Pipeline::Impl &Pipeline::state() const noexcept
 {
-  weave::detail::require(impl_ != nullptr);
+  weave::detail::require(impl_ != nullptr, "this PostgreSQL object was moved from");
   return *impl_;
 }
 
@@ -5220,9 +5342,10 @@ Connection::Connection(Connection &&other) noexcept
 {
   weave::detail::require(
     !other.impl_ ||
-    (!other.impl_->pooled && !other.impl_->busy.load(std::memory_order_acquire) &&
-      other.impl_->borrowers.load(std::memory_order_acquire) == 0 &&
-      (!other.impl_->events || !other.impl_->events->invoking())));
+      (!other.impl_->pooled && !other.impl_->busy.load(std::memory_order_acquire) &&
+        other.impl_->borrowers.load(std::memory_order_acquire) == 0 &&
+        (!other.impl_->events || !other.impl_->events->invoking())),
+    "a PostgreSQL Connection was moved while a Task or stream still uses it, or out of its pool lease");
   impl_ = std::move(other.impl_);
   if (impl_ && impl_->events) {
     impl_->events->owner = this;
@@ -5273,12 +5396,16 @@ bool detail::PoolAccess::recycle(Connection &connection) noexcept
 
 Connection::Impl &Connection::state() const noexcept
 {
-  weave::detail::require(impl_ != nullptr);
+  weave::detail::require(impl_ != nullptr, "this PostgreSQL object was moved from");
   return *impl_;
 }
 
 // Coroutine parameters retain these leases even before their Tasks start.
-Connection::Borrow::Borrow(Connection &connection) noexcept : impl(&connection.state())
+Connection::Borrow::Borrow(Connection &connection) noexcept : Borrow(connection.state())
+{
+}
+
+Connection::Borrow::Borrow(Impl &owner) noexcept : impl(&owner)
 {
   impl->borrowers.fetch_add(1, std::memory_order_relaxed);
 }
@@ -5304,6 +5431,26 @@ void Connection::Borrow::release() noexcept
 Connection::Borrow detail::LargeObjectAccess::borrow(Connection &connection) noexcept
 {
   return Connection::Borrow{connection};
+}
+
+Failure detail::TransactionAccess::failure(const Connection &connection)
+{
+  const auto &state = connection.state();
+  return {state.operation_error, state.error};
+}
+
+void detail::TransactionAccess::restore(Connection &connection, Failure failure)
+{
+  auto &state = connection.state();
+  state.operation_error = failure.error;
+  state.error = std::move(failure.diagnostic);
+}
+
+std::chrono::milliseconds detail::MigrationAccess::command_timeout(
+  Connection &connection,
+  std::chrono::milliseconds timeout) noexcept
+{
+  return std::exchange(connection.state().options.command_timeout, timeout);
 }
 
 Connection::Borrow detail::MigrationAccess::borrow(Connection &connection) noexcept
@@ -5813,27 +5960,32 @@ Task<Connection> connect(Options options, ConnectionReport &report, NoticeHandle
 
 Task<Results> Connection::query(std::string sql)
 {
-  return state().query(std::move(sql), Borrow{*this});
+  auto &session = state();
+  return session.bounded(session.query(std::move(sql), Borrow{*this}));
 }
 
 Task<std::vector<Outcome>> Connection::query_outcomes(std::string sql)
 {
-  return state().query<true>(std::move(sql), Borrow{*this});
+  auto &session = state();
+  return session.bounded(session.query<true>(std::move(sql), Borrow{*this}));
 }
 
 Task<ResultSet> Connection::execute(std::string sql, std::vector<Parameter> parameters, Format format)
 {
-  return state().execute(std::move(sql), std::move(parameters), format, false, Borrow{*this});
+  auto &session = state();
+  return session.bounded(session.execute(std::move(sql), std::move(parameters), format, false, Borrow{*this}));
 }
 
 Task<Outcome> Connection::execute_outcome(std::string sql, std::vector<Parameter> parameters, Format format)
 {
-  return state().execute<true>(std::move(sql), std::move(parameters), format, false, Borrow{*this});
+  auto &session = state();
+  return session.bounded(session.execute<true>(std::move(sql), std::move(parameters), format, false, Borrow{*this}));
 }
 
 Task<void> Connection::prepare(std::string name, std::string sql, std::vector<u32> types)
 {
-  return state().prepare(std::move(name), std::move(sql), std::move(types), Borrow{*this});
+  auto &session = state();
+  return session.bounded(session.prepare(std::move(name), std::move(sql), std::move(types), Borrow{*this}));
 }
 
 Task<ResultSet> Connection::execute_borrowed(
@@ -5841,7 +5993,8 @@ Task<ResultSet> Connection::execute_borrowed(
   std::span<const ParameterView> parameters,
   Format format)
 {
-  return state().execute(sql, parameters, format, false, Borrow{*this});
+  auto &session = state();
+  return session.bounded(session.execute(sql, parameters, format, false, Borrow{*this}));
 }
 
 Task<Outcome> Connection::execute_outcome_borrowed(
@@ -5849,12 +6002,14 @@ Task<Outcome> Connection::execute_outcome_borrowed(
   std::span<const ParameterView> parameters,
   Format format)
 {
-  return state().execute<true>(sql, parameters, format, false, Borrow{*this});
+  auto &session = state();
+  return session.bounded(session.execute<true>(sql, parameters, format, false, Borrow{*this}));
 }
 
 Task<void> Connection::prepare_borrowed(std::string_view name, std::string_view sql, std::span<const u32> types)
 {
-  return state().prepare(name, sql, types, Borrow{*this});
+  auto &session = state();
+  return session.bounded(session.prepare(name, sql, types, Borrow{*this}));
 }
 
 Task<ResultSet> Connection::execute_prepared_borrowed(
@@ -5862,7 +6017,8 @@ Task<ResultSet> Connection::execute_prepared_borrowed(
   std::span<const ParameterView> parameters,
   Format format)
 {
-  return state().execute(name, parameters, format, true, Borrow{*this});
+  auto &session = state();
+  return session.bounded(session.execute(name, parameters, format, true, Borrow{*this}));
 }
 
 Task<Outcome> Connection::execute_prepared_outcome_borrowed(
@@ -5870,42 +6026,50 @@ Task<Outcome> Connection::execute_prepared_outcome_borrowed(
   std::span<const ParameterView> parameters,
   Format format)
 {
-  return state().execute<true>(name, parameters, format, true, Borrow{*this});
+  auto &session = state();
+  return session.bounded(session.execute<true>(name, parameters, format, true, Borrow{*this}));
 }
 
 Task<ResultSet> Connection::execute_prepared(std::string name, std::vector<Parameter> parameters, Format format)
 {
-  return state().execute(std::move(name), std::move(parameters), format, true, Borrow{*this});
+  auto &session = state();
+  return session.bounded(session.execute(std::move(name), std::move(parameters), format, true, Borrow{*this}));
 }
 
 Task<Outcome> Connection::execute_prepared_outcome(std::string name, std::vector<Parameter> parameters, Format format)
 {
-  return state().execute<true>(std::move(name), std::move(parameters), format, true, Borrow{*this});
+  auto &session = state();
+  return session.bounded(session.execute<true>(std::move(name), std::move(parameters), format, true, Borrow{*this}));
 }
 
 Task<ResultSet> Connection::describe(std::string name)
 {
-  return state().describe(std::move(name), false, Borrow{*this});
+  auto &session = state();
+  return session.bounded(session.describe(std::move(name), false, Borrow{*this}));
 }
 
 Task<ResultSet> Connection::describe_portal(std::string name)
 {
-  return state().describe(std::move(name), true, Borrow{*this});
+  auto &session = state();
+  return session.bounded(session.describe(std::move(name), true, Borrow{*this}));
 }
 
 Task<void> Connection::close_prepared(std::string name)
 {
-  return state().close_prepared(std::move(name), Borrow{*this});
+  auto &session = state();
+  return session.bounded(session.close_prepared(std::move(name), Borrow{*this}));
 }
 
 Task<Value> Connection::call_function(u32 function, std::vector<Parameter> parameters, Format format)
 {
-  return state().call_function(function, std::move(parameters), format, Borrow{*this});
+  auto &session = state();
+  return session.bounded(session.call_function(function, std::move(parameters), format, Borrow{*this}));
 }
 
 Task<std::vector<Outcome>> Connection::batch(std::vector<Command> commands)
 {
-  return state().batch(std::move(commands), Borrow{*this});
+  auto &session = state();
+  return session.bounded(session.batch(std::move(commands), Borrow{*this}));
 }
 
 Task<void> Connection::request_cancel()
@@ -5995,6 +6159,70 @@ Task<void> Connection::start_rows(std::string sql)
   return state().start_rows(std::move(sql), Borrow{*this});
 }
 
+void RowStream::State::release() noexcept
+{
+  auto *connection = borrow.impl;
+  if (!connection) {
+    return;
+  }
+  if (connection->copy == CopyMode::rows && connection->connected) {
+    static_cast<void>(connection->close_transport());
+  }
+  borrow.release();
+}
+
+RowStream::RowStream(std::shared_ptr<State> state) noexcept : state_(std::move(state))
+{
+}
+
+RowStream::RowStream(RowStream &&) noexcept = default;
+RowStream::~RowStream() = default;
+
+Task<std::optional<Row>> RowStream::ended(std::shared_ptr<State> state)
+{
+  if (!state || !state->completed) {
+    co_await fail(state && state->failure ? state->failure : make_error_code(Error::closed));
+  }
+  co_return std::nullopt;
+}
+
+Task<std::optional<Row>> RowStream::next()
+{
+  if (!state_ || !state_->borrow.impl) {
+    return ended(state_);
+  }
+  auto &connection = *state_->borrow.impl;
+  return connection.read_row(Connection::Borrow{connection}, state_);
+}
+
+Task<void> RowStream::drain(std::shared_ptr<State> state)
+{
+  RowStream stream{std::move(state)};
+  while (co_await stream.next()) {
+  }
+}
+
+Task<void> RowStream::finish()
+{
+  return drain(state_);
+}
+
+std::span<const Column> RowStream::columns() const noexcept
+{
+  weave::detail::require(state_ != nullptr, "this RowStream was moved from");
+  return state_->columns;
+}
+
+bool RowStream::done() const noexcept
+{
+  return !state_ || !state_->borrow.impl;
+}
+
+Task<RowStream> Connection::stream(std::string sql, std::vector<Parameter> parameters)
+{
+  return state().stream(std::move(sql), std::move(parameters), Borrow{*this});
+}
+
 Task<std::optional<Row>> Connection::read_row()
 {
   return state().read_row(Borrow{*this});
@@ -6007,17 +6235,20 @@ const std::vector<Column> &Connection::row_columns() const noexcept
 
 Task<ResultSet> Connection::open_portal(std::string name, std::string sql, std::vector<Parameter> parameters)
 {
-  return state().open_portal(std::move(name), std::move(sql), std::move(parameters), Borrow{*this});
+  auto &session = state();
+  return session.bounded(session.open_portal(std::move(name), std::move(sql), std::move(parameters), Borrow{*this}));
 }
 
 Task<ResultSet> Connection::fetch(std::string name, u32 rows)
 {
-  return state().fetch(std::move(name), rows, Borrow{*this});
+  auto &session = state();
+  return session.bounded(session.fetch(std::move(name), rows, Borrow{*this}));
 }
 
 Task<void> Connection::close_portal(std::string name)
 {
-  return state().close_portal(std::move(name), Borrow{*this});
+  auto &session = state();
+  return session.bounded(session.close_portal(std::move(name), Borrow{*this}));
 }
 
 Task<Notification> Connection::wait_notification()

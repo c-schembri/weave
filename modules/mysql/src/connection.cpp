@@ -1,4 +1,4 @@
-#include <weave/mysql/connection.hpp>
+#include <weave/mysql/transaction.hpp>
 #include <weave/tls.hpp>
 #include <weave/tcp.hpp>
 #include <weave/timer.hpp>
@@ -32,6 +32,7 @@ constexpr u32 multi_statements = 1 << 16;
 constexpr u32 multi_resultsets = 1 << 17;
 constexpr u32 prepared_resultsets = 1 << 18;
 constexpr u32 deprecate_eof = 1 << 24;
+constexpr u16 in_transaction = 1;
 constexpr u16 more_results = 1 << 3;
 
 struct SecretBytes {
@@ -1054,6 +1055,11 @@ struct Connection::Impl {
     }
     diagnostic = std::move(*parsed);
     at_boundary = true;
+    // A deadlock rolls back the whole transaction, but MySQL's error packet carries no status flags.
+    constexpr u16 deadlock = 1213;
+    if (diagnostic->number == deadlock) {
+      status &= static_cast<u16>(~in_transaction);
+    }
     return std::unexpected(server_error(diagnostic->number));
   }
 
@@ -1665,13 +1671,16 @@ Connection::Connection(std::unique_ptr<Impl> impl) noexcept : impl_(std::move(im
 Connection::Connection(Connection &&other) noexcept
 {
   weave::detail::require(
-    !other.impl_ || (other.impl_->borrowers.load() == 0 && !other.impl_->busy && !other.impl_->pooled));
+    !other.impl_ || (other.impl_->borrowers.load() == 0 && !other.impl_->busy && !other.impl_->pooled),
+    "a MySQL Connection was moved while a Task, Statement or RowStream still uses it, or out of its pool lease");
   impl_ = std::move(other.impl_);
 }
 
 Connection::~Connection()
 {
-  weave::detail::require(!impl_ || (impl_->borrowers.load() == 0 && !impl_->busy));
+  weave::detail::require(
+    !impl_ || (impl_->borrowers.load() == 0 && !impl_->busy),
+    "a MySQL Connection was destroyed while a Task, Statement or RowStream still uses it");
 }
 
 Task<Connection> Connection::establish(Options options)
@@ -1682,7 +1691,8 @@ Task<Connection> Connection::establish(Options options)
   const bool invalid_limits = options.max_packet_bytes < 1024 ||
     options.max_packet_bytes > std::numeric_limits<u32>::max() || options.max_result_bytes == 0 ||
     options.max_rows == 0 || options.max_columns == 0 || options.max_columns > 65535 || options.max_results == 0 ||
-    options.max_statements == 0 || options.max_statements > 65535 || options.connect_timeout.count() <= 0;
+    options.max_statements == 0 || options.max_statements > 65535 || options.connect_timeout.count() <= 0 ||
+    options.command_timeout.count() < 0;
   if (invalid_strings || invalid_limits || options.host.size() > 65536 || options.user.size() > 256 ||
     options.database.size() > 256 || password.size() > 65536 || (options.plaintext && options.tls)) {
     co_await fail(make_error_code(ClientError::invalid_options));
@@ -1701,7 +1711,7 @@ Task<Connection> Connection::establish(Options options)
 
   auto impl = std::make_unique<Impl>(std::move(options));
   impl->context = weave::detail::current_context;
-  weave::detail::require(impl->context != nullptr);
+  weave::detail::require(impl->context != nullptr, "mysql::connect() needs a running Context");
   impl->plain.emplace(co_await tcp::connect(*impl->context, impl->options.host, impl->options.port));
   if (auto configured = impl->plain->no_delay(); !configured) {
     co_await fail(configured.error());
@@ -1858,6 +1868,15 @@ Task<Connection> connect(Options options)
   return timeout(deadline, Connection::establish(std::move(options)));
 }
 
+template <class T>
+Task<T> Connection::bounded(Impl *impl, Task<T> operation)
+{
+  if (!impl || impl->options.command_timeout.count() == 0) {
+    return operation;
+  }
+  return timeout(impl->options.command_timeout, std::move(operation));
+}
+
 Task<ResultSet> Connection::execute_owned(Borrow borrow, std::string sql, bool migration_owner)
 {
   co_return co_await one_result(query_view(std::move(borrow), sql, migration_owner));
@@ -1911,22 +1930,22 @@ Task<Results> Connection::query_view(Borrow borrow, std::string_view sql, bool m
 
 Task<ResultSet> Connection::execute(std::string sql)
 {
-  return execute_owned(Borrow{*this}, std::move(sql));
+  return bounded(impl_.get(), execute_owned(Borrow{*this}, std::move(sql)));
 }
 
 Task<ResultSet> Connection::execute_borrowed(std::string_view sql)
 {
-  return execute_view(Borrow{*this}, sql);
+  return bounded(impl_.get(), execute_view(Borrow{*this}, sql));
 }
 
 Task<Results> Connection::query(std::string sql)
 {
-  return query_owned(Borrow{*this}, std::move(sql));
+  return bounded(impl_.get(), query_owned(Borrow{*this}, std::move(sql)));
 }
 
 Task<Results> Connection::query_borrowed(std::string_view sql)
 {
-  return query_view(Borrow{*this}, sql);
+  return bounded(impl_.get(), query_view(Borrow{*this}, sql));
 }
 
 Task<Statement> Connection::prepare_owned(Borrow borrow, std::string sql)
@@ -1958,12 +1977,12 @@ Task<Statement> Connection::prepare_view(Borrow borrow, std::string_view sql)
 
 Task<Statement> Connection::prepare(std::string sql)
 {
-  return prepare_owned(Borrow{*this}, std::move(sql));
+  return bounded(impl_.get(), prepare_owned(Borrow{*this}, std::move(sql)));
 }
 
 Task<Statement> Connection::prepare_borrowed(std::string_view sql)
 {
-  return prepare_view(Borrow{*this}, sql);
+  return bounded(impl_.get(), prepare_view(Borrow{*this}, sql));
 }
 
 Task<RowStream> Connection::stream_owned(Borrow borrow, std::string sql)
@@ -2016,6 +2035,18 @@ Task<RowStream> Connection::stream(std::string sql)
   return stream_owned(Borrow{*this}, std::move(sql));
 }
 
+Task<RowStream> Connection::bound_stream(Borrow borrow, std::string sql, std::vector<Parameter> parameters)
+{
+  // The stream keeps the statement open until its last row.
+  auto statement = co_await prepare_view(std::move(borrow), sql);
+  co_return co_await statement.stream(std::move(parameters));
+}
+
+Task<RowStream> Connection::stream(std::string sql, std::vector<Parameter> parameters)
+{
+  return bound_stream(Borrow{*this}, std::move(sql), std::move(parameters));
+}
+
 Task<RowStream> Connection::stream_borrowed(std::string_view sql)
 {
   return stream_view(Borrow{*this}, sql);
@@ -2039,12 +2070,12 @@ Task<ResultSet> Connection::bound_view(Borrow borrow, std::string_view sql, std:
 
 Task<ResultSet> Connection::execute(std::string sql, std::vector<Parameter> parameters)
 {
-  return bound_owned(Borrow{*this}, std::move(sql), std::move(parameters));
+  return bounded(impl_.get(), bound_owned(Borrow{*this}, std::move(sql), std::move(parameters)));
 }
 
 Task<ResultSet> Connection::execute_borrowed(std::string_view sql, std::span<const ParameterView> parameters)
 {
-  return bound_view(Borrow{*this}, sql, parameters);
+  return bounded(impl_.get(), bound_view(Borrow{*this}, sql, parameters));
 }
 
 Task<void> Connection::finish(Borrow borrow)
@@ -2132,13 +2163,13 @@ Statement::~Statement() = default;
 
 std::span<const Column> Statement::parameters() const noexcept
 {
-  weave::detail::require(state_ != nullptr);
+  weave::detail::require(state_ != nullptr, "this MySQL Statement was moved from");
   return state_->prepared.parameters;
 }
 
 std::span<const Column> Statement::columns() const noexcept
 {
-  weave::detail::require(state_ != nullptr);
+  weave::detail::require(state_ != nullptr, "this MySQL Statement was moved from");
   return state_->prepared.columns;
 }
 
@@ -2190,22 +2221,22 @@ Task<Results> Statement::run_view(std::shared_ptr<State> state, std::span<const 
 
 Task<ResultSet> Statement::execute(std::vector<Parameter> parameters)
 {
-  return one_result(run(state_, std::move(parameters)));
+  return Connection::bounded(state_ ? state_->borrow.impl : nullptr, one_result(run(state_, std::move(parameters))));
 }
 
 Task<ResultSet> Statement::execute_borrowed(std::span<const ParameterView> parameters)
 {
-  return one_result(run_view(state_, parameters));
+  return Connection::bounded(state_ ? state_->borrow.impl : nullptr, one_result(run_view(state_, parameters)));
 }
 
 Task<Results> Statement::query(std::vector<Parameter> parameters)
 {
-  return run(state_, std::move(parameters));
+  return Connection::bounded(state_ ? state_->borrow.impl : nullptr, run(state_, std::move(parameters)));
 }
 
 Task<Results> Statement::query_borrowed(std::span<const ParameterView> parameters)
 {
-  return run_view(state_, parameters);
+  return Connection::bounded(state_ ? state_->borrow.impl : nullptr, run_view(state_, parameters));
 }
 
 Task<RowStream> Statement::start(std::shared_ptr<State> state, std::vector<Parameter> parameters)
@@ -2657,7 +2688,7 @@ Task<db::detail::ResultList<Outcome>> Connection::batch_impl(Borrow borrow, std:
 
 Task<db::detail::ResultList<Outcome>> Connection::batch(std::vector<Command> commands)
 {
-  return batch_impl(Borrow{*this}, std::move(commands));
+  return bounded(impl_.get(), batch_impl(Borrow{*this}, std::move(commands)));
 }
 
 Task<void> Connection::reset_impl(Borrow borrow)
@@ -2772,6 +2803,85 @@ void detail::MigrationAccess::close(Lease &lease) noexcept
   if (lease.borrow.impl) {
     static_cast<void>(lease.borrow.impl->retire());
   }
+}
+
+} // namespace weave::mysql
+
+namespace weave::mysql {
+
+namespace {
+
+constexpr std::chrono::seconds rollback_timeout{5};
+
+Result<std::string_view> isolation_statement(Isolation isolation)
+{
+  switch (isolation) {
+  case Isolation::session_default:
+    return std::string_view{};
+  case Isolation::read_committed:
+    return "SET TRANSACTION ISOLATION LEVEL READ COMMITTED";
+  case Isolation::repeatable_read:
+    return "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ";
+  case Isolation::serializable:
+    return "SET TRANSACTION ISOLATION LEVEL SERIALIZABLE";
+  }
+  return std::unexpected(std::make_error_code(std::errc::invalid_argument));
+}
+
+} // namespace
+
+Task<void> detail::TransactionAccess::begin(Connection &connection, TransactionOptions options)
+{
+  return start(connection, options, Connection::Borrow{connection});
+}
+
+Task<void> detail::TransactionAccess::start(
+  Connection &connection,
+  TransactionOptions options,
+  Connection::Borrow borrow)
+{
+  auto isolation = co_await unwrap(isolation_statement(options.isolation));
+  if (!borrow.impl || borrow.impl->closed) {
+    co_await fail(make_error_code(ClientError::closed));
+  }
+  if (borrow.impl->busy) {
+    co_await fail(make_error_code(ClientError::busy));
+  }
+  if (borrow.impl->status & in_transaction) {
+    co_await fail(make_error_code(ClientError::transaction_state));
+  }
+
+  // MySQL applies this to the next transaction only.
+  if (!isolation.empty()) {
+    co_await connection.execute(std::string{isolation});
+  }
+  co_await connection.execute(options.read_only ? "START TRANSACTION READ ONLY" : "START TRANSACTION");
+}
+
+Task<void> detail::TransactionAccess::commit(Connection &connection)
+{
+  if (!connection.open()) {
+    co_await fail(make_error_code(ClientError::closed));
+  }
+  if (!(connection.impl_->status & in_transaction)) {
+    co_await fail(make_error_code(ClientError::transaction_state));
+  }
+  co_await connection.execute("COMMIT");
+}
+
+Task<void> detail::TransactionAccess::rollback(Connection &connection)
+{
+  if (!connection.open()) {
+    co_return;
+  }
+
+  // Keep the body's server message available to the caller after ROLLBACK succeeds.
+  auto saved = connection.impl_->diagnostic;
+  auto result = co_await as_result(timeout(rollback_timeout, connection.execute("ROLLBACK")));
+  if (!result) {
+    static_cast<void>(connection.close());
+  }
+  connection.impl_->diagnostic = std::move(saved);
 }
 
 } // namespace weave::mysql

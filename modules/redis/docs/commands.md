@@ -46,6 +46,7 @@ for (const auto &stream : streams) {
 - Without `block`, reads return at once. A `block` of zero waits forever.
 - To limit a read, prefer `block`. `weave::timeout` closes the connection, and the entry may already have
   been handed to you.
+- `command_timeout` doesn't cut off reads that use `block`.
 - `xautoclaim` takes over entries another worker didn't finish.
 - `no_ack` skips tracking, so a crash can lose entries.
 

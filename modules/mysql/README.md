@@ -17,15 +17,10 @@ struct Shipment {
 weave::Task<void> example(weave::mysql::Options options)
 {
   auto db = co_await weave::mysql::connect(std::move(options));
-  auto result = co_await db.execute("SELECT 42 AS id, 'Ada' AS recipient");
+  auto shipments = co_await db.query_all<Shipment>("SELECT id, recipient FROM shipments WHERE id > ?", 40);
 
-  for (const auto &row : result.rows) {
-    auto shipment = row.as<Shipment>();
-    if (!shipment) {
-      co_await weave::fail(shipment.error());
-    }
-
-    WEAVE_LOG_INFO("Shipment %lld for %s", static_cast<long long>(shipment->id), shipment->recipient.c_str());
+  for (const auto &shipment : shipments) {
+    WEAVE_LOG_INFO("Shipment %lld for %s", static_cast<long long>(shipment.id), shipment.recipient.c_str());
   }
 
   co_await db.disconnect();
@@ -41,7 +36,7 @@ Struct members are matched to columns by name, so there is nothing to register.
 ## Learn More
 
 - [Examples](examples/README.md)
-- [Usage](docs/usage.md): parameters, streaming, pooling, security and limits
+- [Usage](docs/usage.md): queries, transactions, streaming, pooling, security and limits
 - [Migrations](../database/docs/migrations.md)
 
 The client is experimental and doesn't cover everything in MySQL's C API.
