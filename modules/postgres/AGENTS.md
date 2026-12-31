@@ -15,6 +15,11 @@ Read the [general](../../AGENTS.md), [database](../database/AGENTS.md) and [TLS]
   otherwise.
 - Don't add wrapper Tasks, shared allocations or helper threads just to guard or inspect something.
 
+## Connection And Advanced Calls
+
+- `Connection` holds the everyday calls. Put anything rarer on `AdvancedConnection`, which `advanced()` returns, and do
+  the same for the blocking pair. Both are one object: no second handle, allocation or lock.
+
 ## Connecting, Reset And Failover
 
 - Reset needs fresh Options and rejects outstanding Tasks, including deferred ones. It takes its own borrow, and

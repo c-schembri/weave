@@ -51,39 +51,39 @@ static weave::Task<void> example(pg::Options options)
   const std::array<weave::u32, 3> types{23, 25, 25};
 
   std::puts("Array-backed parameters:");
-  auto result = co_await db.execute_borrowed(sql, parameters);
+  auto result = co_await db.advanced().execute_borrowed(sql, parameters);
   print_result(result);
 
   std::puts("Prepared query:");
-  co_await db.prepare_borrowed("lookup", sql, types);
-  result = co_await db.execute_prepared_borrowed("lookup", parameters);
+  co_await db.advanced().prepare_borrowed("lookup", sql, types);
+  result = co_await db.advanced().execute_prepared_borrowed("lookup", parameters);
   print_result(result);
 
   std::puts("Prepared outcome:");
-  auto prepared = co_await db.execute_prepared_outcome_borrowed("lookup", parameters);
+  auto prepared = co_await db.advanced().execute_prepared_outcome_borrowed("lookup", parameters);
   print_outcome(prepared);
   co_await db.close_prepared("lookup");
 
   // SQL errors become outcomes; transport and cancellation errors still propagate.
   std::puts("Recoverable SQL error:");
-  auto outcome = co_await db.execute_outcome_borrowed("SELECT 1 / 0");
+  auto outcome = co_await db.advanced().execute_outcome_borrowed("SELECT 1 / 0");
   print_outcome(outcome);
 
   const std::array binary_parameters{
     pg::ParameterView{.data = std::string_view{"\0\0\0\x2a", 4}, .type = 23, .format = pg::Format::binary}};
 
-  result = co_await db.execute_borrowed("SELECT $1::integer", binary_parameters, pg::Format::binary);
+  result = co_await db.advanced().execute_borrowed("SELECT $1::integer", binary_parameters, pg::Format::binary);
   auto number = co_await result.rows.front()[0].unwrap_as<weave::i32>();
 
   WEAVE_LOG_INFO("Binary integer: {}", number);
 
   // A small buffer demonstrates partial CopyData delivery without a payload vector.
   std::puts("Caller-buffer COPY:");
-  co_await db.start_copy("COPY (SELECT repeat('x', 80) FROM generate_series(1, 2)) TO STDOUT");
+  co_await db.advanced().start_copy("COPY (SELECT repeat('x', 80) FROM generate_series(1, 2)) TO STDOUT");
   std::array<std::byte, 32> buffer;
   std::size_t messages = 0;
 
-  while (auto received = co_await db.read_copy(buffer)) {
+  while (auto received = co_await db.advanced().read_copy(buffer)) {
     auto bytes = std::span{buffer}.first(received->size);
     if (std::fwrite(bytes.data(), 1, bytes.size(), stdout) != bytes.size()) {
       co_await weave::fail(std::make_error_code(std::errc::io_error));
@@ -94,7 +94,7 @@ static weave::Task<void> example(pg::Options options)
     }
   }
 
-  co_await weave::unwrap(db.copy_result());
+  co_await weave::unwrap(db.advanced().copy_result());
 
   WEAVE_LOG_INFO("COPY messages: {}", messages);
   co_await db.disconnect();

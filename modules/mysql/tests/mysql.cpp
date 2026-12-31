@@ -1262,6 +1262,68 @@ TEST_CASE("MySQL never falls back to plaintext after certificate verification fa
   }
 }
 
+TEST_CASE("MySQL connection URLs decode every part and reject anything unclear")
+{
+  using weave::mysql::Options;
+  auto full = Options::parse("mysql://shop%40eu:p%3Aa%2Fs@db.example:3307/orders");
+  REQUIRE(full);
+  if (full) {
+    CHECK(full->host == "db.example");
+    CHECK(full->port == 3307);
+    CHECK(full->user == "shop@eu");
+    CHECK(full->database == "orders");
+    CHECK_FALSE(full->plaintext);
+  }
+  auto small = Options::parse("mysql://[::1]/?ssl-mode=disabled");
+  REQUIRE(small);
+  if (small) {
+    CHECK(small->host == "::1");
+    CHECK(small->port == 3306);
+    CHECK(small->database.empty());
+    CHECK(small->plaintext);
+  }
+
+  const char *invalid[] = {
+    "",
+    "host",
+    "postgres://host",
+    "mysql://",
+    "mysql:///db",
+    "mysql://host:",
+    "mysql://host:0",
+    "mysql://host:65536",
+    "mysql://host:33x",
+    "mysql://user@name@host",
+    "mysql://user:p/w@host",
+    "mysql://[::1",
+    "mysql://[::1]x",
+    "mysql://host/a/b",
+    "mysql://host/db#part",
+    "mysql://us%2er%@host",
+    "mysql://us%zzer@host",
+    "mysql://us%00er@host",
+    "mysql://host?ssl-mode=preferred",
+    "mysql://host?ssl-mode=disabled&ssl-mode=verify_identity",
+    "mysql://host?timeout=5",
+    "mysql://host?ssl-mode"};
+  for (const auto *text : invalid) {
+    CAPTURE(text);
+    auto parsed = Options::parse(text);
+    CHECK((!parsed && parsed.error() == weave::mysql::ClientError::invalid_options));
+  }
+
+  auto ctx = weave::Context::create();
+  REQUIRE(ctx);
+  if (!ctx) {
+    return;
+  }
+  const char *missing = nullptr;
+  auto unset = ctx->run(weave::mysql::connect(missing));
+  CHECK((!unset && unset.error() == weave::mysql::ClientError::invalid_options));
+  CHECK_FALSE(ctx->run(weave::mysql::Pool::create(missing)));
+  CHECK_FALSE(weave::mysql::BlockingConnection::connect(missing));
+}
+
 TEST_CASE("MySQL rejects invalid configuration and unverified credential policies without connecting")
 {
   auto ctx = weave::Context::create();

@@ -6,16 +6,15 @@ A native PostgreSQL client. It doesn't use libpq or need a Runtime. Include `<we
 ```cpp
 #include <weave>
 #include <string>
-#include <utility>
 
 struct Shipment {
   weave::i64 id;
   std::string recipient;
 };
 
-weave::Task<void> example(weave::pg::Options options)
+weave::Task<void> example()
 {
-  auto db = co_await weave::pg::connect(std::move(options));
+  auto db = co_await weave::pg::connect("postgresql://app@db.example/app");
   auto shipment = co_await db.query_one<Shipment>(
     "SELECT $1::bigint AS id, $2::text AS recipient", 42, "Ada");
   WEAVE_LOG_INFO("Shipment {} for {}", shipment.id, shipment.recipient);
@@ -49,6 +48,9 @@ co_await db.execute("DELETE FROM shipments WHERE id = $1", id);
   optionals become NULL.
 - If PostgreSQL can't work out an argument's type, cast it in the SQL: `$1::bigint`.
 
+A [pool](docs/usage.md#pooling) has the same calls. Rarer operations, such as COPY, pipelines and cancel handles, are
+behind `db.advanced()`.
+
 ## Transactions
 
 ```cpp
@@ -66,13 +68,13 @@ It commits if the function succeeds. If it fails or is cancelled, it rolls back 
 ## Connect
 
 ```cpp
-auto options = weave::pg::Options::parse(
-  "postgresql://app@db.example/app?sslmode=verify-full&sslrootcert=ca.pem");
+auto db = co_await weave::pg::connect("postgresql://app@db.example/app?sslmode=verify-full&sslrootcert=ca.pem");
 ```
 
 - **TLS is required and verified by default.** libpq is less strict, so an existing connection string may
   need a trusted CA.
-- `Options::parse` ignores `PG*` environment variables and password files. `Options::load` reads them.
+- `connect(url)`, like `Options::parse`, ignores `PG*` environment variables and password files. `Options::load`
+  reads them.
 - One connection runs one query at a time. Use a [pool](docs/usage.md#pooling) for more.
 - Finish every query before you destroy its connection.
 

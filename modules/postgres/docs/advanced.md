@@ -1,7 +1,8 @@
 # PostgreSQL Advanced Features
 
 Most programs only need the [usage guide](usage.md). The rules there still apply: use one operation at a
-time unless noted, and keep the connection alive until every Task finishes.
+time unless noted, and keep the connection alive until every Task finishes. Everything here is on `db.advanced()`,
+which is the same connection.
 
 - [Pipelines](#pipelines)
 - [Portals](#portals)
@@ -15,7 +16,7 @@ A pipeline sends several commands without waiting for each answer. If you just w
 commands, `batch` is simpler.
 
 ```cpp
-auto pipeline = co_await weave::unwrap(database.pipeline());
+auto pipeline = co_await weave::unwrap(database.advanced().pipeline());
 
 auto command = co_await weave::unwrap(pipeline.execute({"SELECT $1::int", {{"42", 23}}}));
 co_await weave::unwrap(pipeline.sync());

@@ -36,14 +36,14 @@ struct Lifetime {
 static weave::Task<void> copy_send(pg::Connection &connection)
 {
   std::vector<std::byte> data(512, std::byte{'y'});
-  co_await weave::when_all(connection.write_copy(data), connection.write_copy(data));
-  co_await connection.finish_copy_send();
+  co_await weave::when_all(connection.advanced().write_copy(data), connection.advanced().write_copy(data));
+  co_await connection.advanced().finish_copy_send();
 }
 
 static weave::Task<void> copy_read(pg::Connection &connection)
 {
   std::size_t size = 0;
-  while (auto data = co_await connection.read_copy()) {
+  while (auto data = co_await connection.advanced().read_copy()) {
     check(data->front() == std::byte{'x'});
     size += data->size();
   }
@@ -58,32 +58,32 @@ static weave::Task<void> observe(pg::Options options)
   auto owner = std::make_unique<Lifetime>(destroyed);
   auto connection = co_await pg::connect(options);
   auto *active = &connection;
-  auto previous = connection.on_notification(
+  auto previous = connection.advanced().on_notification(
     [capture = std::move(owner), &count, &retained, &active](const pg::Notification &notification) noexcept {
       ++count;
       retained.push_back(notification);
       check(notification.process == 42 && notification.channel == "events");
-      auto rejected = active->on_notification({});
+      auto rejected = active->advanced().on_notification({});
       auto closed = active->close();
-      auto cancelled = active->cancel();
+      auto cancelled = active->advanced().cancel();
       check(!rejected && rejected.error() == pg::Error::busy);
       check(!closed && closed.error() == pg::Error::busy);
       check(!cancelled && cancelled.error() == pg::Error::busy);
     });
   check(previous && !*previous && count == 0);
 
-  auto queued = connection.take_notifications();
+  auto queued = connection.advanced().take_notifications();
   check(queued.size() == 1 && queued.front().payload == "startup" && count == 0);
   {
     auto unstarted = connection.wait_notification();
-    auto rejected = connection.on_notification({});
+    auto rejected = connection.advanced().on_notification({});
     check(!rejected && rejected.error() == pg::Error::busy && destroyed == 0);
   }
   co_await connection.query("BURST");
-  check(count == 8 && connection.take_notifications().empty());
+  check(count == 8 && connection.advanced().take_notifications().empty());
 
-  auto pipeline = connection.pipeline();
-  check(bool(pipeline) && !connection.on_notification({}));
+  auto pipeline = connection.advanced().pipeline();
+  check(bool(pipeline) && !connection.advanced().on_notification({}));
   for (unsigned index = 0; index < 8; ++index) {
     check(bool(pipeline->execute({"SELECT 1"})));
   }
@@ -95,45 +95,45 @@ static weave::Task<void> observe(pg::Options options)
     ++results;
   }
   check(results == 9 && pipeline->finish().has_value());
-  check(count == 16 && connection.take_notifications().empty());
+  check(count == 16 && connection.advanced().take_notifications().empty());
 
-  auto format = co_await connection.start_copy("COPY BOTH");
+  auto format = co_await connection.advanced().start_copy("COPY BOTH");
   check(format.direction == pg::CopyDirection::both && count == 17);
   co_await weave::when_all(copy_send(connection), copy_read(connection));
-  co_await connection.end_copy();
-  check(count == 20 && connection.take_notifications().empty());
+  co_await connection.advanced().end_copy();
+  check(count == 20 && connection.advanced().take_notifications().empty());
 
   auto error = co_await weave::as_result(connection.query("ERROR"));
   check(!error && pg::sqlstate(error.error()) == "22012" && count == 21 && connection.open());
   co_await connection.query("ARM");
   auto notification = co_await connection.wait_notification();
-  check(notification.payload == "idle" && count == 22 && connection.take_notifications().empty());
+  check(notification.payload == "idle" && count == 22 && connection.advanced().take_notifications().empty());
 
   auto moved = std::move(connection);
   active = &moved;
-  co_await moved.reset(options);
-  check(count == 23 && destroyed == 0 && moved.take_notifications().empty());
+  co_await moved.advanced().reset(options);
+  check(count == 23 && destroyed == 0 && moved.advanced().take_notifications().empty());
   auto invalid = options;
   invalid.user = "bad";
-  auto failed = co_await weave::as_result(moved.reset(std::move(invalid)));
+  auto failed = co_await weave::as_result(moved.advanced().reset(std::move(invalid)));
   check(!failed && pg::sqlstate(failed.error()) == "28P01" && count == 24 && !moved.open());
-  co_await moved.reset(options);
+  co_await moved.advanced().reset(options);
   check(count == 25 && destroyed == 0);
 
-  auto saved = moved.on_notification({});
+  auto saved = moved.advanced().on_notification({});
   check(saved && *saved && destroyed == 0);
   auto overflow = co_await weave::as_result(moved.query("BURST"));
   check(!overflow && overflow.error() == pg::Error::resource_limit && !moved.open() && count == 25);
-  queued = moved.take_notifications();
+  queued = moved.advanced().take_notifications();
   check(queued.size() == 2 && queued.front().payload == "notification 0");
-  check(bool(moved.on_notification(std::move(*saved))));
-  co_await moved.reset(options);
+  check(bool(moved.advanced().on_notification(std::move(*saved))));
+  co_await moved.advanced().reset(options);
   check(count == 26);
   co_await moved.query("HOLD");
   auto cancelled = co_await weave::as_result(weave::timeout(20ms, moved.wait_notification()));
   check(!cancelled && cancelled.error() == std::errc::timed_out && count == 26 && !moved.open());
   check(retained.front().payload == "notification 0" && retained.back().payload == "startup");
-  auto owner_back = moved.on_notification({});
+  auto owner_back = moved.advanced().on_notification({});
   check(owner_back && *owner_back && destroyed == 0);
   *owner_back = {};
   check(destroyed == 1);
@@ -153,9 +153,9 @@ static weave::Task<void> invalid_messages(pg::Options options, std::string mode)
 {
   unsigned count = 0;
   auto connection = co_await pg::connect(options);
-  auto initial = connection.take_notifications();
+  auto initial = connection.advanced().take_notifications();
   check(initial.size() == 1);
-  auto installed = connection.on_notification([&count](const pg::Notification &) noexcept {
+  auto installed = connection.advanced().on_notification([&count](const pg::Notification &) noexcept {
     ++count;
   });
   check(bool(installed));
@@ -169,19 +169,20 @@ static weave::Task<void> backlog(pg::Options options)
   auto connection = co_await pg::connect(options);
   unsigned old_count = 0;
   unsigned new_count = 0;
-  check(bool(connection.on_notification([&old_count](const pg::Notification &) noexcept {
+  check(bool(connection.advanced().on_notification([&old_count](const pg::Notification &) noexcept {
     ++old_count;
   })));
   auto old = co_await connection.wait_notification();
   check(old.payload == "startup" && old_count == 0);
   co_await connection.query("ARM");
   check(old_count == 0);
-  auto saved = connection.on_notification([&new_count](const pg::Notification &) noexcept {
+  auto saved = connection.advanced().on_notification([&new_count](const pg::Notification &) noexcept {
     ++new_count;
   });
   check(saved && *saved);
   auto value = co_await connection.wait_notification();
-  check(value.payload == "idle" && old_count == 0 && new_count == 1 && connection.take_notifications().empty());
+  check(
+    value.payload == "idle" && old_count == 0 && new_count == 1 && connection.advanced().take_notifications().empty());
   co_await connection.disconnect();
 }
 
@@ -198,20 +199,20 @@ static weave::Task<void> observe_wait(pg::Connection &connection, weave::Result<
 static weave::Task<void> competing_waits(pg::Options options)
 {
   auto connection = co_await pg::connect(options);
-  check(connection.take_notifications().size() == 1);
+  check(connection.advanced().take_notifications().size() == 1);
   unsigned count = 0;
-  check(bool(connection.on_notification([&count](const pg::Notification &) noexcept {
+  check(bool(connection.advanced().on_notification([&count](const pg::Notification &) noexcept {
     ++count;
   })));
   weave::Result<pg::Notification> interrupted = std::unexpected(pg::make_error_code(pg::Error::closed));
   auto competitor = wait_once(connection).on_error([&connection](weave::Error error) noexcept {
     check(error == pg::Error::busy);
-    check(bool(connection.cancel()));
+    check(bool(connection.advanced().cancel()));
   });
   auto waits = co_await weave::as_result(weave::when_all(observe_wait(connection, interrupted), std::move(competitor)));
   check(!waits && waits.error() == pg::Error::busy && count == 0 && !connection.open());
   check(!interrupted && interrupted.error() == std::errc::operation_canceled);
-  check(bool(connection.on_notification({})));
+  check(bool(connection.advanced().on_notification({})));
 }
 
 static weave::Task<void> dispatch(pg::Options options, const std::string &mode)
@@ -232,19 +233,19 @@ static weave::Task<void> dispatch(pg::Options options, const std::string &mode)
 static void blocking(pg::Options options)
 {
   auto connection = pg::BlockingConnection::connect(options);
-  check(bool(connection) && connection->take_notifications().size() == 1);
+  check(bool(connection) && connection->advanced().take_notifications().size() == 1);
   unsigned count = 0;
-  auto installed = connection->on_notification([&count](const pg::Notification &notification) noexcept {
+  auto installed = connection->advanced().on_notification([&count](const pg::Notification &notification) noexcept {
     check(notification.channel == "events" && notification.process == 42);
     ++count;
   });
   check(installed && !*installed);
-  check(bool(connection->query("BURST")) && count == 8 && connection->take_notifications().empty());
+  check(bool(connection->query("BURST")) && count == 8 && connection->advanced().take_notifications().empty());
   check(bool(connection->query("ARM")));
   auto event = connection->wait_notification();
   check(event && event->payload == "idle" && count == 9);
-  check(bool(connection->reset(options)) && count == 10);
-  auto old = connection->on_notification({});
+  check(bool(connection->advanced().reset(options)) && count == 10);
+  auto old = connection->advanced().on_notification({});
   check(old && *old);
   check(bool(connection->query("ARM")));
   event = connection->wait_notification();

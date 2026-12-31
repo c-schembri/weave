@@ -40,7 +40,7 @@ weave::Task<void> fixture::pipeline(pg::Connection &connection)
 {
   const std::array split_modes{false, true};
   for (auto split : split_modes) {
-    auto pipeline = connection.pipeline();
+    auto pipeline = connection.advanced().pipeline();
     co_await pipeline_check(pipeline.has_value());
     co_await pipeline_check(pipeline
         ->prepare(
@@ -93,7 +93,7 @@ weave::Task<void> fixture::pipeline(pg::Connection &connection)
   }
 
   {
-    auto pipeline = connection.pipeline();
+    auto pipeline = connection.advanced().pipeline();
     co_await pipeline_check(pipeline.has_value());
     co_await pipeline_check(pipeline->execute({"SELECT 41"}).has_value());
     co_await pipeline_check(pipeline->sync().has_value());
@@ -113,7 +113,7 @@ weave::Task<void> fixture::pipeline(pg::Connection &connection)
   }
 
   {
-    auto pipeline = connection.pipeline();
+    auto pipeline = connection.advanced().pipeline();
     if (!pipeline) {
       co_await weave::fail(pipeline.error());
     }
@@ -148,7 +148,7 @@ weave::Task<void> fixture::pipeline(pg::Connection &connection)
   }
 
   {
-    auto pipeline = connection.pipeline();
+    auto pipeline = connection.advanced().pipeline();
     co_await pipeline_check(pipeline && pipeline->execute({"SELECT 1/0"}));
     co_await pipeline->flush();
     co_await pipeline_check(pipeline->aborted());
@@ -171,7 +171,7 @@ weave::Task<void> fixture::pipeline(pg::Connection &connection)
   }
 
   {
-    auto pipeline = connection.pipeline();
+    auto pipeline = connection.advanced().pipeline();
     co_await pipeline_check(
       pipeline && pipeline->execute({"BEGIN"}) && pipeline->execute({"SELECT 1/0"}) && pipeline->sync());
     co_await pipeline_check(pipeline->execute({"SELECT 1"}) && pipeline->sync());
@@ -188,7 +188,7 @@ weave::Task<void> fixture::pipeline(pg::Connection &connection)
   }
 
   {
-    auto pipeline = connection.pipeline();
+    auto pipeline = connection.advanced().pipeline();
     co_await pipeline_check(pipeline && pipeline->execute({"SELECT 1"}));
     co_await pipeline_check(pipeline->execute({"SELECT 2 FROM pg_sleep(0.002)"}).has_value());
     co_await weave::when_all(pipeline->flush(), pipeline_interleave(*pipeline));
@@ -200,7 +200,7 @@ weave::Task<void> fixture::pipeline(pg::Connection &connection)
   }
 
   {
-    auto pipeline = connection.pipeline();
+    auto pipeline = connection.advanced().pipeline();
     const std::string payload(65536, 'x');
     for (int index = 0; index < 64; ++index) {
       co_await pipeline_check(pipeline->execute({"SELECT $1::text", {{payload}}}).has_value());
@@ -219,9 +219,9 @@ weave::Task<void> fixture::pipeline(pg::Connection &connection)
   }
 
   co_await connection.query("BEGIN");
-  co_await connection.open_portal("pipeline_portal", "SELECT 42");
+  co_await connection.advanced().open_portal("pipeline_portal", "SELECT 42");
   {
-    auto pipeline = connection.pipeline();
+    auto pipeline = connection.advanced().pipeline();
     co_await pipeline_check(
       pipeline && pipeline->describe_portal("pipeline_portal") && pipeline->close_portal("pipeline_portal") &&
       pipeline->execute({""}) && pipeline->sync());
@@ -238,24 +238,24 @@ weave::Task<void> fixture::pipeline_terminal(pg::Options options)
 {
   auto connection = co_await pg::connect(options);
   {
-    auto pipeline = connection.pipeline();
+    auto pipeline = connection.advanced().pipeline();
     co_await pipeline_check(pipeline && pipeline->execute({"SELECT pg_sleep(30)"}) && pipeline->sync());
     auto cancelled = co_await weave::as_result(weave::timeout(50ms, pipeline->flush()));
     co_await pipeline_check(!cancelled && cancelled.error() == std::errc::timed_out && !connection.open());
   }
-  co_await connection.reset(options);
+  co_await connection.advanced().reset(options);
 
   {
-    auto pipeline = connection.pipeline();
+    auto pipeline = connection.advanced().pipeline();
     co_await pipeline_check(pipeline && pipeline->execute({"SELECT 1"}));
     co_await pipeline->flush();
     co_await pipeline_results(*pipeline);
   }
   co_await pipeline_check(!connection.open());
-  co_await connection.reset(options);
+  co_await connection.advanced().reset(options);
 
   {
-    auto pipeline = connection.pipeline();
+    auto pipeline = connection.advanced().pipeline();
     co_await pipeline_check(pipeline && pipeline->execute({"COPY (SELECT 1) TO STDOUT"}));
     auto copy = co_await weave::as_result(pipeline->flush());
     co_await pipeline_check(!copy && copy.error() == pg::Error::unexpected_copy && !connection.open());
@@ -263,17 +263,17 @@ weave::Task<void> fixture::pipeline_terminal(pg::Options options)
 
   options.limits.message_bytes = 1024;
   options.limits.result_bytes = 1024;
-  co_await connection.reset(options);
+  co_await connection.advanced().reset(options);
   {
-    auto pipeline = connection.pipeline();
+    auto pipeline = connection.advanced().pipeline();
     co_await pipeline_check(pipeline && pipeline->execute({"SELECT repeat('x',512) FROM generate_series(1,10)"}));
     auto excessive = co_await weave::as_result(pipeline->flush());
     co_await pipeline_check(!excessive && excessive.error() == pg::Error::resource_limit && !connection.open());
   }
 
-  co_await connection.reset(options);
+  co_await connection.advanced().reset(options);
   {
-    auto pipeline = connection.pipeline();
+    auto pipeline = connection.advanced().pipeline();
     co_await pipeline_check(pipeline.has_value());
     co_await pipeline_check(
       pipeline->execute({"SELECT repeat('x',100) AS value FROM generate_series(1,501)"}, {.chunk_rows = 128})
@@ -301,7 +301,7 @@ weave::Task<void> fixture::pipeline_terminal(pg::Options options)
 
 weave::Result<void> fixture::pipeline(pg::BlockingConnection &connection)
 {
-  auto pipeline = connection.pipeline();
+  auto pipeline = connection.advanced().pipeline();
   if (!pipeline) {
     return std::unexpected(pipeline.error());
   }
@@ -335,7 +335,7 @@ weave::Result<void> fixture::pipeline(pg::BlockingConnection &connection)
 
   const std::array split_modes{false, true};
   for (auto split : split_modes) {
-    auto stream = connection.pipeline();
+    auto stream = connection.advanced().pipeline();
     if (!stream) {
       return std::unexpected(stream.error());
     }
@@ -398,7 +398,7 @@ weave::Result<void> fixture::pipeline(pg::BlockingConnection &connection)
   }
 
   {
-    auto split = connection.pipeline();
+    auto split = connection.advanced().pipeline();
     if (!split || !split->execute({"SELECT 42"}) || !split->sync()) {
       return std::unexpected(std::make_error_code(std::errc::bad_message));
     }
@@ -429,7 +429,7 @@ weave::Result<void> fixture::pipeline(pg::BlockingConnection &connection)
   }
 
   {
-    auto unstarted = connection.pipeline();
+    auto unstarted = connection.advanced().pipeline();
     if (!unstarted || !unstarted->execute({"SELECT 1"}, {.chunk_rows = 1})) {
       return std::unexpected(std::make_error_code(std::errc::bad_message));
     }

@@ -21,6 +21,8 @@ struct Parser {
   bool streaming = false;
   bool started = false;
   bool got_headers = false;
+  // Stays set when a streamed body read fails, so the transport can no longer carry a response.
+  bool broken = false;
   std::size_t expected = 0;
   std::size_t overhead = 0;
   std::size_t offset = 0;
@@ -251,7 +253,9 @@ Task<std::size_t> read_body(Stream &stream, Parser &parser, std::span<std::byte>
     co_return std::size_t{};
   }
   if (body.empty() && !parser.complete) {
+    parser.broken = true;
     co_await receive(stream, parser);
+    parser.broken = false;
   }
   auto count = std::min(buffer.size(), body.size() - parser.offset);
   std::memcpy(buffer.data(), body.data() + parser.offset, count);
@@ -458,12 +462,20 @@ Task<void> serve_messages(Stream &stream, Handler &handler, const ServerOptions 
       };
     }
     bool head = request.method == "HEAD";
-    auto response = co_await handler(request);
+    auto handled = co_await as_result(handler(request));
+    if (handled && !valid_response(*handled, options.limits)) {
+      handled = std::unexpected(std::make_error_code(std::errc::invalid_argument));
+    }
+    if (!handled) {
+      if (parser.broken) {
+        co_await fail(handled.error());
+      }
+      co_await cancellation_point();
+      handled = failed_response(request, handled.error(), options.on_error);
+    }
+    auto &response = *handled;
     if (options.drain.stop_requested()) {
       parser.keep_alive = false;
-    }
-    if (!valid_response(response, options.limits)) {
-      co_await fail(std::errc::invalid_argument);
     }
 
     auto start = "HTTP/1.1 " + std::to_string(response.status) + " \r\n";

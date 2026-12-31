@@ -74,10 +74,10 @@ static weave::Task<void> row_session(pg::Options options)
   Rows retained;
   {
     auto connection = co_await pg::connect(options);
-    co_await connection.start_rows(std::string(row_query));
-    while (auto row = co_await connection.read_row()) {
+    co_await connection.advanced().start_rows(std::string(row_query));
+    while (auto row = co_await connection.advanced().read_row()) {
       if (!retained.column) {
-        retained.column = connection.row_columns()[1].name;
+        retained.column = connection.advanced().row_columns()[1].name;
       }
       retained.accept(std::move(*row));
     }
@@ -85,7 +85,7 @@ static weave::Task<void> row_session(pg::Options options)
     auto recovered = co_await connection.query("SELECT 1");
     check(recovered.size() == 1);
     memory_test::inspect(recovered.front());
-    co_await connection.reset(options);
+    co_await connection.advanced().reset(options);
     co_await connection.disconnect();
   }
   retained.verify();
@@ -97,15 +97,15 @@ static void row_blocking(pg::Options options)
   {
     auto connection = pg::BlockingConnection::connect(options);
     check(connection.has_value());
-    check(connection->start_rows(std::string(row_query)).has_value());
+    check(connection->advanced().start_rows(std::string(row_query)).has_value());
     for (;;) {
-      auto next = connection->read_row();
+      auto next = connection->advanced().read_row();
       check(next.has_value());
       if (!*next) {
         break;
       }
       if (!retained.column) {
-        retained.column = connection->row_columns()[1].name;
+        retained.column = connection->advanced().row_columns()[1].name;
       }
       retained.accept(std::move(**next));
     }
@@ -113,7 +113,7 @@ static void row_blocking(pg::Options options)
     auto recovered = connection->query("SELECT 1");
     check(recovered && recovered->size() == 1);
     memory_test::inspect(recovered->front());
-    check(connection->reset(options).has_value());
+    check(connection->advanced().reset(options).has_value());
     check(connection->disconnect().has_value());
   }
   retained.verify();
@@ -161,23 +161,23 @@ static weave::Task<void> replication_session(pg::Options options)
     auto system = co_await connection.query("IDENTIFY_SYSTEM");
     identity(system);
     auto lsn = std::string(system.front().rows.front()[2].bytes());
-    auto format = co_await connection.start_copy("START_REPLICATION PHYSICAL " + lsn);
+    auto format = co_await connection.advanced().start_copy("START_REPLICATION PHYSICAL " + lsn);
     check(format.direction == pg::CopyDirection::both);
     auto message = feedback();
-    co_await connection.write_copy(message);
-    auto received = co_await connection.read_copy();
+    co_await connection.advanced().write_copy(message);
+    auto received = co_await connection.advanced().read_copy();
     check(received && !received->empty());
     check(received->front() == std::byte{'k'} || received->front() == std::byte{'w'});
-    co_await connection.finish_copy_send();
-    while (co_await connection.read_copy()) {
+    co_await connection.advanced().finish_copy_send();
+    while (co_await connection.advanced().read_copy()) {
     }
-    last = co_await connection.end_copy();
-    auto results = connection.copy_results();
+    last = co_await connection.advanced().end_copy();
+    auto results = connection.advanced().copy_results();
     check(results.has_value());
     retained = std::move(*results);
     completion(retained, last);
     identity(co_await connection.query("IDENTIFY_SYSTEM"));
-    co_await connection.reset(options);
+    co_await connection.advanced().reset(options);
     co_await connection.disconnect();
   }
   completion(retained, last);
@@ -202,24 +202,24 @@ static void replication_blocking(pg::Options options)
     check(system.has_value());
     identity(*system);
     auto lsn = std::string(system->front().rows.front()[2].bytes());
-    auto format = connection->start_copy("START_REPLICATION PHYSICAL " + lsn);
+    auto format = connection->advanced().start_copy("START_REPLICATION PHYSICAL " + lsn);
     check(format && format->direction == pg::CopyDirection::both);
     auto message = feedback();
-    check(connection->write_copy(message).has_value());
-    auto received = connection->read_copy();
+    check(connection->advanced().write_copy(message).has_value());
+    auto received = connection->advanced().read_copy();
     check(received && *received && !(**received).empty());
-    check(connection->finish_copy_send().has_value());
-    auto finished = connection->end_copy();
+    check(connection->advanced().finish_copy_send().has_value());
+    auto finished = connection->advanced().end_copy();
     check(finished.has_value());
     last = std::move(*finished);
-    auto results = connection->copy_results();
+    auto results = connection->advanced().copy_results();
     check(results.has_value());
     retained = std::move(*results);
     completion(retained, last);
     auto reusable = connection->query("IDENTIFY_SYSTEM");
     check(reusable.has_value());
     identity(*reusable);
-    check(connection->reset(options).has_value());
+    check(connection->advanced().reset(options).has_value());
     check(connection->disconnect().has_value());
   }
   completion(retained, last);

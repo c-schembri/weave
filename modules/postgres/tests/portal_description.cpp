@@ -37,28 +37,28 @@ static void columns(const pg::ResultSet &result)
 static weave::Task<void> exercise(weave::Context &ctx, pg::Options options, std::string mode)
 {
   auto connection = co_await pg::connect(options);
-  auto invalid = co_await weave::as_result(connection.describe_portal(std::string{"bad\0name", 8}));
+  auto invalid = co_await weave::as_result(connection.advanced().describe_portal(std::string{"bad\0name", 8}));
   check(!invalid && invalid.error() == std::errc::invalid_argument && connection.open());
-  auto large = co_await weave::as_result(connection.describe_portal(std::string(1024, 'p')));
+  auto large = co_await weave::as_result(connection.advanced().describe_portal(std::string(1024, 'p')));
   check(!large && large.error() == pg::Error::resource_limit && connection.open());
   {
-    auto dropped = connection.describe_portal("must_not_send");
-    auto blocked = co_await weave::as_result(connection.reset(options));
+    auto dropped = connection.advanced().describe_portal("must_not_send");
+    auto blocked = co_await weave::as_result(connection.advanced().reset(options));
     check(!blocked && blocked.error() == pg::Error::busy && connection.open());
-    auto info = connection.info();
+    auto info = connection.advanced().info();
     check(!info && info.error() == pg::Error::busy);
   }
   {
-    auto pipeline = connection.pipeline();
+    auto pipeline = connection.advanced().pipeline();
     check(pipeline.has_value());
-    auto blocked = co_await weave::as_result(connection.describe_portal("must_not_send"));
+    auto blocked = co_await weave::as_result(connection.advanced().describe_portal("must_not_send"));
     check(!blocked && blocked.error() == pg::Error::busy && connection.open());
     check(pipeline->finish().has_value());
   }
 
   if (mode == "cancel") {
     weave::Channel<int> markers{1};
-    check(connection
+    check(connection.advanced()
         .on_notice([&](const pg::Diagnostic &notice) noexcept {
           if (notice.message() == "PENDING") {
             int marker = 1;
@@ -67,7 +67,7 @@ static weave::Task<void> exercise(weave::Context &ctx, pg::Options options, std:
         })
         .has_value());
     weave::CancelSource cancellation;
-    auto job = ctx.spawn(connection.describe_portal("probe"), {.cancel = cancellation.token()});
+    auto job = ctx.spawn(connection.advanced().describe_portal("probe"), {.cancel = cancellation.token()});
     check(job.has_value());
     check(co_await markers.receive() == 1);
     while (ctx.metrics().submitted == ctx.metrics().completed) {
@@ -85,7 +85,7 @@ static weave::Task<void> exercise(weave::Context &ctx, pg::Options options, std:
     co_return;
   }
 
-  auto result = co_await weave::as_result(connection.describe_portal("probe"));
+  auto result = co_await weave::as_result(connection.advanced().describe_portal("probe"));
   if (mode == "sql_error") {
     check(!result && pg::sqlstate(result.error()) == "34000" && connection.open());
     check(connection.last_error().sqlstate() == "34000");
@@ -102,13 +102,13 @@ static weave::Task<void> exercise(weave::Context &ctx, pg::Options options, std:
   check(result.has_value());
   columns(*result);
   auto retained = *result;
-  auto empty = co_await connection.describe_portal("");
+  auto empty = co_await connection.advanced().describe_portal("");
   check(empty.columns.empty() && empty.rows.empty() && empty.parameter_types.empty() && empty.command.empty());
   auto reusable = co_await connection.query("NOOP");
   check(reusable.size() == 1 && reusable[0].command == "SELECT 1");
   co_await connection.disconnect();
   columns(retained);
-  auto closed = co_await weave::as_result(connection.describe_portal("probe"));
+  auto closed = co_await weave::as_result(connection.advanced().describe_portal("probe"));
   check(!closed && closed.error() == pg::Error::closed);
 }
 
@@ -116,12 +116,12 @@ static weave::Result<void> blocking(pg::Options options)
 {
   auto connection = pg::BlockingConnection::connect(options);
   check(connection.has_value());
-  auto invalid = connection->describe_portal(std::string{"bad\0name", 8});
+  auto invalid = connection->advanced().describe_portal(std::string{"bad\0name", 8});
   check(!invalid && invalid.error() == std::errc::invalid_argument);
-  auto result = connection->describe_portal("probe");
+  auto result = connection->advanced().describe_portal("probe");
   check(result.has_value());
   columns(*result);
-  auto empty = connection->describe_portal("");
+  auto empty = connection->advanced().describe_portal("");
   check(empty && empty->columns.empty() && empty->parameter_types.empty());
   auto reusable = connection->query("NOOP");
   check(reusable && reusable->size() == 1);

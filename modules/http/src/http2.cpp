@@ -67,6 +67,7 @@ struct Session {
   std::chrono::steady_clock::time_point opening = std::chrono::steady_clock::time_point::max();
   std::chrono::steady_clock::time_point progress = std::chrono::steady_clock::now();
   CancelToken drain;
+  const ErrorObserver *on_error = nullptr;
   bool draining = false;
   bool goaway = false;
   bool closing = false;
@@ -634,10 +635,23 @@ Task<void> respond(Session &session, i32 id, Exchange &item, Handler &handler)
     };
   }
   bool head = request.method == "HEAD";
-  auto response = co_await handler(request);
-  if (!valid_response(response, session.limits)) {
-    co_await fail(std::errc::invalid_argument);
+  auto handled = co_await as_result(handler(request));
+  if (handled && !valid_response(*handled, session.limits)) {
+    handled = std::unexpected(std::make_error_code(std::errc::invalid_argument));
   }
+  if (!handled) {
+    co_await cancellation_point();
+    bool broken = false;
+    {
+      std::lock_guard lock(session.mutex);
+      broken = item.closed || item.error;
+    }
+    if (broken) {
+      co_await fail(handled.error());
+    }
+    handled = failed_response(request, handled.error(), *session.on_error);
+  }
+  auto &response = *handled;
 
   Submission submission;
   auto status = std::to_string(response.status);
@@ -1068,6 +1082,7 @@ Task<void> serve2(Stream &stream, Handler &handler, const ServerOptions &options
   session.header_timeout = options.header_timeout;
   session.body_timeout = options.body_timeout;
   session.drain = options.drain;
+  session.on_error = &options.on_error;
   session.idle_timeout = options.idle_timeout;
   session.opening = read_deadline(options.header_timeout);
   auto serving = run(session, stream, &handler);

@@ -25,10 +25,10 @@
 static weave::Task<void> cancel_query(weave::pg::Connection &connection)
 {
   for (unsigned attempt = 0; attempt < 200; ++attempt) {
-    auto notices = connection.take_notices();
+    auto notices = connection.advanced().take_notices();
     for (const auto &notice : notices) {
       if (notice.message() == "weave_cancel_ready") {
-        co_await connection.request_cancel();
+        co_await connection.advanced().request_cancel();
         co_return;
       }
     }
@@ -55,28 +55,28 @@ static weave::Task<void> functions_and_encoding(weave::pg::Connection &connectio
   }
 
   std::vector<weave::pg::Parameter> parameters{{"40"}, {"2"}};
-  auto answer = co_await connection.call_function(*function, parameters);
+  auto answer = co_await connection.advanced().call_function(*function, parameters);
   if (answer.binary_integer<weave::i32>() != 42) {
     co_await weave::fail(std::errc::bad_message);
   }
 
-  auto text_answer = co_await connection.call_function(*function, parameters, weave::pg::Format::text);
+  auto text_answer = co_await connection.advanced().call_function(*function, parameters, weave::pg::Format::text);
   if (text_answer.integer<int>() != 42) {
     co_await weave::fail(std::errc::bad_message);
   }
   parameters.front().data.reset();
-  if (!(co_await connection.call_function(*function, parameters)).is_null()) {
+  if (!(co_await connection.advanced().call_function(*function, parameters)).is_null()) {
     co_await weave::fail(std::errc::bad_message);
   }
 
-  auto invalid = co_await weave::as_result(connection.call_function(0xffffffff));
+  auto invalid = co_await weave::as_result(connection.advanced().call_function(0xffffffff));
   if (invalid || weave::pg::sqlstate(invalid.error()) != "42883" || !connection.open()) {
     co_await weave::fail(std::errc::bad_message);
   }
 
   std::string text = "'\\; SELECT 1; --";
-  auto literal = connection.escape_literal(text);
-  auto identifier = connection.escape_identifier("a\" b");
+  auto literal = connection.advanced().escape_literal(text);
+  auto identifier = connection.advanced().escape_identifier("a\" b");
   if (!literal || !identifier) {
     co_await weave::fail(std::errc::bad_message);
   }
@@ -91,18 +91,18 @@ static weave::Task<void> functions_and_encoding(weave::pg::Connection &connectio
   }
 
   co_await connection.query("SET standard_conforming_strings=on; SET client_encoding=LATIN1");
-  if (connection.client_encoding() != weave::pg::Encoding::latin1 || !connection.escape_literal("\xe9") ||
-    !connection.escape_identifier("hello")) {
+  if (connection.advanced().client_encoding() != weave::pg::Encoding::latin1 ||
+    !connection.advanced().escape_literal("\xe9") || !connection.advanced().escape_identifier("hello")) {
     co_await weave::fail(std::errc::bad_message);
   }
-  co_await connection.set_client_encoding(weave::pg::Encoding::utf8);
+  co_await connection.advanced().set_client_encoding(weave::pg::Encoding::utf8);
 
   const std::array bytes{std::byte{0}, std::byte{255}, std::byte{'\\'}, std::byte{'\''}};
   auto encoded = weave::pg::encode_bytea(bytes);
   if (!encoded) {
     co_await weave::fail(encoded.error());
   }
-  auto escaped = connection.escape_literal(*encoded);
+  auto escaped = connection.advanced().escape_literal(*encoded);
   if (!escaped) {
     co_await weave::fail(escaped.error());
   }
@@ -155,7 +155,8 @@ static weave::Task<void> parsed_options(const weave::pg::Options &profile, const
     co_await weave::fail(options.error());
   }
   auto connection = co_await weave::pg::connect(*options);
-  if (connection.client_encoding() != weave::pg::Encoding::latin1 || !connection.escape_literal("text")) {
+  if (connection.advanced().client_encoding() != weave::pg::Encoding::latin1 ||
+    !connection.advanced().escape_literal("text")) {
     co_await weave::fail(std::errc::bad_message);
   }
   auto result = co_await connection.query("SELECT current_setting('application_name'), 42");
@@ -164,10 +165,10 @@ static weave::Task<void> parsed_options(const weave::pg::Options &profile, const
     co_await weave::fail(std::errc::bad_message);
   }
 
-  auto process = connection.backend_process();
-  co_await connection.reset(*options);
-  auto encoding = connection.parameter("client_encoding");
-  if (connection.backend_process() == process || !encoding || *encoding != "LATIN1") {
+  auto process = connection.advanced().backend_process();
+  co_await connection.advanced().reset(*options);
+  auto encoding = connection.advanced().parameter("client_encoding");
+  if (connection.advanced().backend_process() == process || !encoding || *encoding != "LATIN1") {
     co_await weave::fail(std::errc::bad_message);
   }
   co_await connection.disconnect();
@@ -227,9 +228,9 @@ static weave::Task<void> loaded_options(const weave::pg::Options &profile, const
     result.front().rows.front()[2].integer<int>() != 42) {
     co_await weave::fail(std::errc::bad_message);
   }
-  auto process = connection.backend_process();
-  co_await connection.reset(*options);
-  if (connection.backend_process() == process) {
+  auto process = connection.advanced().backend_process();
+  co_await connection.advanced().reset(*options);
+  if (connection.advanced().backend_process() == process) {
     co_await weave::fail(std::errc::bad_message);
   }
   co_await connection.disconnect();
@@ -317,7 +318,7 @@ struct LiveNotices {
 static weave::Task<void> notice_policies(weave::pg::Connection &connection, weave::pg::Options options)
 {
   auto observed = std::make_shared<LiveNotices>();
-  auto previous = connection.on_notice([observed](const weave::pg::Diagnostic &notice) noexcept {
+  auto previous = connection.advanced().on_notice([observed](const weave::pg::Diagnostic &notice) noexcept {
     observed->values.push_back(notice);
   });
   if (!previous) {
@@ -331,18 +332,18 @@ static weave::Task<void> notice_policies(weave::pg::Connection &connection, weav
     co_await weave::fail(std::errc::bad_message);
   }
 
-  co_await connection.reset(std::move(options));
+  co_await connection.advanced().reset(std::move(options));
   co_await connection.query(notices);
-  if (observed->values.size() != 4 || !connection.take_notices().empty()) {
+  if (observed->values.size() != 4 || !connection.advanced().take_notices().empty()) {
     co_await weave::fail(std::errc::bad_message);
   }
 
-  auto restored = connection.on_notice(std::move(*previous));
+  auto restored = connection.advanced().on_notice(std::move(*previous));
   if (!restored) {
     co_await weave::fail(restored.error());
   }
   co_await connection.query(notices);
-  auto queued = connection.take_notices();
+  auto queued = connection.advanced().take_notices();
   if (queued.size() != 2 || queued.front().message() != "weave_notice" || observed->values.size() != 4) {
     co_await weave::fail(std::errc::bad_message);
   }
@@ -423,7 +424,7 @@ static weave::Task<void> probe(weave::pg::Options options, std::size_t client = 
 
   std::vector<weave::u32> types{23};
   co_await connection.prepare("answer", "SELECT $1 + 1", types);
-  auto described = co_await connection.describe("answer");
+  auto described = co_await connection.advanced().describe("answer");
   if (described.parameter_types != types || described.columns.size() != 1) {
     co_await weave::fail(std::errc::bad_message);
   }
@@ -462,25 +463,25 @@ static weave::Task<void> probe(weave::pg::Options options, std::size_t client = 
 
   progress.enter("COPY");
   co_await connection.query("CREATE TEMP TABLE sample (value int, text text)");
-  co_await connection.start_copy("COPY sample FROM STDIN");
+  co_await connection.advanced().start_copy("COPY sample FROM STDIN");
   std::string data = "1\tfirst\n2\tsecond\n";
-  co_await connection.write_copy(std::as_bytes(std::span{data.data(), data.size()}));
-  auto copied = co_await connection.end_copy();
+  co_await connection.advanced().write_copy(std::as_bytes(std::span{data.data(), data.size()}));
+  auto copied = co_await connection.advanced().end_copy();
   if (copied.command != "COPY 2") {
     co_await weave::fail(std::errc::bad_message);
   }
 
-  co_await connection.start_copy("COPY sample TO STDOUT");
+  co_await connection.advanced().start_copy("COPY sample TO STDOUT");
   std::string output;
-  while (auto chunk = co_await connection.read_copy()) {
+  while (auto chunk = co_await connection.advanced().read_copy()) {
     output.append(reinterpret_cast<const char *>(chunk->data()), chunk->size());
   }
-  if (output != data || connection.copy_result()->command != "COPY 2") {
+  if (output != data || connection.advanced().copy_result()->command != "COPY 2") {
     co_await weave::fail(std::errc::bad_message);
   }
 
-  co_await connection.start_copy("COPY sample FROM STDIN");
-  auto failed_copy = co_await weave::as_result(connection.end_copy("client aborted"));
+  co_await connection.advanced().start_copy("COPY sample FROM STDIN");
+  auto failed_copy = co_await weave::as_result(connection.advanced().end_copy("client aborted"));
   if (failed_copy || weave::pg::sqlstate(failed_copy.error()) != "57014" || !connection.open()) {
     co_await weave::fail(std::errc::bad_message);
   }
@@ -489,11 +490,11 @@ static weave::Task<void> probe(weave::pg::Options options, std::size_t client = 
   co_await weave::timeout(std::chrono::seconds{5}, weave::when_all(slow_query(connection), cancel_query(connection)));
   co_await connection.query("SELECT 1");
   progress.enter("rows");
-  co_await connection.start_rows("SELECT i FROM generate_series(1, 1024) i");
+  co_await connection.advanced().start_rows("SELECT i FROM generate_series(1, 1024) i");
   int expected = 1;
-  while (auto row = co_await connection.read_row()) {
+  while (auto row = co_await connection.advanced().read_row()) {
     auto value = row->front().integer<int>();
-    if (!value || *value != expected++ || connection.row_columns().front().type != 23) {
+    if (!value || *value != expected++ || connection.advanced().row_columns().front().type != 23) {
       co_await weave::fail(std::errc::bad_message);
     }
   }
@@ -503,10 +504,10 @@ static weave::Task<void> probe(weave::pg::Options options, std::size_t client = 
 
   progress.enter("portal");
   co_await connection.query("BEGIN");
-  co_await connection.open_portal("chunks", "SELECT i FROM generate_series(1, 257) i");
+  co_await connection.advanced().open_portal("chunks", "SELECT i FROM generate_series(1, 257) i");
   expected = 1;
   for (;;) {
-    auto chunk = co_await connection.fetch("chunks", 64);
+    auto chunk = co_await connection.advanced().fetch("chunks", 64);
     for (const auto &row : chunk.rows) {
       auto value = row.front().integer<int>();
       if (!value || *value != expected++) {
@@ -520,7 +521,7 @@ static weave::Task<void> probe(weave::pg::Options options, std::size_t client = 
   if (expected != 258) {
     co_await weave::fail(std::errc::bad_message);
   }
-  co_await connection.close_portal("chunks");
+  co_await connection.advanced().close_portal("chunks");
   co_await connection.query("COMMIT");
 
   progress.enter("disconnect");
@@ -617,17 +618,17 @@ static weave::Task<void> connection_options(
   auto connection = co_await pg::connect(options);
   {
     auto pending = connection.query("SELECT 42");
-    auto rejected = co_await weave::as_result(connection.reset(options));
+    auto rejected = co_await weave::as_result(connection.advanced().reset(options));
     if (rejected || rejected.error() != pg::make_error_code(pg::Error::busy) || !connection.open()) {
       co_await weave::fail(std::errc::bad_message);
     }
   }
-  co_await connection.reset(options);
-  auto process = connection.backend_process();
+  co_await connection.advanced().reset(options);
+  auto process = connection.advanced().backend_process();
   co_await connection.prepare("old", "SELECT 42");
   co_await connection.query("BEGIN; CREATE TEMP TABLE old_session(value int)");
-  co_await connection.reset(options);
-  if (!connection.open() || connection.backend_process() == process ||
+  co_await connection.advanced().reset(options);
+  if (!connection.open() || connection.advanced().backend_process() == process ||
     connection.transaction() != pg::Transaction::idle) {
     co_await weave::fail(std::errc::bad_message);
   }
@@ -642,7 +643,7 @@ static weave::Task<void> connection_options(
 
   auto invalid = options;
   invalid.hosts.front().port = 0;
-  auto rejected = co_await weave::as_result(connection.reset(invalid));
+  auto rejected = co_await weave::as_result(connection.advanced().reset(invalid));
   if (rejected || rejected.error() != std::errc::invalid_argument || !connection.open()) {
     co_await weave::fail(std::errc::bad_message);
   }
@@ -652,7 +653,7 @@ static weave::Task<void> connection_options(
     co_await weave::fail(query.error());
   }
   co_await weave::sleep_for(std::chrono::milliseconds{20});
-  auto busy = co_await weave::as_result(connection.reset(options));
+  auto busy = co_await weave::as_result(connection.advanced().reset(options));
   if (busy || busy.error() != pg::make_error_code(pg::Error::busy)) {
     co_await weave::fail(std::errc::bad_message);
   }
@@ -661,14 +662,14 @@ static weave::Task<void> connection_options(
   auto bad_password = options;
   bad_password.password = "intentionally_incorrect_password";
   pg::Diagnostic diagnostic;
-  auto failed = co_await weave::as_result(connection.reset(bad_password, diagnostic));
+  auto failed = co_await weave::as_result(connection.advanced().reset(bad_password, diagnostic));
   if (failed || pg::sqlstate(failed.error()) != "28P01" || diagnostic.sqlstate() != "28P01" ||
     connection.last_error().sqlstate() != "28P01" || connection.open()) {
     co_await weave::fail(std::errc::bad_message);
   }
-  co_await connection.reset(options);
+  co_await connection.advanced().reset(options);
   co_await connection.disconnect();
-  co_await connection.reset(options);
+  co_await connection.advanced().reset(options);
   co_await connection.disconnect();
 
   const std::array accepted{
@@ -772,7 +773,7 @@ static weave::Task<void> balanced_connections(
     if (rows.front().rows.front().front().bytes() != (expect_standby ? "t" : "f")) {
       co_await weave::fail(std::errc::bad_message);
     }
-    co_await connection.reset(options);
+    co_await connection.advanced().reset(options);
     co_await connection.disconnect();
   }
 
@@ -808,7 +809,7 @@ static weave::Result<void> balanced_blocking(
   }
 
   options.target_session = pg::TargetSession::primary;
-  if (auto reset = connection->reset(options); !reset) {
+  if (auto reset = connection->advanced().reset(options); !reset) {
     return reset;
   }
   rows = connection->query("SELECT pg_catalog.pg_is_in_recovery()");
@@ -839,10 +840,10 @@ static weave::Result<void> blocking(weave::pg::Options options, const std::files
     return std::unexpected(std::make_error_code(std::errc::bad_message));
   }
 
-  auto encoding = connection->parameter("client_encoding");
-  if (!connection->open() || connection->backend_process() == 0 || !encoding || *encoding != "UTF8" ||
-    connection->transaction() != weave::pg::Transaction::idle || !connection->escape_literal("'\\") ||
-    !connection->escape_identifier("a\"b")) {
+  auto encoding = connection->advanced().parameter("client_encoding");
+  if (!connection->open() || connection->advanced().backend_process() == 0 || !encoding || *encoding != "UTF8" ||
+    connection->transaction() != weave::pg::Transaction::idle || !connection->advanced().escape_literal("'\\") ||
+    !connection->advanced().escape_identifier("a\"b")) {
     return std::unexpected(std::make_error_code(std::errc::bad_message));
   }
 
@@ -856,7 +857,7 @@ static weave::Result<void> blocking(weave::pg::Options options, const std::files
   }
 
   std::vector<weave::pg::Parameter> parameters{{"40"}, {"2"}};
-  auto answer = connection->call_function(*function, parameters);
+  auto answer = connection->advanced().call_function(*function, parameters);
   if (!answer || answer->binary_integer<weave::i32>() != 42) {
     return std::unexpected(std::make_error_code(std::errc::bad_message));
   }
@@ -886,13 +887,13 @@ static weave::Result<void> blocking(weave::pg::Options options, const std::files
     return std::unexpected(transaction.error());
   }
 
-  auto cancellation = connection->cancel_handle();
+  auto cancellation = connection->advanced().cancel_handle();
   if (!cancellation) {
     return std::unexpected(cancellation.error());
   }
 
   std::error_code cancel_error;
-  auto process = connection->backend_process();
+  auto process = connection->advanced().backend_process();
   std::jthread cancel([handle = *cancellation, options, process, &cancel_error] {
     auto observer_options = options;
     observer_options.connect_timeout = std::chrono::seconds{2};
@@ -930,10 +931,10 @@ static weave::Result<void> blocking(weave::pg::Options options, const std::files
     return std::unexpected(std::make_error_code(std::errc::bad_message));
   }
 
-  if (auto reset = connection->reset(options); !reset) {
+  if (auto reset = connection->advanced().reset(options); !reset) {
     return std::unexpected(reset.error());
   }
-  if (!connection->open() || connection->backend_process() == process) {
+  if (!connection->open() || connection->advanced().backend_process() == process) {
     return std::unexpected(std::make_error_code(std::errc::bad_message));
   }
   return connection->disconnect();

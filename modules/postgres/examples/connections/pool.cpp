@@ -6,15 +6,9 @@ namespace pg = weave::pg;
 
 static weave::Task<void> query(pg::Pool &pool)
 {
-  auto db = co_await pool.acquire();
-  auto result = co_await db->execute_borrowed("SELECT pg_backend_pid() AS session");
-
-  for (const auto &row : result.rows) {
-    auto session = co_await row["session"].unwrap_as<int>();
-
-    WEAVE_LOG_INFO("Session {}", session);
-  }
-  // The lease returns to the pool at scope exit; do not finish the connection.
+  // Borrows a connection and returns it.
+  auto session = co_await pool.scalar<int>("SELECT pg_backend_pid()");
+  WEAVE_LOG_INFO("Session {}", session);
 }
 
 static weave::Task<void> example(pg::Options options)

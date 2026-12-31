@@ -24,6 +24,12 @@ For the shared database code, pools, migrations and JSON. Read the [general rule
 - PostgreSQL and MySQL offer the same helpers: `params`, variadic `execute` and `stream`, `query_one`,
   `query_optional`, `query_all`, `scalar`, `transaction` and `unwrap_as`. Streams yield `db::NextRow`. Decoded
   results own their data. Values are always bound, never put into the SQL.
+- Pools offer `execute`, `query_one`, `query_optional`, `query_all` and `scalar` too, each on its own lease, and
+  `transaction(pool, body)`. Redis pools offer the everyday commands. Those Tasks own their inputs and keep the pool's
+  state alive. Leave anything that needs session state to `acquire()`.
+- `connect`, `Pool::create` and `BlockingConnection::connect` take a `db::ConnectionUrl` in every driver. A null or empty
+  URL is an error. MySQL and Redis parse strictly: decode percent signs, reject unknown options, and keep passwords and
+  the URL itself out of errors.
 - `transaction(connection, body)` owns its body through cleanup, commits only on success and returns the body's
   error unchanged, with its server diagnostic.
   - Rollback is shielded from cancellation and limited in time. If it fails, the session closes.

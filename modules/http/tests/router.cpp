@@ -197,6 +197,102 @@ TEST_CASE("Routing, parameters, middleware and POST use the same API over HTTP/1
   }
 }
 
+static Task<http::Response> refuse(http::Request &request)
+{
+  if (request.path() == "/refuse") {
+    co_await fail(http::status_error(404));
+  }
+  co_return http::text("unexpected");
+}
+
+static Task<http::Response> collapse(http::Request &)
+{
+  co_return std::unexpected(std::make_error_code(std::errc::io_error));
+}
+
+static Task<http::Response> malformed(http::Request &)
+{
+  http::Response response;
+  response.headers.push_back({"bad name", "x"});
+  co_return response;
+}
+
+static Task<http::Response> echo_method(http::Request &request)
+{
+  co_return http::text(request.method);
+}
+
+static Task<void> provoke(http::ClientOptions options)
+{
+  auto client = co_await http::Client::create(std::move(options));
+  // One connection carries every request, so each failure must leave it usable.
+  auto refused = co_await client.get("/refuse");
+  CHECK(refused.status == 404);
+  CHECK(refused.body == "Not Found\n");
+  auto broken = co_await client.get("/collapse");
+  CHECK(broken.status == 500);
+  CHECK(broken.body == "Internal Server Error\n");
+  CHECK((co_await client.post("/malformed", "body")).status == 500);
+
+  for (const auto *method : {"PUT", "PATCH", "DELETE"}) {
+    http::Request request;
+    request.method = method;
+    request.target = "/items/1";
+    auto response = co_await client.request(std::move(request));
+    CHECK(response.status == 200);
+    CHECK(response.body == method);
+  }
+  co_await client.close();
+}
+
+TEST_CASE("A failing handler answers with a status, hides the reason and keeps the connection")
+{
+  auto error = http::status_error(404);
+  CHECK(error.message() == "HTTP 404 Not Found");
+  auto ctx = Context::create();
+  REQUIRE(bool(ctx));
+  if (!ctx) {
+    return;
+  }
+
+  constexpr http::Version versions[] = {http::Version::http1, http::Version::http2};
+  for (auto version : versions) {
+    INFO("version=" << static_cast<int>(version));
+    http::Router router;
+    router.get("/refuse", refuse).get("/collapse", collapse).post("/malformed", malformed);
+    router.put("/items/:id", echo_method).patch("/items/:id", echo_method).del("/items/:id", echo_method);
+    auto listener = tcp::listen(*ctx, "127.0.0.1", 0);
+    REQUIRE(bool(listener));
+    if (!listener) {
+      return;
+    }
+
+    std::vector<std::error_code> seen;
+    http::ServerOptions server;
+    server.version = version;
+    server.on_error = [&](std::error_code failure) {
+      seen.push_back(failure);
+    };
+    auto serve = [&]() -> Task<void> {
+      auto socket = co_await listener->accept({.no_delay = true});
+      co_await http::serve_connection(std::move(socket), std::move(router), server);
+    };
+    http::ClientOptions options;
+    options.base_url = "http://127.0.0.1:" + std::to_string(listener->local_port());
+    options.version = version;
+    auto result = ctx->run(timeout(5s, when_all(serve(), provoke(std::move(options)))));
+    if (!result) {
+      FAIL_CHECK(result.error().message());
+    }
+    // A 4xx is the client's fault, so only the server's own failures are reported.
+    REQUIRE(seen.size() == 2);
+    if (seen.size() == 2) {
+      CHECK(seen[0] == std::errc::io_error);
+      CHECK(seen[1] == std::errc::invalid_argument);
+    }
+  }
+}
+
 static Task<void> submit_once(std::string url)
 {
   http::Headers headers{{"X-Key", "test"}};
@@ -248,6 +344,13 @@ static Task<http::Response> save_user(http::Request &request)
   co_return std::move(*response);
 }
 
+static Task<http::Response> rename_user(http::Request &request)
+{
+  auto user = co_await http::unwrap_json<User>(request);
+  user.name += "!";
+  co_return http::json(user, 201);
+}
+
 static Task<void> send_user(http::ClientOptions options)
 {
   auto client = co_await http::Client::create(std::move(options));
@@ -269,6 +372,13 @@ static Task<void> send_user(http::ClientOptions options)
   if (!rejected) {
     CHECK(rejected.error() == std::errc::invalid_argument);
   }
+
+  auto renamed = co_await http::post_json(client, "/rename", User{"Ada"});
+  CHECK(renamed.status == 201);
+  CHECK((co_await http::unwrap_json<User>(renamed)).name == "Ada!");
+  auto invalid = co_await client.post("/rename", "{");
+  CHECK(invalid.status == 400);
+  CHECK(invalid.body == "Bad Request\n");
   co_await client.close();
 }
 
@@ -295,7 +405,7 @@ TEST_CASE("Glaze JSON is captured before suspension and decoding retains native 
     return;
   }
   http::Router router;
-  router.post("/users", save_user);
+  router.post("/users", save_user).post("/rename", rename_user);
   http::ClientOptions options;
   options.base_url = "http://127.0.0.1:" + std::to_string(listener->local_port());
   options.version = http::Version::http2;

@@ -1,9 +1,16 @@
 #include <weave>
 #include <cstdlib>
-#include <string_view>
 
-static weave::Task<void> example(weave::redis::SentinelOptions options)
+static weave::Task<void> example(std::string service)
 {
+  // Sentinel and the data server have separate logins. The data server's address comes from Sentinel.
+  auto sentinel = co_await weave::unwrap(weave::redis::Options::parse(std::getenv("REDIS_SENTINEL_URL")));
+  auto connection = co_await weave::unwrap(weave::redis::Options::parse(std::getenv("REDIS_URL")));
+  weave::redis::SentinelOptions options{
+    .sentinels = {{sentinel.host, sentinel.port}},
+    .service = std::move(service),
+    .sentinel = sentinel,
+    .connection = connection};
   auto db = co_await weave::redis::Sentinel::connect(std::move(options));
   const std::string key = "weave:example:sentinel:recipient";
   co_await db.set(key, "Ada");
@@ -17,26 +24,6 @@ static weave::Task<void> example(weave::redis::SentinelOptions options)
 
 int main(int argc, char **argv)
 {
-  auto port = weave::parse_port(argc >= 2 ? argv[1] : "26379");
-  const bool plaintext = argc == 4 && std::string_view{argv[3]} == "--plaintext";
-  if (!port || argc > 4 || (argc == 4 && !plaintext)) {
-    WEAVE_LOG_ERROR("Usage: redis_sentinel [sentinel-port] [service] [--plaintext]");
-    return EXIT_FAILURE;
-  }
-
-  weave::redis::SentinelOptions options{
-    .sentinels = {{"127.0.0.1", *port}},
-    .service = argc >= 3 ? argv[2] : "shipping"};
-  options.sentinel.plaintext = plaintext;
-  options.connection.plaintext = plaintext;
-  options.sentinel.password = std::getenv("REDIS_SENTINEL_PASSWORD");
-  options.connection.password = std::getenv("REDIS_PASSWORD");
-  if (const auto *user = std::getenv("REDIS_SENTINEL_USER")) {
-    options.sentinel.user = user;
-  }
-  if (const auto *user = std::getenv("REDIS_USER")) {
-    options.connection.user = user;
-  }
-
-  return weave::run_main(weave::timeout(std::chrono::seconds{10}, example(std::move(options))));
+  const std::string service = argc == 2 ? argv[1] : "shipping";
+  return weave::run_main(weave::timeout(std::chrono::seconds{10}, example(service)));
 }

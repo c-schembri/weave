@@ -40,30 +40,30 @@ static weave::Task<void> session(pg::Options options, std::string mode)
   }
 
   check(result.has_value() && report.completed && report.attempts.empty());
-  auto info = result->info();
+  auto info = result->advanced().info();
   check(info.has_value() && info->tls && info->tls->negotiated_protocol == "postgresql");
   check(info->endpoint && info->endpoint->port == options.hosts.front().port);
 
   if (mode == "reset") {
     pg::ConnectionReport reset_report;
-    auto reset = co_await weave::as_result(result->reset(options, reset_report));
+    auto reset = co_await weave::as_result(result->advanced().reset(options, reset_report));
     check(!reset && reset_report.completed && reset_report.attempts.size() == 1 && !result->open());
     check(reset.error() == weave::TlsError::protocol);
-    auto saved = result->configuration();
+    auto saved = result->advanced().configuration();
     check(saved.has_value() && saved->tls_negotiation == pg::TlsNegotiation::direct);
     co_return;
   }
 
   if (mode == "cancel") {
-    auto handle = result->cancel_handle();
+    auto handle = result->advanced().cancel_handle();
     check(handle.has_value());
     auto canceled = co_await weave::as_result(handle->request());
     check(!canceled && result->open());
     check(canceled.error() == weave::TlsError::protocol);
   } else {
-    check(result->authentication_method() == pg::Authentication::oauth);
-    co_await result->reset(options);
-    info = result->info();
+    check(result->advanced().authentication_method() == pg::Authentication::oauth);
+    co_await result->advanced().reset(options);
+    info = result->advanced().info();
     check(info.has_value() && info->tls && info->tls->negotiated_protocol == "postgresql");
   }
 
@@ -82,30 +82,30 @@ static void blocking(pg::Options options, const std::string &mode)
   }
 
   check(result.has_value() && report.completed && report.attempts.empty());
-  auto info = result->info();
+  auto info = result->advanced().info();
   check(info.has_value() && info->tls && info->tls->negotiated_protocol == "postgresql");
   check(info->endpoint && info->endpoint->port == options.hosts.front().port);
 
   if (mode == "reset") {
     pg::ConnectionReport reset_report;
-    auto reset = result->reset(options, reset_report);
+    auto reset = result->advanced().reset(options, reset_report);
     check(!reset && reset_report.completed && reset_report.attempts.size() == 1 && !result->open());
     check(reset.error() == weave::TlsError::protocol);
-    auto saved = result->configuration();
+    auto saved = result->advanced().configuration();
     check(saved.has_value() && saved->tls_negotiation == pg::TlsNegotiation::direct);
     return;
   }
 
   if (mode == "cancel") {
-    auto handle = result->cancel_handle();
+    auto handle = result->advanced().cancel_handle();
     check(handle.has_value());
     auto canceled = handle->request_blocking();
     check(!canceled && result->open());
     check(canceled.error() == weave::TlsError::protocol);
   } else {
-    check(result->authentication_method() == pg::Authentication::oauth);
-    check(result->reset(options).has_value());
-    info = result->info();
+    check(result->advanced().authentication_method() == pg::Authentication::oauth);
+    check(result->advanced().reset(options).has_value());
+    info = result->advanced().info();
     check(info.has_value() && info->tls && info->tls->negotiated_protocol == "postgresql");
   }
 

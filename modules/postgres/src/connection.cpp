@@ -1,4 +1,5 @@
 #include <weave/postgres/connection.hpp>
+#include <weave/database/detail/url.hpp>
 #include "auth.hpp"
 #include "large_object.hpp"
 #include "options.hpp"
@@ -1190,7 +1191,7 @@ Result<void> CancelHandle::request_blocking() const
   return ctx->run(request());
 }
 
-struct Connection::NoticeReceiver {
+struct AdvancedConnection::NoticeReceiver {
   NoticeHandler handler;
   bool invoking = false;
 
@@ -1207,7 +1208,7 @@ struct Connection::NoticeReceiver {
   }
 };
 
-struct Connection::NotificationReceiver {
+struct AdvancedConnection::NotificationReceiver {
   NotificationHandler handler;
   bool invoking = false;
 
@@ -1224,7 +1225,7 @@ struct Connection::NotificationReceiver {
   }
 };
 
-struct Connection::TraceReceiver {
+struct AdvancedConnection::TraceReceiver {
   Trace configuration;
   std::mutex mutex;
   std::atomic<bool> invoking{false};
@@ -1260,12 +1261,12 @@ struct Connection::TraceReceiver {
 
 // Shared by a RowStream and its reads. Holds the session lease until the last row or a failure.
 struct RowStream::State {
-  Connection::Borrow borrow;
+  AdvancedConnection::Borrow borrow;
   std::vector<Column> columns;
   std::error_code failure;
   bool completed = false;
 
-  explicit State(Connection::Borrow owner) noexcept : borrow(std::move(owner))
+  explicit State(AdvancedConnection::Borrow owner) noexcept : borrow(std::move(owner))
   {
   }
 
@@ -1277,7 +1278,7 @@ struct RowStream::State {
   }
 };
 
-struct Connection::Impl {
+struct AdvancedConnection::Impl {
   Transport transport;
   std::unique_ptr<detail::ConnectionEvents> events;
   Options options;
@@ -4334,8 +4335,8 @@ struct Connection::Impl {
 };
 
 struct Exchange::Impl {
-  Connection::Impl *connection;
-  std::optional<Connection::Borrow> lease;
+  AdvancedConnection::Impl *connection;
+  std::optional<AdvancedConnection::Borrow> lease;
   std::atomic<std::size_t> borrowers{0};
   Semaphore send_gate{1};
   std::optional<CopyDirection> direction;
@@ -4353,7 +4354,7 @@ struct Exchange::Impl {
 
   struct Lease {
     Impl *owner;
-    Connection::Impl *connection;
+    AdvancedConnection::Impl *connection;
     u64 generation;
 
     explicit Lease(Impl &state) noexcept : owner(&state), connection(state.connection), generation(state.generation)
@@ -4385,7 +4386,7 @@ struct Exchange::Impl {
     }
   };
 
-  Impl(Connection &owner, RowOptions rows)
+  Impl(AdvancedConnection &owner, RowOptions rows)
       : connection(&owner.state()), lease(std::in_place, owner), chunk_rows(rows.chunk_rows)
   {
   }
@@ -4435,7 +4436,7 @@ struct Exchange::Impl {
       co_await fail(Error::closed);
     }
 
-    Connection::Impl::Guard guard{*connection};
+    AdvancedConnection::Impl::Guard guard{*connection};
     if (auto status = guard.acquire(); !status) {
       co_await fail(status.error());
     }
@@ -4663,7 +4664,7 @@ struct Exchange::Impl {
       co_await fail(std::errc::invalid_argument);
     }
 
-    Connection::Impl::Guard guard{*connection};
+    AdvancedConnection::Impl::Guard guard{*connection};
     guard.sender = true;
     if (auto status = guard.acquire(); !status) {
       co_await fail(status.error());
@@ -4736,7 +4737,7 @@ Result<void> Exchange::finish()
   return {};
 }
 
-Task<Exchange> Connection::begin_exchange(std::string sql, RowOptions rows, [[maybe_unused]] Borrow borrow)
+Task<Exchange> AdvancedConnection::begin_exchange(std::string sql, RowOptions rows, [[maybe_unused]] Borrow borrow)
 {
   co_await cancellation_point();
   auto &connection = state();
@@ -4758,7 +4759,7 @@ Task<Exchange> Connection::begin_exchange(std::string sql, RowOptions rows, [[ma
     co_await fail(Error::resource_limit);
   }
 
-  Connection::Impl::Guard guard{connection};
+  AdvancedConnection::Impl::Guard guard{connection};
   if (auto status = guard.acquire(); !status) {
     co_await fail(status.error());
   }
@@ -4773,17 +4774,17 @@ Task<Exchange> Connection::begin_exchange(std::string sql, RowOptions rows, [[ma
   co_return Exchange{std::move(exchange)};
 }
 
-Task<Exchange> Connection::exchange(std::string sql, RowOptions rows)
+Task<Exchange> AdvancedConnection::exchange(std::string sql, RowOptions rows)
 {
   return begin_exchange(std::move(sql), rows, Borrow{*this});
 }
 
 struct Pipeline::Impl {
-  Connection::Impl *connection;
-  std::optional<Connection::Borrow> lease;
+  AdvancedConnection::Impl *connection;
+  std::optional<AdvancedConnection::Borrow> lease;
   PipelineState pipeline;
 
-  explicit Impl(Connection &owner)
+  explicit Impl(AdvancedConnection &owner)
       : connection(&owner.state()), lease(std::in_place, owner), pipeline(owner.state().options.limits)
   {
     pipeline.events = connection->events.get();
@@ -4851,7 +4852,7 @@ struct Pipeline::Impl {
       }
     } cleanup{pipeline};
 
-    Connection::Impl::Guard guard{*connection};
+    AdvancedConnection::Impl::Guard guard{*connection};
     if (auto result = guard.acquire(); !result) {
       co_await fail(result.error());
     }
@@ -4958,7 +4959,7 @@ struct Pipeline::Impl {
       }
     } cleanup{pipeline};
 
-    Connection::Impl::Guard guard{*connection};
+    AdvancedConnection::Impl::Guard guard{*connection};
     guard.sender = true;
     if (auto acquired = guard.acquire(); !acquired) {
       co_await fail(stop_io(acquired.error()));
@@ -5011,7 +5012,7 @@ struct Pipeline::Impl {
       }
     } cleanup{pipeline};
 
-    Connection::Impl::Guard guard{*connection};
+    AdvancedConnection::Impl::Guard guard{*connection};
     if (auto acquired = guard.acquire(); !acquired) {
       co_await fail(stop_io(acquired.error()));
     }
@@ -5316,7 +5317,7 @@ bool Pipeline::aborted() const noexcept
   return pipeline.aborted;
 }
 
-Result<Pipeline> Connection::pipeline()
+Result<Pipeline> AdvancedConnection::pipeline()
 {
   auto &connection = state();
   if (!connection.connected) {
@@ -5336,8 +5337,12 @@ Result<Pipeline> Connection::pipeline()
   return Pipeline{std::move(impl)};
 }
 
-Connection::Connection(std::unique_ptr<Impl> impl) noexcept : impl_(std::move(impl))
+AdvancedConnection::AdvancedConnection() noexcept = default;
+AdvancedConnection::~AdvancedConnection() = default;
+
+Connection::Connection(std::unique_ptr<Impl> impl) noexcept
 {
+  impl_ = std::move(impl);
 }
 
 Connection::Connection(Connection &&other) noexcept
@@ -5355,6 +5360,16 @@ Connection::Connection(Connection &&other) noexcept
 }
 
 Connection::~Connection() = default;
+
+AdvancedConnection &Connection::advanced() noexcept
+{
+  return *this;
+}
+
+const AdvancedConnection &Connection::advanced() const noexcept
+{
+  return *this;
+}
 
 void detail::PoolAccess::enroll(Connection &connection) noexcept
 {
@@ -5396,32 +5411,32 @@ bool detail::PoolAccess::recycle(Connection &connection) noexcept
   return state.connected && state.copy == CopyMode::none && !state.awaiting_ready;
 }
 
-Connection::Impl &Connection::state() const noexcept
+AdvancedConnection::Impl &AdvancedConnection::state() const noexcept
 {
   weave::detail::require(impl_ != nullptr, "this PostgreSQL object was moved from");
   return *impl_;
 }
 
 // Coroutine parameters retain these leases even before their Tasks start.
-Connection::Borrow::Borrow(Connection &connection) noexcept : Borrow(connection.state())
+AdvancedConnection::Borrow::Borrow(const AdvancedConnection &connection) noexcept : Borrow(connection.state())
 {
 }
 
-Connection::Borrow::Borrow(Impl &owner) noexcept : impl(&owner)
+AdvancedConnection::Borrow::Borrow(Impl &owner) noexcept : impl(&owner)
 {
   impl->borrowers.fetch_add(1, std::memory_order_relaxed);
 }
 
-Connection::Borrow::Borrow(Borrow &&other) noexcept : impl(std::exchange(other.impl, nullptr))
+AdvancedConnection::Borrow::Borrow(Borrow &&other) noexcept : impl(std::exchange(other.impl, nullptr))
 {
 }
 
-Connection::Borrow::~Borrow()
+AdvancedConnection::Borrow::~Borrow()
 {
   release();
 }
 
-void Connection::Borrow::release() noexcept
+void AdvancedConnection::Borrow::release() noexcept
 {
   if (impl) {
     auto count = impl->borrowers.fetch_sub(1, std::memory_order_acq_rel);
@@ -5430,9 +5445,9 @@ void Connection::Borrow::release() noexcept
   }
 }
 
-Connection::Borrow detail::LargeObjectAccess::borrow(Connection &connection) noexcept
+AdvancedConnection::Borrow detail::LargeObjectAccess::borrow(Connection &connection) noexcept
 {
-  return Connection::Borrow{connection};
+  return AdvancedConnection::Borrow{connection};
 }
 
 Failure detail::TransactionAccess::failure(const Connection &connection)
@@ -5455,9 +5470,9 @@ std::chrono::milliseconds detail::MigrationAccess::command_timeout(
   return std::exchange(connection.state().options.command_timeout, timeout);
 }
 
-Connection::Borrow detail::MigrationAccess::borrow(Connection &connection) noexcept
+AdvancedConnection::Borrow detail::MigrationAccess::borrow(Connection &connection) noexcept
 {
-  return Connection::Borrow{connection};
+  return AdvancedConnection::Borrow{connection};
 }
 
 Result<u32> detail::MigrationAccess::server_version(Connection &connection) noexcept
@@ -5467,7 +5482,7 @@ Result<u32> detail::MigrationAccess::server_version(Connection &connection) noex
     return std::unexpected(make_error_code(Error::busy));
   }
 
-  Connection::Impl::Guard guard{state};
+  AdvancedConnection::Impl::Guard guard{state};
   auto acquired = guard.acquire();
   guard.completed = true;
   if (!acquired) {
@@ -5798,7 +5813,7 @@ Task<Connection> Connection::establish_reported(
   co_return std::move(*connection);
 }
 
-Task<void> Connection::reset_impl(
+Task<void> AdvancedConnection::reset_impl(
   detail::OwnedOptions pending,
   Diagnostic *diagnostic,
   Borrow borrow,
@@ -5870,22 +5885,22 @@ Task<void> Connection::reset_impl(
   replacement->impl_->events = std::move(original.events);
   impl_ = std::move(replacement->impl_);
   if (impl_->events) {
-    impl_->events->owner = this;
+    impl_->events->owner = static_cast<Connection *>(this);
     impl_->events->reset();
   }
 }
 
-Task<void> Connection::reset(Options options)
+Task<void> AdvancedConnection::reset(Options options)
 {
   return reset_impl(detail::OwnedOptions{std::move(options)}, nullptr, Borrow{*this});
 }
 
-Task<void> Connection::reset(Options options, Diagnostic &diagnostic)
+Task<void> AdvancedConnection::reset(Options options, Diagnostic &diagnostic)
 {
   return reset_impl(detail::OwnedOptions{std::move(options)}, &diagnostic, Borrow{*this});
 }
 
-Task<void> Connection::reset_reported(detail::OwnedOptions pending, ConnectionReport &report, Borrow borrow)
+Task<void> AdvancedConnection::reset_reported(detail::OwnedOptions pending, ConnectionReport &report, Borrow borrow)
 {
   report = {};
   Diagnostic diagnostic;
@@ -5896,7 +5911,7 @@ Task<void> Connection::reset_reported(detail::OwnedOptions pending, ConnectionRe
   }
 }
 
-Task<void> Connection::reset(Options options, ConnectionReport &report)
+Task<void> AdvancedConnection::reset(Options options, ConnectionReport &report)
 {
   return reset_reported(detail::OwnedOptions{std::move(options)}, report, Borrow{*this});
 }
@@ -5960,13 +5975,23 @@ Task<Connection> connect(Options options, ConnectionReport &report, NoticeHandle
     std::move(tracing));
 }
 
+Task<Connection> connect(db::ConnectionUrl url)
+{
+  auto options = detail::parse_url(url);
+  if (!options) {
+    return db::detail::failed<Connection>(options.error());
+  }
+  detail::OptionsCleanup cleanup{*options};
+  return connect(std::move(*options));
+}
+
 Task<Results> Connection::query(std::string sql)
 {
   auto &session = state();
   return session.bounded(session.query(std::move(sql), Borrow{*this}));
 }
 
-Task<std::vector<Outcome>> Connection::query_outcomes(std::string sql)
+Task<std::vector<Outcome>> AdvancedConnection::query_outcomes(std::string sql)
 {
   auto &session = state();
   return session.bounded(session.query<true>(std::move(sql), Borrow{*this}));
@@ -5978,7 +6003,7 @@ Task<ResultSet> Connection::execute(std::string sql, std::vector<Parameter> para
   return session.bounded(session.execute(std::move(sql), std::move(parameters), format, false, Borrow{*this}));
 }
 
-Task<Outcome> Connection::execute_outcome(std::string sql, std::vector<Parameter> parameters, Format format)
+Task<Outcome> AdvancedConnection::execute_outcome(std::string sql, std::vector<Parameter> parameters, Format format)
 {
   auto &session = state();
   return session.bounded(session.execute<true>(std::move(sql), std::move(parameters), format, false, Borrow{*this}));
@@ -5990,7 +6015,7 @@ Task<void> Connection::prepare(std::string name, std::string sql, std::vector<u3
   return session.bounded(session.prepare(std::move(name), std::move(sql), std::move(types), Borrow{*this}));
 }
 
-Task<ResultSet> Connection::execute_borrowed(
+Task<ResultSet> AdvancedConnection::execute_borrowed(
   std::string_view sql,
   std::span<const ParameterView> parameters,
   Format format)
@@ -5999,7 +6024,7 @@ Task<ResultSet> Connection::execute_borrowed(
   return session.bounded(session.execute(sql, parameters, format, false, Borrow{*this}));
 }
 
-Task<Outcome> Connection::execute_outcome_borrowed(
+Task<Outcome> AdvancedConnection::execute_outcome_borrowed(
   std::string_view sql,
   std::span<const ParameterView> parameters,
   Format format)
@@ -6008,13 +6033,13 @@ Task<Outcome> Connection::execute_outcome_borrowed(
   return session.bounded(session.execute<true>(sql, parameters, format, false, Borrow{*this}));
 }
 
-Task<void> Connection::prepare_borrowed(std::string_view name, std::string_view sql, std::span<const u32> types)
+Task<void> AdvancedConnection::prepare_borrowed(std::string_view name, std::string_view sql, std::span<const u32> types)
 {
   auto &session = state();
   return session.bounded(session.prepare(name, sql, types, Borrow{*this}));
 }
 
-Task<ResultSet> Connection::execute_prepared_borrowed(
+Task<ResultSet> AdvancedConnection::execute_prepared_borrowed(
   std::string_view name,
   std::span<const ParameterView> parameters,
   Format format)
@@ -6023,7 +6048,7 @@ Task<ResultSet> Connection::execute_prepared_borrowed(
   return session.bounded(session.execute(name, parameters, format, true, Borrow{*this}));
 }
 
-Task<Outcome> Connection::execute_prepared_outcome_borrowed(
+Task<Outcome> AdvancedConnection::execute_prepared_outcome_borrowed(
   std::string_view name,
   std::span<const ParameterView> parameters,
   Format format)
@@ -6038,19 +6063,22 @@ Task<ResultSet> Connection::execute_prepared(std::string name, std::vector<Param
   return session.bounded(session.execute(std::move(name), std::move(parameters), format, true, Borrow{*this}));
 }
 
-Task<Outcome> Connection::execute_prepared_outcome(std::string name, std::vector<Parameter> parameters, Format format)
+Task<Outcome> AdvancedConnection::execute_prepared_outcome(
+  std::string name,
+  std::vector<Parameter> parameters,
+  Format format)
 {
   auto &session = state();
   return session.bounded(session.execute<true>(std::move(name), std::move(parameters), format, true, Borrow{*this}));
 }
 
-Task<ResultSet> Connection::describe(std::string name)
+Task<ResultSet> AdvancedConnection::describe(std::string name)
 {
   auto &session = state();
   return session.bounded(session.describe(std::move(name), false, Borrow{*this}));
 }
 
-Task<ResultSet> Connection::describe_portal(std::string name)
+Task<ResultSet> AdvancedConnection::describe_portal(std::string name)
 {
   auto &session = state();
   return session.bounded(session.describe(std::move(name), true, Borrow{*this}));
@@ -6062,7 +6090,7 @@ Task<void> Connection::close_prepared(std::string name)
   return session.bounded(session.close_prepared(std::move(name), Borrow{*this}));
 }
 
-Task<Value> Connection::call_function(u32 function, std::vector<Parameter> parameters, Format format)
+Task<Value> AdvancedConnection::call_function(u32 function, std::vector<Parameter> parameters, Format format)
 {
   auto &session = state();
   return session.bounded(session.call_function(function, std::move(parameters), format, Borrow{*this}));
@@ -6074,12 +6102,12 @@ Task<std::vector<Outcome>> Connection::batch(std::vector<Command> commands)
   return session.bounded(session.batch(std::move(commands), Borrow{*this}));
 }
 
-Task<void> Connection::request_cancel()
+Task<void> AdvancedConnection::request_cancel()
 {
   return cancel_request(cancel_handle());
 }
 
-Result<CancelHandle> Connection::cancel_handle() const
+Result<CancelHandle> AdvancedConnection::cancel_handle() const
 {
   if (!impl_ || !impl_->connected || !impl_->process || impl_->cancel_key.size() < 4) {
     return std::unexpected(make_error_code(Error::closed));
@@ -6108,37 +6136,37 @@ Result<CancelHandle> Connection::cancel_handle() const
   return CancelHandle{std::move(state)};
 }
 
-Task<CopyFormat> Connection::start_copy(std::string sql)
+Task<CopyFormat> AdvancedConnection::start_copy(std::string sql)
 {
   return state().start_copy(std::move(sql), Borrow{*this});
 }
 
-Task<void> Connection::write_copy(std::span<const std::byte> data)
+Task<void> AdvancedConnection::write_copy(std::span<const std::byte> data)
 {
   return state().write_copy(data, state().copy_generation, Borrow{*this});
 }
 
-Task<void> Connection::finish_copy_send()
+Task<void> AdvancedConnection::finish_copy_send()
 {
   return state().finish_copy_send(state().copy_generation, Borrow{*this});
 }
 
-Task<std::optional<std::vector<std::byte>>> Connection::read_copy()
+Task<std::optional<std::vector<std::byte>>> AdvancedConnection::read_copy()
 {
   return state().read_copy(state().copy_generation, Borrow{*this});
 }
 
-Task<std::optional<CopyRead>> Connection::read_copy(std::span<std::byte> buffer)
+Task<std::optional<CopyRead>> AdvancedConnection::read_copy(std::span<std::byte> buffer)
 {
   return state().read_copy(buffer, state().copy_generation, Borrow{*this});
 }
 
-Task<ResultSet> Connection::end_copy(std::optional<std::string> error)
+Task<ResultSet> AdvancedConnection::end_copy(std::optional<std::string> error)
 {
   return state().end_copy(std::move(error), state().copy_generation, Borrow{*this});
 }
 
-Result<ResultSet> Connection::copy_result() const
+Result<ResultSet> AdvancedConnection::copy_result() const
 {
   if (!state().copied || state().copied->empty()) {
     return std::unexpected(std::make_error_code(std::errc::invalid_argument));
@@ -6147,7 +6175,7 @@ Result<ResultSet> Connection::copy_result() const
   return state().copied->back();
 }
 
-Result<Results> Connection::copy_results() const
+Result<Results> AdvancedConnection::copy_results() const
 {
   if (!state().copied) {
     return std::unexpected(std::make_error_code(std::errc::invalid_argument));
@@ -6156,7 +6184,7 @@ Result<Results> Connection::copy_results() const
   return *state().copied;
 }
 
-Task<void> Connection::start_rows(std::string sql)
+Task<void> AdvancedConnection::start_rows(std::string sql)
 {
   return state().start_rows(std::move(sql), Borrow{*this});
 }
@@ -6194,7 +6222,7 @@ Task<db::NextRow<Row>> RowStream::next()
     return ended(state_);
   }
   auto &connection = *state_->borrow.impl;
-  return connection.read_row(Connection::Borrow{connection}, state_);
+  return connection.read_row(AdvancedConnection::Borrow{connection}, state_);
 }
 
 Task<void> RowStream::drain(std::shared_ptr<State> state)
@@ -6225,29 +6253,29 @@ Task<RowStream> Connection::stream(std::string sql, std::vector<Parameter> param
   return state().stream(std::move(sql), std::move(parameters), Borrow{*this});
 }
 
-Task<db::NextRow<Row>> Connection::read_row()
+Task<db::NextRow<Row>> AdvancedConnection::read_row()
 {
   return state().read_row(Borrow{*this});
 }
 
-const std::vector<Column> &Connection::row_columns() const noexcept
+const std::vector<Column> &AdvancedConnection::row_columns() const noexcept
 {
   return state().streaming_columns;
 }
 
-Task<ResultSet> Connection::open_portal(std::string name, std::string sql, std::vector<Parameter> parameters)
+Task<ResultSet> AdvancedConnection::open_portal(std::string name, std::string sql, std::vector<Parameter> parameters)
 {
   auto &session = state();
   return session.bounded(session.open_portal(std::move(name), std::move(sql), std::move(parameters), Borrow{*this}));
 }
 
-Task<ResultSet> Connection::fetch(std::string name, u32 rows)
+Task<ResultSet> AdvancedConnection::fetch(std::string name, u32 rows)
 {
   auto &session = state();
   return session.bounded(session.fetch(std::move(name), rows, Borrow{*this}));
 }
 
-Task<void> Connection::close_portal(std::string name)
+Task<void> AdvancedConnection::close_portal(std::string name)
 {
   auto &session = state();
   return session.bounded(session.close_portal(std::move(name), Borrow{*this}));
@@ -6275,7 +6303,7 @@ Result<void> Connection::close() noexcept
   return impl_->close_transport();
 }
 
-Result<void> Connection::cancel() noexcept
+Result<void> AdvancedConnection::cancel() noexcept
 {
   if (!impl_) {
     return {};
@@ -6324,7 +6352,7 @@ Transaction Connection::transaction() const noexcept
   return connection.awaiting_ready ? Transaction::in_progress : connection.transaction;
 }
 
-PipelineStatus Connection::pipeline_status() const noexcept
+PipelineStatus AdvancedConnection::pipeline_status() const noexcept
 {
   if (!impl_ || !impl_->pipeline) {
     return PipelineStatus::off;
@@ -6335,27 +6363,27 @@ PipelineStatus Connection::pipeline_status() const noexcept
   return pipeline.aborted ? PipelineStatus::aborted : PipelineStatus::on;
 }
 
-u32 Connection::backend_process() const noexcept
+u32 AdvancedConnection::backend_process() const noexcept
 {
   return state().process;
 }
 
-ProtocolVersion Connection::protocol_version() const noexcept
+ProtocolVersion AdvancedConnection::protocol_version() const noexcept
 {
   return static_cast<ProtocolVersion>(196608 + state().protocol_minor);
 }
 
-Authentication Connection::authentication_method() const noexcept
+Authentication AdvancedConnection::authentication_method() const noexcept
 {
   return state().authentication;
 }
 
-bool Connection::gss_encrypted() const noexcept
+bool AdvancedConnection::gss_encrypted() const noexcept
 {
   return impl_ && std::holds_alternative<detail::GssStream>(impl_->transport);
 }
 
-Result<ConnectionInfo> Connection::info() const
+Result<ConnectionInfo> AdvancedConnection::info() const
 {
   if (!impl_) {
     return std::unexpected(make_error_code(Error::closed));
@@ -6393,7 +6421,7 @@ Result<ConnectionInfo> Connection::info() const
   info.backend_process = connection.process;
   info.protocol_version = static_cast<ProtocolVersion>(196608 + connection.protocol_minor);
   info.authentication = connection.authentication_info;
-  info.transaction = transaction();
+  info.transaction = static_cast<const Connection *>(this)->transaction();
   info.gss_encrypted = std::holds_alternative<detail::GssStream>(connection.transport);
   if (auto *stream = std::get_if<TlsStream<TcpStream>>(&connection.transport)) {
     auto secured = stream->info();
@@ -6406,7 +6434,7 @@ Result<ConnectionInfo> Connection::info() const
   return info;
 }
 
-Result<OptionsInfo> Connection::configuration() const
+Result<OptionsInfo> AdvancedConnection::configuration() const
 {
   if (!impl_) {
     return std::unexpected(make_error_code(Error::closed));
@@ -6436,9 +6464,9 @@ Result<OptionsInfo> Connection::configuration() const
   return connection.configuration;
 }
 
-Result<Encoding> Connection::client_encoding() const noexcept
+Result<Encoding> AdvancedConnection::client_encoding() const noexcept
 {
-  if (!open()) {
+  if (!static_cast<const Connection *>(this)->open()) {
     return std::unexpected(make_error_code(Error::closed));
   }
   auto parameter = impl_->server_parameters.find("client_encoding");
@@ -6452,22 +6480,28 @@ Result<Encoding> Connection::client_encoding() const noexcept
   return *encoding;
 }
 
-Task<void> Connection::set_client_encoding(Encoding encoding)
+Task<void> AdvancedConnection::set_client_encoding(Encoding encoding)
 {
   return state().set_encoding(encoding, Borrow{*this});
 }
 
-Task<std::string> Connection::password_verifier(std::string user, std::string_view password, PasswordOptions options)
+Task<std::string> AdvancedConnection::password_verifier(
+  std::string user,
+  std::string_view password,
+  PasswordOptions options)
 {
   return state().password<false>(std::move(user), detail::own_password(password), options, Borrow{*this});
 }
 
-Task<ResultSet> Connection::change_password(std::string user, std::string_view password, PasswordOptions options)
+Task<ResultSet> AdvancedConnection::change_password(
+  std::string user,
+  std::string_view password,
+  PasswordOptions options)
 {
   return state().password<true>(std::move(user), detail::own_password(password), options, Borrow{*this});
 }
 
-Result<std::optional<std::string>> Connection::parameter(std::string_view name) const
+Result<std::optional<std::string>> AdvancedConnection::parameter(std::string_view name) const
 {
   if (!impl_) {
     return std::unexpected(make_error_code(Error::closed));
@@ -6534,7 +6568,7 @@ Result<Failure> Connection::last_failure() const
   return Failure{failure, connection.error};
 }
 
-Result<NoticeHandler> Connection::on_notice(NoticeHandler handler)
+Result<NoticeHandler> AdvancedConnection::on_notice(NoticeHandler handler)
 {
   auto &connection = state();
   if (connection.busy.load(std::memory_order_acquire) || connection.copy_writing.load(std::memory_order_acquire) ||
@@ -6552,7 +6586,7 @@ Result<NoticeHandler> Connection::on_notice(NoticeHandler handler)
   return NoticeHandler{};
 }
 
-Result<Trace> Connection::on_trace(Trace trace)
+Result<Trace> AdvancedConnection::on_trace(Trace trace)
 {
   auto &connection = state();
   if (connection.busy.load(std::memory_order_acquire) || connection.copy_writing.load(std::memory_order_acquire) ||
@@ -6573,7 +6607,7 @@ Result<Trace> Connection::on_trace(Trace trace)
   return Trace{};
 }
 
-Result<NotificationHandler> Connection::on_notification(NotificationHandler handler)
+Result<NotificationHandler> AdvancedConnection::on_notification(NotificationHandler handler)
 {
   auto &connection = state();
   if (connection.busy.load(std::memory_order_acquire) || connection.copy_writing.load(std::memory_order_acquire) ||
@@ -6591,7 +6625,7 @@ Result<NotificationHandler> Connection::on_notification(NotificationHandler hand
   return NotificationHandler{};
 }
 
-Result<EventId> Connection::on_event(std::string name, EventHandler handler)
+Result<EventId> AdvancedConnection::on_event(std::string name, EventHandler handler)
 {
   auto &connection = state();
   if (connection.busy.load(std::memory_order_acquire) || connection.copy_writing.load(std::memory_order_acquire) ||
@@ -6600,7 +6634,7 @@ Result<EventId> Connection::on_event(std::string name, EventHandler handler)
   }
 
   if (!connection.events) {
-    connection.events = std::make_unique<detail::ConnectionEvents>(*this);
+    connection.events = std::make_unique<detail::ConnectionEvents>(static_cast<Connection &>(*this));
   }
   auto registered = connection.events->add(std::move(name), std::move(handler));
   if (!registered && connection.events->entries.empty()) {
@@ -6609,7 +6643,7 @@ Result<EventId> Connection::on_event(std::string name, EventHandler handler)
   return registered;
 }
 
-Result<void> Connection::attach_events(ResultSet &result)
+Result<void> AdvancedConnection::attach_events(ResultSet &result)
 {
   auto &connection = state();
   if (connection.busy.load(std::memory_order_acquire) || connection.copy_writing.load(std::memory_order_acquire) ||
@@ -6619,10 +6653,10 @@ Result<void> Connection::attach_events(ResultSet &result)
 
   const std::vector<detail::EventEntry> empty;
   const auto &entries = connection.events ? connection.events->entries : empty;
-  return detail::EventAccess::attach(result, *this, entries);
+  return detail::EventAccess::attach(result, static_cast<Connection &>(*this), entries);
 }
 
-Result<EventData> Connection::event_data(EventId id) const
+Result<EventData> AdvancedConnection::event_data(EventId id) const
 {
   const auto &connection = state();
   if (!connection.events) {
@@ -6631,7 +6665,7 @@ Result<EventData> Connection::event_data(EventId id) const
   return connection.events->data(id);
 }
 
-Result<void> Connection::set_event_data(EventId id, EventData data)
+Result<void> AdvancedConnection::set_event_data(EventId id, EventData data)
 {
   auto &connection = state();
   if (connection.busy.load(std::memory_order_acquire) || connection.copy_writing.load(std::memory_order_acquire) ||
@@ -6644,7 +6678,7 @@ Result<void> Connection::set_event_data(EventId id, EventData data)
   return connection.events->set_data(id, std::move(data));
 }
 
-Result<std::string> Connection::escape_literal(std::string_view text) const
+Result<std::string> AdvancedConnection::escape_literal(std::string_view text) const
 {
   auto encoding = client_encoding();
   if (!encoding) {
@@ -6653,7 +6687,7 @@ Result<std::string> Connection::escape_literal(std::string_view text) const
   return pg::escape_literal(text, *encoding, impl_->options.limits.message_bytes);
 }
 
-Result<std::string> Connection::escape_identifier(std::string_view text) const
+Result<std::string> AdvancedConnection::escape_identifier(std::string_view text) const
 {
   auto encoding = client_encoding();
   if (!encoding) {
@@ -6662,13 +6696,13 @@ Result<std::string> Connection::escape_identifier(std::string_view text) const
   return pg::escape_identifier(text, *encoding, impl_->options.limits.message_bytes);
 }
 
-std::vector<Diagnostic> Connection::take_notices()
+std::vector<Diagnostic> AdvancedConnection::take_notices()
 {
   state().notice_bytes = 0;
   return std::exchange(state().notices, {});
 }
 
-std::vector<Notification> Connection::take_notifications()
+std::vector<Notification> AdvancedConnection::take_notifications()
 {
   state().notification_bytes = 0;
   return std::exchange(state().notifications, {});

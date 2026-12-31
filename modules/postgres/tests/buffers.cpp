@@ -155,14 +155,14 @@ static weave::Task<void> buffer_client(weave::u16 port, BufferBackend mode)
       .plaintext = true,
       .limits = {.message_bytes = 1024},
       .max_protocol = pg::ProtocolVersion::v30});
-  co_await database.start_copy("COPY test TO STDOUT");
+  co_await database.advanced().start_copy("COPY test TO STDOUT");
   std::array<std::byte, 3> buffer;
   if (mode == BufferBackend::malformed || mode == BufferBackend::excessive || mode == BufferBackend::truncated) {
-    auto result = co_await weave::as_result(database.read_copy(buffer));
+    auto result = co_await weave::as_result(database.advanced().read_copy(buffer));
     // The truncated backend supplies one whole three-byte chunk, then closes mid-message.
     if (mode == BufferBackend::truncated) {
       CHECK((result && *result && (*result)->size == 3 && !(*result)->end_of_message));
-      result = co_await weave::as_result(database.read_copy(buffer));
+      result = co_await weave::as_result(database.advanced().read_copy(buffer));
     }
     CHECK_FALSE(result);
     if (result) {
@@ -176,9 +176,10 @@ static weave::Task<void> buffer_client(weave::u16 port, BufferBackend mode)
     co_return;
   }
   if (mode == BufferBackend::canceled) {
-    auto first = co_await database.read_copy(buffer);
+    auto first = co_await database.advanced().read_copy(buffer);
     CHECK((first && first->size == 3 && !first->end_of_message));
-    auto result = co_await weave::as_result(weave::timeout(std::chrono::milliseconds{20}, database.read_copy(buffer)));
+    auto result = co_await weave::as_result(
+      weave::timeout(std::chrono::milliseconds{20}, database.advanced().read_copy(buffer)));
     CHECK_FALSE(result);
     if (result) {
       co_return;
@@ -188,9 +189,9 @@ static weave::Task<void> buffer_client(weave::u16 port, BufferBackend mode)
     co_return;
   }
   if (mode == BufferBackend::duplex) {
-    auto first = co_await database.read_copy(buffer);
+    auto first = co_await database.advanced().read_copy(buffer);
     CHECK((first && first->size == 3 && !first->end_of_message));
-    auto result = co_await database.end_copy();
+    auto result = co_await database.advanced().end_copy();
     CHECK(result.command == "START_REPLICATION");
     CHECK(database.open());
     co_return;
@@ -199,7 +200,7 @@ static weave::Task<void> buffer_client(weave::u16 port, BufferBackend mode)
   std::string message;
   std::size_t complete = 0;
   for (;;) {
-    auto result = co_await weave::as_result(database.read_copy(buffer));
+    auto result = co_await weave::as_result(database.advanced().read_copy(buffer));
     if (!result) {
       CHECK(mode == BufferBackend::sql_failure);
       CHECK(pg::sqlstate(result.error()) == "22012");

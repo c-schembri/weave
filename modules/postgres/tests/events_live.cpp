@@ -102,14 +102,14 @@ static void copies(const pg::ResultSet &source, pg::EventId key, const std::shar
 static weave::Task<pg::ResultSet> observe(pg::Options options, std::shared_ptr<Counts> counts)
 {
   auto connection = co_await pg::connect(options);
-  auto key = connection.on_event("audit", observer(counts));
+  auto key = connection.advanced().on_event("audit", observer(counts));
   check(bool(key));
   auto result = co_await connection.execute("SELECT g FROM generate_series(1, 7) g");
   check(result.rows.size() == 7 && result.columns.size() == 1 && result.event_data(*key));
   copies(result, *key, counts);
   std::vector<weave::u32> types{23};
   co_await connection.prepare("statement", "SELECT $1::int", std::move(types));
-  auto description = co_await connection.describe("statement");
+  auto description = co_await connection.advanced().describe("statement");
   check(description.columns.size() == 1 && description.parameter_types == std::vector<weave::u32>{23});
   check(bool(description.event_data(*key)));
   copies(description, *key, counts);
@@ -126,7 +126,7 @@ static weave::Task<pg::ResultSet> observe(pg::Options options, std::shared_ptr<C
   auto batch = co_await connection.batch(std::move(batch_commands));
   check(batch.size() == 2 && batch[0].result->event_data(*key) && batch[1].result->event_data(*key));
 
-  auto pipeline = connection.pipeline();
+  auto pipeline = connection.advanced().pipeline();
   check(bool(pipeline));
   check(bool(pipeline->execute({"SELECT g FROM generate_series(1, 7) g"}, {.chunk_rows = 2})));
   check(bool(pipeline->sync()));
@@ -143,7 +143,7 @@ static weave::Task<pg::ResultSet> observe(pg::Options options, std::shared_ptr<C
   }
   check(rows == 7 && chunks >= 4 && pipeline->finish());
 
-  auto exchange = co_await connection.exchange("SELECT 1; COPY (SELECT 2) TO STDOUT; SELECT 3");
+  auto exchange = co_await connection.advanced().exchange("SELECT 1; COPY (SELECT 2) TO STDOUT; SELECT 3");
   unsigned commands = 0;
   unsigned formats = 0;
   unsigned data = 0;
@@ -160,27 +160,27 @@ static weave::Task<pg::ResultSet> observe(pg::Options options, std::shared_ptr<C
     }
   }
   check(commands == 3 && formats == 1 && data > 0 && exchange.finish());
-  auto format = co_await connection.start_copy("COPY (SELECT g FROM generate_series(1, 3) g) TO STDOUT");
+  auto format = co_await connection.advanced().start_copy("COPY (SELECT g FROM generate_series(1, 3) g) TO STDOUT");
   check(format.direction == pg::CopyDirection::output);
-  while (auto bytes = co_await connection.read_copy()) {
+  while (auto bytes = co_await connection.advanced().read_copy()) {
     check(!bytes->empty());
   }
-  auto copy = connection.copy_result();
+  auto copy = connection.advanced().copy_result();
   check(copy && copy->command == "COPY 3" && copy->event_data(*key));
   copies(*copy, *key, counts);
-  check(bool(connection.copy_result()->event_data(*key)));
+  check(bool(connection.advanced().copy_result()->event_data(*key)));
 
   auto creates = counts->created;
   auto failed = co_await weave::as_result(connection.query("SELECT 1; SELECT 1/0"));
   check(!failed && pg::sqlstate(failed.error()) == "22012" && connection.open());
   check(counts->created == creates + 1);
-  co_await connection.reset(options);
+  co_await connection.advanced().reset(options);
   check(counts->reset == 1 && counts->closed == 0);
   auto invalid = options;
   invalid.password = "not the actual password";
-  check(!(co_await weave::as_result(connection.reset(invalid))));
+  check(!(co_await weave::as_result(connection.advanced().reset(invalid))));
   check(counts->reset == 1 && counts->closed == 0);
-  co_await connection.reset(options);
+  co_await connection.advanced().reset(options);
   check(counts->reset == 2);
   auto after = co_await connection.query("SELECT 99");
   check(after.front().event_data(*key) && result.event_data(*key));
@@ -206,12 +206,12 @@ static void blocking(pg::Options options)
   auto counts = std::make_shared<Counts>();
   auto connection = pg::BlockingConnection::connect(options);
   check(bool(connection));
-  auto key = connection->on_event("audit", observer(counts));
+  auto key = connection->advanced().on_event("audit", observer(counts));
   check(bool(key));
   auto results = connection->query("SELECT 1; SELECT 2");
   check(results && results->size() == 2 && results->front().event_data(*key));
   copies(results->front(), *key, counts);
-  check(bool(connection->reset(options)) && counts->reset == 1);
+  check(bool(connection->advanced().reset(options)) && counts->reset == 1);
   check(bool(connection->disconnect()));
 }
 

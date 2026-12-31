@@ -193,7 +193,7 @@ static weave::Task<void> timeouts(pg::Options options)
 {
   options.command_timeout = 200ms;
   auto db = co_await pg::connect(options);
-  check(db.configuration()->command_timeout == 200ms);
+  check(db.advanced().configuration()->command_timeout == 200ms);
   check(co_await db.scalar<int>("SELECT 1") == 1);
 
   // Streams are not limited.
@@ -204,7 +204,7 @@ static weave::Task<void> timeouts(pg::Options options)
   check(!slow && slow.error() == std::errc::timed_out && !db.open());
   check(db.last_failure()->error == std::errc::timed_out);
 
-  co_await db.reset(options);
+  co_await db.advanced().reset(options);
   auto aborted = co_await weave::as_result(pg::transaction(db, [](pg::Connection &tx) -> weave::Task<void> {
     co_await tx.query("SELECT pg_sleep(30)");
   }));
@@ -229,6 +229,35 @@ static weave::Task<void> timeouts(pg::Options options)
   check(!invalid && invalid.error() == std::errc::invalid_argument);
 }
 
+static weave::Task<void> pooled(pg::Options options)
+{
+  auto pool = co_await pg::Pool::create(std::move(options), {.max_connections = 1});
+  auto process = co_await pool.scalar<int>("SELECT pg_backend_pid()");
+  co_await pool.execute("SET application_name = 'left over'");
+  check(co_await pool.scalar<std::string>("SHOW application_name") != "left over");
+  check(co_await pool.query_all<int>("SELECT generate_series(1, $1::int)", 3) == std::vector{1, 2, 3});
+  check(!(co_await pool.query_optional<int>("SELECT 1 WHERE false")));
+
+  auto failed = co_await weave::as_result(pool.execute("SELECT 1/0"));
+  check(!failed && pg::sqlstate(failed.error()) == "22012");
+
+  auto inside = co_await pg::transaction(pool, [](pg::Connection &tx) -> weave::Task<int> {
+    co_await tx.execute("CREATE TEMPORARY TABLE kept (id int) ON COMMIT DROP");
+    co_await tx.execute("INSERT INTO kept VALUES ($1)", 7);
+    co_return co_await tx.scalar<int>("SELECT id FROM kept");
+  });
+  check(inside == 7);
+  auto aborted = co_await weave::as_result(pg::transaction(pool, [](pg::Connection &tx) -> weave::Task<void> {
+    co_await tx.execute("SELECT 1");
+    co_await weave::fail(std::errc::io_error);
+  }));
+  check(!aborted && aborted.error() == std::errc::io_error);
+
+  // Everything ran on one healthy connection.
+  check(co_await pool.scalar<int>("SELECT pg_backend_pid()") == process);
+  check(pool.stats().created == 1 && pool.stats().borrowed == 0);
+}
+
 static weave::Task<void> session(pg::Options options)
 {
   {
@@ -238,6 +267,7 @@ static weave::Task<void> session(pg::Options options)
     co_await transactions(db);
     co_await db.disconnect();
   }
+  co_await pooled(options);
   co_await timeouts(std::move(options));
 }
 
@@ -267,7 +297,7 @@ int main(int argc, char **argv)
 #endif
   const int code = weave::run_main(session(options));
   if (code == 0) {
-    std::puts("Live queries, streams, transactions and timeouts passed");
+    std::puts("Live queries, streams, transactions, pools and timeouts passed");
   }
   return code;
 }

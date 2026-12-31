@@ -31,7 +31,8 @@ static weave::pg::Options auth_options(
 static weave::Task<void> check_metadata(weave::pg::Options options, weave::pg::Authentication method)
 {
   auto connection = co_await weave::pg::connect(options);
-  if (connection.protocol_version() != options.max_protocol || connection.authentication_method() != method) {
+  if (connection.advanced().protocol_version() != options.max_protocol ||
+    connection.advanced().authentication_method() != method) {
     co_await weave::fail(std::errc::bad_message);
   }
 
@@ -86,7 +87,8 @@ weave::Result<void> fixture::authentication_blocking(weave::pg::Options options)
       if (!connection) {
         return std::unexpected(connection.error());
       }
-      if (connection->protocol_version() != version || connection->authentication_method() != method) {
+      if (connection->advanced().protocol_version() != version ||
+        connection->advanced().authentication_method() != method) {
         return std::unexpected(std::make_error_code(std::errc::bad_message));
       }
 

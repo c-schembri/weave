@@ -1,7 +1,7 @@
 # Cluster
 
-`redis_cluster [seed-port] [--plaintext]` ([source](main.cpp)) writes and reads a key through a cluster.
+`redis_cluster` ([source](main.cpp)) writes and reads a key through a cluster.
 
-Reads `REDIS_USER` and `REDIS_PASSWORD`. TLS is verified unless you pass `--plaintext`.
+Reads `REDIS_URL`, such as `rediss://user:password@cache.example`, or `redis://localhost` without TLS.
 
 See the [cluster guide](../../docs/cluster.md).

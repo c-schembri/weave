@@ -1,4 +1,5 @@
 #include <weave/mysql/transaction.hpp>
+#include <weave/database/detail/url.hpp>
 #include <weave/tls.hpp>
 #include <weave/tcp.hpp>
 #include <weave/timer.hpp>
@@ -1861,6 +1862,34 @@ Task<Connection> Connection::establish(Options options)
   co_await fail(make_error_code(ClientError::protocol));
 }
 
+Result<Options> Options::parse(std::string_view url)
+{
+  const auto invalid = std::unexpected(make_error_code(ClientError::invalid_options));
+  db::detail::UrlParts parts;
+  if (!db::detail::parse_url(url, parts) || parts.scheme != "mysql") {
+    return invalid;
+  }
+
+  Options options;
+  options.host = parts.host;
+  options.port = parts.port.value_or(options.port);
+  options.user = parts.user;
+  options.database = parts.path;
+  if (parts.password) {
+    options.password = Password(std::string_view(*parts.password));
+  }
+
+  bool chosen = false;
+  for (const auto &[name, value] : parts.options) {
+    if (name != "ssl-mode" || chosen || (value != "disabled" && value != "verify_identity")) {
+      return invalid;
+    }
+    chosen = true;
+    options.plaintext = value == "disabled";
+  }
+  return options;
+}
+
 Task<Connection> connect(Options options)
 {
   if (options.connect_timeout.count() <= 0) {
@@ -1868,6 +1897,15 @@ Task<Connection> connect(Options options)
   }
   auto deadline = options.connect_timeout;
   return timeout(deadline, Connection::establish(std::move(options)));
+}
+
+Task<Connection> connect(db::ConnectionUrl url)
+{
+  auto options = Options::parse(url.text());
+  if (!options) {
+    return db::detail::failed<Connection>(options.error());
+  }
+  return connect(std::move(*options));
 }
 
 template <class T>

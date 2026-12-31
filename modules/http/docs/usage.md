@@ -5,8 +5,8 @@ Start with the [HTTP overview](../README.md). Examples assume `namespace http = 
 - **Clients:** [connections](#client-connections), [redirects and compression](#redirects-and-compression),
   [cookies](#cookies)
 - **Bodies:** [downloads](#stream-a-download), [uploads and responses](#stream-an-upload-or-response), [forms](#forms)
-- **Servers:** [routing](#routing), [middleware](#middleware), [files](#files), [events](#server-sent-events),
-  [timeouts](#timeouts), [shutdown](#shutdown)
+- **Servers:** [routing](#routing), [handler failures](#handler-failures), [middleware](#middleware),
+  [files](#files), [events](#server-sent-events), [timeouts](#timeouts), [shutdown](#shutdown)
 - **Reference:** [JSON](#json), [protocol versions](#protocol-versions), [limits](#limits),
   [optional tests](#optional-tests), [third-party code](#third-party-code)
 
@@ -127,13 +127,13 @@ Treat uploaded filenames as untrusted text, never as a path. `filename*`, nested
 
 ## Routing
 
-Register routes with `get`, `post` or `add(method, pattern, handler)`, and check each result. Don't
-change a router while it is serving.
+Register routes with `get`, `post`, `put`, `patch`, `del` or `add(method, pattern, handler)`. `serve` reports the
+first mistake before it listens, and `check()` reports it earlier. Don't change a router while it is serving.
 
 - `:name` matches one path segment. Exact text wins over a parameter.
 - Paths are case-sensitive, and a trailing slash matters.
 - HEAD uses the GET route.
-- Registering the same method and pattern twice fails.
+- Registering the same method and pattern twice is a mistake.
 
 | Call | Gives you |
 | --- | --- |
@@ -141,6 +141,22 @@ change a router while it is serving.
 | `request.query("q")` | The first decoded value, or `nullopt` |
 | `request.query_all("q")` | Every value, in order |
 | `request.path()` | The path as sent, without the query |
+
+## Handler Failures
+
+| How the handler ends | What the client gets |
+| --- | --- |
+| Returns a response | That response |
+| `co_await weave::fail(http::status_error(404))` | A plain response with that status, 400 to 599 |
+| Fails with any other error | A plain 500, without the reason |
+| Returns an invalid response, such as a bad header name | A plain 500 |
+
+The connection stays usable. Failures with a 5xx status go to `on_error`, or to the log if you didn't set it.
+
+Three things still close the connection or stream: a failed read of the request body, a response source that
+fails partway, and cancellation.
+
+To answer some errors differently, wrap `next` in middleware with `weave::as_result`.
 
 ## Middleware
 
@@ -190,13 +206,16 @@ Pass a token as `ServerOptions::drain`. Cancelling its source stops new connecti
 handlers finish. Cancelling the `serve` Task cancels them instead. Neither can interrupt a handler that
 never awaits, so put a timeout around shutdown.
 
-`on_error` reports failed connections, but not single failed HTTP/2 streams.
+`on_error` reports failed connections and failed handlers, but not other failures of a single HTTP/2 stream.
 
 To accept connections yourself, pass a listener to `serve`, or an accepted socket to `serve_connection`.
 
 ## JSON
 
-- `read_json` doesn't check the status or content type.
+- `co_await unwrap_json<T>(request)` fails the handler with a 400 if the body is invalid. `read_json` returns a
+  `Result` for you to check.
+- `json(value, status)` builds a response. A handler can `co_return` its `Result` directly.
+- Neither reader checks the status or content type.
 - Text views in the decoded struct point into the body, so keep the body unchanged while you use them.
 - Unknown fields fail. Pass `weave::json::ignore_unknown` to skip them.
 - Pass a `weave::json::Failure *` to learn where parsing failed.

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <weave/database/url.hpp>
 #include <weave/mysql/row.hpp>
 #include <weave/mysql/statement.hpp>
 #include <weave/task.hpp>
@@ -70,6 +71,11 @@ struct Options {
   std::size_t max_statements = 256;
   /// Explicit opt-in to semicolon-separated statements; query() must consume every result.
   bool multi_statements = false;
+
+  /// Read "mysql://user:password@host:port/database". Percent-encode characters such as '@', ':' and '/' in names
+  /// and passwords. TLS stays required unless the URL ends with "?ssl-mode=disabled"; "verify_identity" spells out
+  /// the default. Other options fail with ClientError::invalid_options rather than being ignored.
+  static Result<Options> parse(std::string_view url);
 };
 
 /// Owned MySQL server diagnostics; SQLSTATE/message are separate from std::error_code's number.
@@ -212,5 +218,9 @@ public:
 /// Timeout includes TCP, greeting, TLS and authentication; cancellation closes/drains setup.
 /// Supports caching_sha2_password and mysql_native_password; never sends cleartext passwords without verified TLS.
 Task<Connection> connect(Options options);
+
+/// Connect with a URL: co_await mysql::connect("mysql://user:password@host:3306/database"). Copies what it needs before
+/// returning, so a temporary is fine. A missing or invalid URL fails the Task. See Options::parse.
+Task<Connection> connect(db::ConnectionUrl url);
 
 } // namespace weave::mysql

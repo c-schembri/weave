@@ -1,5 +1,6 @@
 #pragma once
 
+#include <weave/database/url.hpp>
 #include <weave/redis/error.hpp>
 #include <weave/redis/value.hpp>
 #include <weave/redis/commands.hpp>
@@ -78,6 +79,11 @@ struct Options {
   /// Dedicated pub/sub inventory bounds. Its message queue uses max_pending_pushes/max_pending_push_bytes.
   std::size_t max_subscriptions = 1024;
   std::size_t max_subscription_bytes = 4 * 1024 * 1024;
+
+  /// Read "rediss://user:password@host:port/database". rediss means verified TLS and redis means plaintext, which
+  /// never sends a password. Percent-encode characters such as '@', ':' and '/' in names and passwords. Add
+  /// "?protocol=3" for RESP3. Other options fail with ClientError::invalid_options rather than being ignored.
+  static Result<Options> parse(std::string_view url);
 };
 
 /// Move-only, serialized RESP session on its original transport Context; no concurrent protocol calls.
@@ -277,5 +283,9 @@ public:
 /// No active Context is a contract error; RESP3 requires HELLO 3 and never falls back silently.
 /// Secure by default, with no TLS fallback. AUTH is never sent on plaintext; setup cancellation drains transport.
 Task<Connection> connect(Options options = {});
+
+/// Connect with a URL: co_await redis::connect("rediss://user:password@host:6379/0"). Copies what it needs before
+/// returning, so a temporary is fine. A missing or invalid URL fails the Task. See Options::parse.
+Task<Connection> connect(db::ConnectionUrl url);
 
 } // namespace weave::redis

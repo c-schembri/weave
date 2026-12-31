@@ -46,7 +46,7 @@ static pg::Failure failure_snapshot(C &connection, std::error_code error)
   auto independent = *snapshot;
   snapshot->diagnostic.fields.clear();
   check(independent.diagnostic.fields == connection.last_error().fields);
-  auto configuration = connection.configuration();
+  auto configuration = connection.advanced().configuration();
   check(configuration.has_value());
   check(configuration->host == "127.0.0.1" && configuration->port != 0);
   check(configuration->user == "test" && configuration->database == "test");
@@ -56,7 +56,7 @@ static pg::Failure failure_snapshot(C &connection, std::error_code error)
   check(configuration->limits.message_bytes == 4096 || configuration->limits.message_bytes == 16 * 1024 * 1024);
   check(configuration->limits.result_bytes == configuration->limits.message_bytes);
   configuration->user = "mutated-copy";
-  check(connection.configuration()->user == "test");
+  check(connection.advanced().configuration()->user == "test");
   check(connection.last_failure()->error == error);
   check(connection.last_failure()->diagnostic.fields == independent.diagnostic.fields);
   return independent;
@@ -106,26 +106,26 @@ static void outcomes(const std::vector<pg::Outcome> &results)
 static weave::Task<void> phase(pg::Connection &connection, std::string_view mode)
 {
   if (mode == "row_read") {
-    co_await connection.start_rows("PROBE");
-    co_await connection.read_row();
+    co_await connection.advanced().start_rows("PROBE");
+    co_await connection.advanced().read_row();
   } else if (mode == "copy_read") {
-    co_await connection.start_copy("PROBE");
-    co_await connection.read_copy();
+    co_await connection.advanced().start_copy("PROBE");
+    co_await connection.advanced().read_copy();
   } else if (mode == "copy_write") {
-    co_await connection.start_copy("PROBE");
+    co_await connection.advanced().start_copy("PROBE");
     std::vector<std::byte> data(8 * 1024 * 1024);
-    co_await connection.write_copy(data);
+    co_await connection.advanced().write_copy(data);
     // A send may queue successfully before the peer's reset reaches this socket.
-    co_await connection.end_copy();
+    co_await connection.advanced().end_copy();
   } else if (mode == "exchange_read") {
-    auto exchange = co_await connection.exchange("PROBE");
+    auto exchange = co_await connection.advanced().exchange("PROBE");
     co_await exchange.next();
   } else if (mode == "notification") {
     co_await connection.wait_notification();
   } else if (mode == "function") {
-    co_await connection.call_function(1234);
+    co_await connection.advanced().call_function(1234);
   } else if (mode == "pipeline_duplex" || mode == "pipeline_split") {
-    auto pipeline = connection.pipeline();
+    auto pipeline = connection.advanced().pipeline();
     check(pipeline.has_value());
     check(pipeline->execute(pg::Command{.sql = "PROBE"}).has_value());
     check(pipeline->sync().has_value());
@@ -137,7 +137,7 @@ static weave::Task<void> phase(pg::Connection &connection, std::string_view mode
   } else if (mode == "batch") {
     co_await connection.batch({pg::Command{.sql = "PROBE"}});
   } else if (mode == "encoding") {
-    co_await connection.set_client_encoding(pg::Encoding::latin1);
+    co_await connection.advanced().set_client_encoding(pg::Encoding::latin1);
   }
 }
 
@@ -145,23 +145,23 @@ static weave::Task<void> exercise(weave::Context &ctx, pg::Options options, std:
 {
   auto connection = co_await pg::connect(options);
   failure_snapshot(connection, {});
-  auto invalid = co_await weave::as_result(connection.query_outcomes(std::string{"bad\0sql", 7}));
+  auto invalid = co_await weave::as_result(connection.advanced().query_outcomes(std::string{"bad\0sql", 7}));
   check(!invalid && invalid.error() == std::errc::invalid_argument && connection.open());
   {
-    auto deferred = connection.query_outcomes("must_not_send");
+    auto deferred = connection.advanced().query_outcomes("must_not_send");
     auto blocked_snapshot = connection.last_failure();
     check(!blocked_snapshot && blocked_snapshot.error() == pg::Error::busy);
-    auto blocked = co_await weave::as_result(connection.reset(options));
+    auto blocked = co_await weave::as_result(connection.advanced().reset(options));
     check(!blocked && blocked.error() == pg::Error::busy && connection.open());
   }
   {
-    auto pipeline = connection.pipeline();
+    auto pipeline = connection.advanced().pipeline();
     check(pipeline.has_value());
-    auto blocked = co_await weave::as_result(connection.query_outcomes("must_not_send"));
+    auto blocked = co_await weave::as_result(connection.advanced().query_outcomes("must_not_send"));
     check(!blocked && blocked.error() == pg::Error::busy);
-    auto rejected_password = co_await weave::as_result(connection.password_verifier("user", "password"));
+    auto rejected_password = co_await weave::as_result(connection.advanced().password_verifier("user", "password"));
     check(!rejected_password && rejected_password.error() == pg::Error::busy);
-    auto rejected_change = co_await weave::as_result(connection.change_password("user", "password"));
+    auto rejected_change = co_await weave::as_result(connection.advanced().change_password("user", "password"));
     check(!rejected_change && rejected_change.error() == pg::Error::busy);
     check(pipeline->finish().has_value());
   }
@@ -190,7 +190,7 @@ static weave::Task<void> exercise(weave::Context &ctx, pg::Options options, std:
     co_return;
   }
   if (mode.starts_with("extended")) {
-    auto result = co_await weave::as_result(connection.execute_outcome("PROBE"));
+    auto result = co_await weave::as_result(connection.advanced().execute_outcome("PROBE"));
     if (mode == "extended_error") {
       check(result && !result->result && result->error.sqlstate() == "22012" && connection.open());
       check(pg::status_name(*result) == "sql_error");
@@ -208,7 +208,7 @@ static weave::Task<void> exercise(weave::Context &ctx, pg::Options options, std:
   if (mode == "cancel") {
     weave::Channel<int> markers{1};
     weave::CancelSource cancellation;
-    check(connection
+    check(connection.advanced()
         .on_notice([&](const pg::Diagnostic &notice) noexcept {
           if (notice.message() == "PENDING") {
             int marker = 1;
@@ -217,7 +217,7 @@ static weave::Task<void> exercise(weave::Context &ctx, pg::Options options, std:
           }
         })
         .has_value());
-    auto job = ctx.spawn(connection.query_outcomes("PROBE"), {.cancel = cancellation.token()});
+    auto job = ctx.spawn(connection.advanced().query_outcomes("PROBE"), {.cancel = cancellation.token()});
     check(job.has_value());
     check(co_await markers.receive() == 1);
     auto result = co_await weave::as_result(std::move(*job));
@@ -226,11 +226,11 @@ static weave::Task<void> exercise(weave::Context &ctx, pg::Options options, std:
     failure_snapshot(connection, result.error());
     co_return;
   }
-  auto result = co_await weave::as_result(connection.query_outcomes("PROBE"));
+  auto result = co_await weave::as_result(connection.advanced().query_outcomes("PROBE"));
   if (mode != "normal") {
     check(!result && !connection.open());
     auto snapshot = failure_snapshot(connection, result.error());
-    auto closed = co_await weave::as_result(connection.query_outcomes("must_not_send"));
+    auto closed = co_await weave::as_result(connection.advanced().query_outcomes("must_not_send"));
     check(!closed && closed.error() == pg::Error::closed);
     failure_snapshot(connection, snapshot.error);
     if (mode == "oversized" || mode == "retained_resource") {
@@ -256,7 +256,7 @@ static weave::Task<void> exercise(weave::Context &ctx, pg::Options options, std:
   outcomes(*result);
   auto recorded = failure_snapshot(connection, pg::sql_error("22012"));
   auto retained = *result;
-  auto reusable = co_await connection.query_outcomes("NOOP");
+  auto reusable = co_await connection.advanced().query_outcomes("NOOP");
   check(reusable.size() == 1 && reusable[0].result->kind == pg::ResultKind::command);
   check(connection.last_error().fields.empty());
   failure_snapshot(connection, {});
@@ -295,20 +295,20 @@ int main(int argc, char **argv)
     check(connection.has_value());
     failure_snapshot(*connection, {});
     {
-      auto pipeline = connection->pipeline();
+      auto pipeline = connection->advanced().pipeline();
       check(pipeline.has_value());
-      auto rejected_password = connection->password_verifier("user", "password");
+      auto rejected_password = connection->advanced().password_verifier("user", "password");
       check(!rejected_password && rejected_password.error() == pg::Error::busy);
-      auto rejected_change = connection->change_password("user", "password");
+      auto rejected_change = connection->advanced().change_password("user", "password");
       check(!rejected_change && rejected_change.error() == pg::Error::busy);
       check(pipeline->finish().has_value());
     }
     failure_snapshot(*connection, {});
-    auto results = connection->query_outcomes("PROBE");
+    auto results = connection->advanced().query_outcomes("PROBE");
     if (mode != "blocking") {
       check(!results && !connection->open());
       auto snapshot = failure_snapshot(*connection, results.error());
-      auto closed = connection->query_outcomes("must_not_send");
+      auto closed = connection->advanced().query_outcomes("must_not_send");
       check(!closed && closed.error() == pg::Error::closed);
       failure_snapshot(*connection, snapshot.error);
       auto moved = std::move(*connection);
@@ -324,7 +324,7 @@ int main(int argc, char **argv)
     check(results.has_value());
     outcomes(*results);
     failure_snapshot(*connection, pg::sql_error("22012"));
-    check(connection->query_outcomes("NOOP").has_value());
+    check(connection->advanced().query_outcomes("NOOP").has_value());
     check(connection->disconnect().has_value());
     outcomes(*results);
   }

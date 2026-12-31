@@ -408,6 +408,24 @@ TEST_CASE("Unwrap takes a synchronous value or fails the enclosing task")
   CHECK(run(move_only(std::make_unique<int>(7))) == 7);
 }
 
+TEST_CASE("A Task can return a Result, taking its value or failing with its error")
+{
+  auto pass = [](weave::Result<std::unique_ptr<int>> owner) -> weave::Task<std::unique_ptr<int>> {
+    co_return owner;
+  };
+  auto owned = run(pass(std::make_unique<int>(7)));
+  CHECK((owned && **owned == 7));
+  auto failed = run(pass(std::unexpected(std::make_error_code(std::errc::io_error))));
+  CHECK((!failed && failed.error() == std::errc::io_error));
+
+  // A Task that yields a Result still returns it unopened.
+  auto nested = [](weave::Result<int> inner) -> weave::Task<weave::Result<int>> {
+    co_return inner;
+  };
+  auto kept = run(nested(std::unexpected(std::make_error_code(std::errc::io_error))));
+  CHECK((kept && !*kept && kept->error() == std::errc::io_error));
+}
+
 TEST_CASE("Joins return child values in argument order and keep void joins void")
 {
   static_assert(std::same_as<decltype(weave::when_all(nothing(), nothing())), weave::Task<void>>);

@@ -63,10 +63,10 @@ static weave::pg::Options options(
 static weave::Task<void> cancel_after_notice(weave::pg::Connection &connection)
 {
   for (int i = 0; i < 200; ++i) {
-    auto notices = connection.take_notices();
+    auto notices = connection.advanced().take_notices();
     for (const auto &notice : notices) {
       if (notice.message() == "direct_cancel_ready") {
-        co_await connection.request_cancel();
+        co_await connection.advanced().request_cancel();
         ++cancellations;
         co_return;
       }
@@ -87,11 +87,11 @@ static weave::Task<void> slow_query(weave::pg::Connection &connection)
 static weave::Task<void> live(weave::pg::Options configuration)
 {
   auto connection = co_await weave::pg::connect(configuration);
-  auto info = connection.info();
+  auto info = connection.advanced().info();
   check(info.has_value() && info->tls && info->tls->negotiated_protocol == "postgresql");
   check(info->authentication.complete && info->authentication.method == weave::pg::Authentication::scram_sha256);
 
-  auto snapshot = connection.configuration();
+  auto snapshot = connection.advanced().configuration();
   check(snapshot.has_value() && snapshot->tls_negotiation == weave::pg::TlsNegotiation::direct);
   auto result = co_await connection.query("SELECT 42");
   check(result.size() == 1 && result.front().rows.size() == 1 && result.front().rows.front().size() == 1);
@@ -102,8 +102,8 @@ static weave::Task<void> live(weave::pg::Options configuration)
   check(result.size() == 1 && result.front().rows.size() == 1 && result.front().rows.front().size() == 2);
   check(result.front().rows.front()[0].bytes() == "true" && result.front().rows.front()[1].bytes() == "true");
 
-  co_await connection.reset(std::move(configuration));
-  info = connection.info();
+  co_await connection.advanced().reset(std::move(configuration));
+  info = connection.advanced().info();
   check(info.has_value() && info->tls && info->tls->negotiated_protocol == "postgresql");
   check(info->authentication.complete && info->authentication.method == weave::pg::Authentication::scram_sha256);
 
@@ -119,9 +119,9 @@ static weave::Task<void> live(weave::pg::Options configuration)
 
 static void blocking_cancel(weave::pg::BlockingConnection &connection, weave::pg::Options configuration)
 {
-  auto cancel = connection.cancel_handle();
+  auto cancel = connection.advanced().cancel_handle();
   check(cancel.has_value());
-  const auto process = connection.backend_process();
+  const auto process = connection.advanced().backend_process();
   std::error_code cancel_error;
   bool dispatched = false;
 
@@ -193,10 +193,10 @@ int main()
 
     auto blocking = weave::pg::BlockingConnection::connect(configuration);
     check(blocking.has_value());
-    auto info = blocking->info();
+    auto info = blocking->advanced().info();
     check(info.has_value() && info->tls && info->tls->negotiated_protocol == "postgresql");
     check(info->authentication.complete && info->authentication.method == weave::pg::Authentication::scram_sha256);
-    check(blocking->reset(configuration).has_value());
+    check(blocking->advanced().reset(configuration).has_value());
 
     blocking_cancel(*blocking, configuration);
     auto result = blocking->query("SELECT 44");

@@ -91,22 +91,22 @@ static weave::Task<void> session(weave::Context &ctx, pg::Options options, std::
   }
   if (scenario.starts_with("reset")) {
     check(result.has_value());
-    auto old = result->info();
+    auto old = result->advanced().info();
     check(old && old->authentication.complete && !old->authentication.password_requested);
     {
       auto deferred = result->query("NEVER");
       pg::ConnectionReport rejected;
       rejected.authentication = {.method = pg::Authentication::oauth, .complete = true};
-      auto busy = co_await weave::as_result(result->reset(options, rejected));
+      auto busy = co_await weave::as_result(result->advanced().reset(options, rejected));
       check(!busy && busy.error() == pg::Error::busy && result->open());
       check(!rejected.authentication.complete && !rejected.authentication.password_requested);
       check(rejected.authentication.method == pg::Authentication::none);
     }
     options.application_name = "auth-info-reset";
-    auto reset = co_await weave::as_result(result->reset(options, report));
+    auto reset = co_await weave::as_result(result->advanced().reset(options, report));
     check(old->authentication.complete && !old->authentication.password_requested);
     if (reset) {
-      auto info = result->info();
+      auto info = result->advanced().info();
       check(info && same(info->authentication, report.authentication));
       co_await result->disconnect();
     } else {
@@ -116,7 +116,7 @@ static weave::Task<void> session(weave::Context &ctx, pg::Options options, std::
     co_return;
   }
   if (result) {
-    auto info = result->info();
+    auto info = result->advanced().info();
     check(info.has_value());
     check(same(info->authentication, report.authentication));
     auto moved = std::move(*result);
@@ -132,24 +132,24 @@ static void blocking(pg::Options options, std::string_view scenario)
   auto result = pg::BlockingConnection::connect(options, report);
   if (scenario.starts_with("reset")) {
     check(result.has_value());
-    auto old = result->info();
+    auto old = result->advanced().info();
     check(old && old->authentication.complete && !old->authentication.password_requested);
     {
-      auto pipeline = result->pipeline();
+      auto pipeline = result->advanced().pipeline();
       check(pipeline.has_value());
       pg::ConnectionReport rejected;
       rejected.authentication = {.method = pg::Authentication::oauth, .complete = true};
-      auto busy = result->reset(options, rejected);
+      auto busy = result->advanced().reset(options, rejected);
       check(!busy && busy.error() == pg::Error::busy && result->open());
       check(!rejected.authentication.complete && !rejected.authentication.password_requested);
       check(rejected.authentication.method == pg::Authentication::none);
       check(pipeline->finish().has_value());
     }
     options.application_name = "auth-info-reset";
-    auto reset = result->reset(options, report);
+    auto reset = result->advanced().reset(options, report);
     check(old->authentication.complete && !old->authentication.password_requested);
     if (reset) {
-      auto info = result->info();
+      auto info = result->advanced().info();
       check(info && same(info->authentication, report.authentication));
       check(result->disconnect().has_value());
     } else {
@@ -159,7 +159,7 @@ static void blocking(pg::Options options, std::string_view scenario)
     return;
   }
   if (result) {
-    auto info = result->info();
+    auto info = result->advanced().info();
     check(info.has_value());
     check(same(info->authentication, report.authentication));
     auto moved = std::move(*result);

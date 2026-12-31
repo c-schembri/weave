@@ -56,9 +56,9 @@ static void rows(const pg::Results &result, int expected)
 static weave::Task<void> session(pg::Options settings)
 {
   auto connection = co_await pg::connect(settings);
-  check(connection.authentication_method() == pg::Authentication::oauth, "OAuth authentication selected");
+  check(connection.advanced().authentication_method() == pg::Authentication::oauth, "OAuth authentication selected");
   rows(co_await connection.query("SELECT 42"), 42);
-  co_await connection.reset(std::move(settings));
+  co_await connection.advanced().reset(std::move(settings));
   rows(co_await connection.query("SELECT 43"), 43);
   co_await connection.disconnect();
 }
@@ -107,7 +107,7 @@ int main()
   auto first = blocking->query("SELECT 42");
   check(bool(first), "Blocking query");
   rows(*first, 42);
-  auto reset = blocking->reset(options(*port, address, *tls, *provider, issuer));
+  auto reset = blocking->advanced().reset(options(*port, address, *tls, *provider, issuer));
   check(bool(reset), "Blocking reset");
   auto second = blocking->query("SELECT 43");
   check(bool(second), "Blocking query after reset");

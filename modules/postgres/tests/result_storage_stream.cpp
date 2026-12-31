@@ -83,7 +83,7 @@ static weave::Task<void> session(pg::Options options)
 {
   auto connection = co_await pg::connect(std::move(options));
   auto events = std::make_shared<std::array<unsigned, 2>>();
-  check(connection.on_event("memory", [events](pg::Event &event) noexcept -> weave::Result<void> {
+  check(connection.advanced().on_event("memory", [events](pg::Event &event) noexcept -> weave::Result<void> {
     if (event.kind == pg::EventKind::result_create || event.kind == pg::EventKind::result_copy) {
       check(event.result && event.result->memory_size() > 0);
       ++(*events)[0];
@@ -98,7 +98,7 @@ static weave::Task<void> session(pg::Options options)
   }
   Observations observations;
   {
-    auto exchange = co_await connection.exchange("STREAM", {.chunk_rows = 7});
+    auto exchange = co_await connection.advanced().exchange("STREAM", {.chunk_rows = 7});
     while (auto event = co_await exchange.next()) {
       check(std::holds_alternative<pg::ResultSet>(*event));
       observations.accept(std::get<pg::ResultSet>(*event));
@@ -120,7 +120,7 @@ static void blocking(pg::Options options)
   }
   Observations observations;
   {
-    auto exchange = connection->exchange("STREAM", {.chunk_rows = 7});
+    auto exchange = connection->advanced().exchange("STREAM", {.chunk_rows = 7});
     check(exchange);
     for (;;) {
       auto event = exchange->next();

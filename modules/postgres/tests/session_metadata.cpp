@@ -45,16 +45,16 @@ static void optional(const std::optional<std::string> &value)
 template <class C>
 static pg::ConnectionInfo snapshot(C &connection, unsigned phase)
 {
-  auto info = connection.info();
+  auto info = connection.advanced().info();
   check(info.has_value());
-  auto empty = connection.parameter("weave.fixture.empty");
-  auto value = connection.parameter("weave.fixture.value");
-  auto absent = connection.parameter("weave.fixture.missing");
-  auto raw_version = connection.parameter("server_version");
+  auto empty = connection.advanced().parameter("weave.fixture.empty");
+  auto value = connection.advanced().parameter("weave.fixture.value");
+  auto absent = connection.advanced().parameter("weave.fixture.missing");
+  auto raw_version = connection.advanced().parameter("server_version");
   check(empty.has_value() && value.has_value() && absent.has_value() && raw_version.has_value());
   check(*empty && *value && !*absent);
   check(info->server_version == raw_version->value_or(""));
-  auto invalid = connection.parameter(std::string_view{"bad\0name", 8});
+  auto invalid = connection.advanced().parameter(std::string_view{"bad\0name", 8});
   check(!invalid && invalid.error() == std::errc::invalid_argument && connection.open());
   {
     std::lock_guard lock(output_lock);
@@ -77,24 +77,24 @@ static weave::Task<void> session(pg::Options options)
 {
   auto connection = co_await pg::connect(options);
   auto retained = snapshot(connection, 0);
-  auto old_value = connection.parameter("weave.fixture.value");
+  auto old_value = connection.advanced().parameter("weave.fixture.value");
   check(old_value.has_value() && *old_value == "initial");
   {
     auto deferred = connection.query("NEVER");
-    auto busy = connection.parameter("weave.fixture.value");
+    auto busy = connection.advanced().parameter("weave.fixture.value");
     check(!busy && busy.error() == pg::Error::busy);
   }
   {
-    auto pipeline = connection.pipeline();
+    auto pipeline = connection.advanced().pipeline();
     check(pipeline.has_value());
-    auto busy = connection.parameter("weave.fixture.value");
+    auto busy = connection.advanced().parameter("weave.fixture.value");
     check(!busy && busy.error() == pg::Error::busy);
     check(pipeline->finish().has_value());
   }
   bool noticed = false;
-  check(connection
+  check(connection.advanced()
       .on_notice([&](const pg::Diagnostic &) noexcept {
-        auto busy = connection.parameter("weave.fixture.value");
+        auto busy = connection.advanced().parameter("weave.fixture.value");
         check(!busy && busy.error() == pg::Error::busy);
         noticed = true;
       })
@@ -104,15 +104,15 @@ static weave::Task<void> session(pg::Options options)
   auto changed = snapshot(connection, 1);
   check(changed.server_options == retained.server_options);
   auto moved = std::move(connection);
-  auto missing = connection.parameter("weave.fixture.value");
+  auto missing = connection.advanced().parameter("weave.fixture.value");
   check(!missing && missing.error() == pg::Error::closed);
   options.server_options = "-c metadata.fixture=reset";
-  co_await moved.reset(options);
+  co_await moved.advanced().reset(options);
   auto reset = snapshot(moved, 2);
   check(retained.server_options == "-c metadata.fixture=initial");
   check(reset.server_options == options.server_options);
   co_await moved.disconnect();
-  auto closed = moved.parameter("weave.fixture.value");
+  auto closed = moved.advanced().parameter("weave.fixture.value");
   check(!closed && closed.error() == pg::Error::closed);
   check(retained.server_version_number == reset.server_version_number);
 }
@@ -122,11 +122,11 @@ static void blocking(pg::Options options)
   auto connection = pg::BlockingConnection::connect(options);
   check(connection.has_value());
   auto retained = snapshot(*connection, 0);
-  auto old_value = connection->parameter("weave.fixture.value");
+  auto old_value = connection->advanced().parameter("weave.fixture.value");
   {
-    auto pipeline = connection->pipeline();
+    auto pipeline = connection->advanced().pipeline();
     check(pipeline.has_value());
-    auto busy = connection->parameter("weave.fixture.value");
+    auto busy = connection->advanced().parameter("weave.fixture.value");
     check(!busy && busy.error() == pg::Error::busy);
     check(pipeline->finish().has_value());
   }
@@ -134,15 +134,15 @@ static void blocking(pg::Options options)
   check(*old_value == "initial");
   snapshot(*connection, 1);
   auto moved = std::move(*connection);
-  auto missing = connection->parameter("weave.fixture.value");
+  auto missing = connection->advanced().parameter("weave.fixture.value");
   check(!missing && missing.error() == pg::Error::closed);
   options.server_options = "-c metadata.fixture=reset";
-  check(moved.reset(options).has_value());
+  check(moved.advanced().reset(options).has_value());
   auto reset = snapshot(moved, 2);
   check(retained.server_options == "-c metadata.fixture=initial");
   check(reset.server_options == options.server_options);
   check(moved.disconnect().has_value());
-  auto closed = moved.parameter("weave.fixture.value");
+  auto closed = moved.advanced().parameter("weave.fixture.value");
   check(!closed && closed.error() == pg::Error::closed);
   check(retained.server_version_number == reset.server_version_number);
 }

@@ -533,7 +533,7 @@ static weave::Task<void> scenario(
     if (!result) {
       co_await weave::fail(result.error());
     }
-    if (result->authentication_method() != pg::Authentication::oauth) {
+    if (result->advanced().authentication_method() != pg::Authentication::oauth) {
       co_await weave::fail(std::errc::bad_message);
     }
     co_await result->disconnect();

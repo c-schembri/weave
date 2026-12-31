@@ -146,6 +146,10 @@ struct Response {
 /// Make a UTF-8 plain-text response, copying lvalues or taking moved text.
 Response text(std::string body, int status = 200);
 
+/// Fail a server handler with this error to answer with a 4xx or 5xx status and its standard text:
+/// co_await weave::fail(http::status_error(404)). Any other failure answers with 500.
+std::error_code status_error(int status) noexcept;
+
 /// Encode a form POST. Repeated names are retained; NUL in text is rejected.
 Result<Request> form(std::string target, const std::vector<Parameter> &fields);
 
@@ -321,7 +325,8 @@ Task<Response> get(std::string url, Query fields, Headers headers = {});
 /// Own URL, body and fields before suspension. POST once on the active Context without replay.
 Task<Response> post(std::string url, std::string body, Headers headers = {});
 
-/// The request reference is valid only until the handler Task finishes.
+/// The request reference is valid only until the handler Task finishes. If the Task fails, the client gets the
+/// status from status_error(), or 500, without the error's details. See ServerOptions::on_error.
 using Handler = weave::detail::MoveFunction<Task<Response>(Request &)>;
 
 /// A filter may return a response directly or await next(request) once. Both references
@@ -346,6 +351,12 @@ public:
 
   /// Register POST with the same ownership and validation as add().
   Router &post(std::string pattern, Handler handler);
+  /// Register PUT.
+  Router &put(std::string pattern, Handler handler);
+  /// Register PATCH.
+  Router &patch(std::string pattern, Handler handler);
+  /// Register DELETE.
+  Router &del(std::string pattern, Handler handler);
 
   /// Append a filter around all dispatch, in registration order. An empty filter is an error like an invalid route.
   Router &use(Middleware middleware);
@@ -383,8 +394,8 @@ struct ServerOptions {
   std::chrono::milliseconds body_timeout = std::chrono::minutes(5);
   /// Stop accepting and drain admitted handlers. Cancel the serve Task for forced shutdown.
   CancelToken drain;
-  /// Optional listener observer for isolated connection failures. It may run concurrently;
-  /// captured references must outlive the server. Never throw from this callback.
+  /// Observe failed connections, and handlers that fail with a 5xx status. Without it, only failed handlers
+  /// are logged. It may run concurrently; captured references must outlive the server. Never throw from it.
   weave::detail::CopyFunction<void(std::error_code)> on_error;
 };
 

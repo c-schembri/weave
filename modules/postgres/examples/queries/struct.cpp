@@ -20,7 +20,7 @@ static weave::Task<void> example(pg::Options options)
   const std::array formats{pg::Format::text, pg::Format::binary};
 
   for (auto format : formats) {
-    auto result = co_await db.execute_borrowed(
+    auto result = co_await db.advanced().execute_borrowed(
       "SELECT 'Ada'::text AS recipient, true AS delivered, "
       "42::bigint AS id, NULL::text AS notes, 1.25::double precision AS weight",
       {},

@@ -75,7 +75,7 @@ static void connected(
     }
     return;
   }
-  auto info = connection->info();
+  auto info = connection->advanced().info();
   check(info.has_value() && info->tls.has_value() != plaintext(mode));
   if (info->tls) {
     const bool trusted = mode == "verify-ca" || mode == "verify-full" || mode == "require-ca";
@@ -84,7 +84,7 @@ static void connected(
     check(info->tls->peer.has_value() == trusted);
   }
   if (mode == "verify-full") {
-    auto configuration = connection->configuration();
+    auto configuration = connection->advanced().configuration();
     check(configuration && configuration->tls_options && configuration->tls_options->key_logging);
   }
   const bool retried = mode == "allow-upgrade" || mode == "prefer-broken";
@@ -104,7 +104,7 @@ static weave::Task<void> session(pg::Options options, std::string mode)
   }
   auto rows = co_await connection->query("SELECT 42");
   check(rows.size() == 1 && rows[0].rows.size() == 1 && rows[0].rows[0][0].bytes() == "42");
-  co_await connection->request_cancel();
+  co_await connection->advanced().request_cancel();
   co_await connection->disconnect();
 }
 
@@ -118,7 +118,7 @@ static void blocking(pg::Options options, const std::string &mode)
   }
   auto rows = connection->query("SELECT 42");
   check(rows && rows->size() == 1 && (*rows)[0].rows.size() == 1 && (*rows)[0].rows[0][0].bytes() == "42");
-  auto cancellation = connection->cancel_handle();
+  auto cancellation = connection->advanced().cancel_handle();
   check(cancellation.has_value() && cancellation->request_blocking().has_value());
   check(connection->disconnect().has_value());
 }

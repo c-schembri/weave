@@ -91,14 +91,14 @@ static pg::EventHandler handler(std::shared_ptr<Stats> stats)
       auto reject = [](pg::Event &) noexcept -> weave::Result<void> {
         return {};
       };
-      auto registered = connection.on_event("nested", reject);
+      auto registered = connection.advanced().on_event("nested", reject);
       auto closed = connection.close();
-      auto cancelled = connection.cancel();
-      auto changed = connection.set_event_data(event.id, {});
-      auto notices = connection.on_notice({});
-      auto notifications = connection.on_notification({});
-      auto trace = connection.on_trace({});
-      auto pipeline = connection.pipeline();
+      auto cancelled = connection.advanced().cancel();
+      auto changed = connection.advanced().set_event_data(event.id, {});
+      auto notices = connection.advanced().on_notice({});
+      auto notifications = connection.advanced().on_notification({});
+      auto trace = connection.advanced().on_trace({});
+      auto pipeline = connection.advanced().pipeline();
       check(!registered && registered.error() == pg::Error::busy);
       check(!closed && closed.error() == pg::Error::busy);
       check(!cancelled && cancelled.error() == pg::Error::busy);
@@ -147,15 +147,15 @@ static weave::Task<void> copy_send(pg::Connection &connection)
 {
   std::array<std::byte, 512> data;
   data.fill(std::byte{'y'});
-  co_await connection.write_copy(data);
-  co_await connection.write_copy(data);
-  co_await connection.finish_copy_send();
+  co_await connection.advanced().write_copy(data);
+  co_await connection.advanced().write_copy(data);
+  co_await connection.advanced().finish_copy_send();
 }
 
 static weave::Task<void> copy_read(pg::Connection &connection)
 {
   unsigned count = 0;
-  while (auto data = co_await connection.read_copy()) {
+  while (auto data = co_await connection.advanced().read_copy()) {
     check(data->size() == 512 && data->front() == std::byte{'x'});
     ++count;
   }
@@ -165,19 +165,19 @@ static weave::Task<void> copy_read(pg::Connection &connection)
 static weave::Task<pg::ResultSet> observe(pg::Options options, std::shared_ptr<Stats> stats)
 {
   auto connection = co_await pg::connect(options);
-  auto key = connection.on_event("audit", handler(stats));
+  auto key = connection.advanced().on_event("audit", handler(stats));
   if (key) {
     stats->key = *key;
   }
   check(bool(key) && stats->registered == 1 && stats->lifetime == 0);
-  auto duplicate = connection.on_event("audit", handler(stats));
+  auto duplicate = connection.advanced().on_event("audit", handler(stats));
   check(!duplicate && duplicate.error() == std::errc::file_exists && stats->lifetime == 1);
-  check(!connection.on_event("", {}) && !connection.event_data({}));
+  check(!connection.advanced().on_event("", {}) && !connection.advanced().event_data({}));
   {
     auto unstarted = connection.query("HOLD");
-    check(!connection.on_event("deferred", {}) && !connection.set_event_data(*key, {}));
+    check(!connection.advanced().on_event("deferred", {}) && !connection.advanced().set_event_data(*key, {}));
   }
-  auto state = connection.event_data(*key);
+  auto state = connection.advanced().event_data(*key);
   check(state && std::static_pointer_cast<Payload>(*state)->value == 42);
   state = pg::EventData{};
   auto result = co_await connection.execute("SELECT 1");
@@ -208,8 +208,8 @@ static weave::Task<pg::ResultSet> observe(pg::Options options, std::shared_ptr<S
   auto batch = co_await connection.batch(std::move(commands));
   check(batch.size() == 2 && batch[0].result && batch[1].result);
   check(batch[0].result->event_data(*key) && batch[1].result->event_data(*key));
-  auto pipeline = connection.pipeline();
-  check(bool(pipeline) && !connection.set_event_data(*key, {}));
+  auto pipeline = connection.advanced().pipeline();
+  check(bool(pipeline) && !connection.advanced().set_event_data(*key, {}));
   for (unsigned index = 0; index < 8; ++index) {
     check(bool(pipeline->execute({"SELECT 1"})));
   }
@@ -223,13 +223,15 @@ static weave::Task<pg::ResultSet> observe(pg::Options options, std::shared_ptr<S
     }
   }
   check(delivered == 8 && pipeline->finish());
-  auto format = co_await connection.start_copy("COPY BOTH");
+  auto format = co_await connection.advanced().start_copy("COPY BOTH");
   check(format.direction == pg::CopyDirection::both);
   co_await weave::when_all(copy_send(connection), copy_read(connection));
-  auto copied = co_await connection.end_copy();
+  auto copied = co_await connection.advanced().end_copy();
   check(copied.command == "COPY 2" && copied.event_data(*key));
-  check(connection.copy_result()->event_data(*key) && connection.copy_results()->front().event_data(*key));
-  auto exchange = co_await connection.exchange("HOLD");
+  check(
+    connection.advanced().copy_result()->event_data(*key) &&
+    connection.advanced().copy_results()->front().event_data(*key));
+  auto exchange = co_await connection.advanced().exchange("HOLD");
   auto item = co_await exchange.next();
   check(item && std::get<pg::ResultSet>(*item).event_data(*key));
   check(!(co_await exchange.next()) && exchange.finish());
@@ -237,13 +239,13 @@ static weave::Task<pg::ResultSet> observe(pg::Options options, std::shared_ptr<S
   auto failed = co_await weave::as_result(connection.query("ERROR"));
   check(!failed && stats->created == created && connection.open());
   auto moved = std::move(connection);
-  co_await moved.reset(options);
+  co_await moved.advanced().reset(options);
   check(stats->reset == 1 && stats->closed == 0);
   auto invalid = options;
   invalid.user = "bad";
-  check(!(co_await weave::as_result(moved.reset(invalid))));
+  check(!(co_await weave::as_result(moved.advanced().reset(invalid))));
   check(stats->reset == 1 && stats->closed == 0);
-  co_await moved.reset(options);
+  co_await moved.advanced().reset(options);
   check(stats->reset == 2);
   auto after = co_await moved.query("HOLD");
   check(std::static_pointer_cast<Payload>(*after.front().event_data(*key))->value == 44);
@@ -259,7 +261,7 @@ static weave::Task<void> reject(pg::Options options)
   unsigned copies = 0;
   unsigned destroyed = 0;
   auto connection = co_await pg::connect(options);
-  auto rejected = connection.on_event(
+  auto rejected = connection.advanced().on_event(
     "rejected",
     [state = std::make_unique<unsigned>(7), &registration_destroyed](pg::Event &event) noexcept -> weave::Result<void> {
       if (event.kind == pg::EventKind::connection_destroy) {
@@ -269,7 +271,7 @@ static weave::Task<void> reject(pg::Options options)
       return std::unexpected(std::make_error_code(std::errc::permission_denied));
     });
   check(!rejected && rejected.error() == std::errc::permission_denied && registration_destroyed == 0);
-  auto first = connection.on_event("create-reject", [&](pg::Event &event) noexcept -> weave::Result<void> {
+  auto first = connection.advanced().on_event("create-reject", [&](pg::Event &event) noexcept -> weave::Result<void> {
     if (event.kind == pg::EventKind::result_create) {
       ++creates;
       event.data = std::make_shared<unsigned>(1);
@@ -283,7 +285,7 @@ static weave::Task<void> reject(pg::Options options)
     }
     return {};
   });
-  auto second = connection.on_event("copy-reject", [&](pg::Event &event) noexcept -> weave::Result<void> {
+  auto second = connection.advanced().on_event("copy-reject", [&](pg::Event &event) noexcept -> weave::Result<void> {
     if (event.kind == pg::EventKind::result_create) {
       event.data = std::make_shared<unsigned>(2);
     }
@@ -296,7 +298,7 @@ static weave::Task<void> reject(pg::Options options)
     }
     return {};
   });
-  auto shared = connection.on_event("shared", [](pg::Event &event) noexcept -> weave::Result<void> {
+  auto shared = connection.advanced().on_event("shared", [](pg::Event &event) noexcept -> weave::Result<void> {
     if (event.kind == pg::EventKind::result_create) {
       event.data = std::make_shared<unsigned>(7);
     }
@@ -420,17 +422,17 @@ static weave::Result<void> blocking(pg::Options options)
   if (!connection) {
     return std::unexpected(connection.error());
   }
-  auto key = connection->on_event("audit", handler(stats));
+  auto key = connection->advanced().on_event("audit", handler(stats));
   if (key) {
     stats->key = *key;
   }
-  check(bool(key) && connection->event_data(*key));
+  check(bool(key) && connection->advanced().event_data(*key));
   auto result = connection->execute("SELECT 1");
   check(result && result->event_data(*key));
   fill(*result);
   selective(*result, stats);
-  check(bool(connection->reset(options)) && stats->reset == 1);
-  check(bool(connection->set_event_data(*key, std::make_shared<Payload>(stats, 70))));
+  check(bool(connection->advanced().reset(options)) && stats->reset == 1);
+  check(bool(connection->advanced().set_event_data(*key, std::make_shared<Payload>(stats, 70))));
   auto query = connection->query("HOLD");
   check(query && std::static_pointer_cast<Payload>(*query->front().event_data(*key))->value == 70);
   return {};
@@ -439,7 +441,7 @@ static weave::Result<void> blocking(pg::Options options)
 static weave::Task<void> reentrant(pg::Options options)
 {
   auto connection = co_await pg::connect(options);
-  auto key = connection.on_event("reentrant", [](pg::Event &event) noexcept -> weave::Result<void> {
+  auto key = connection.advanced().on_event("reentrant", [](pg::Event &event) noexcept -> weave::Result<void> {
     if (event.kind == pg::EventKind::result_create) {
       std::puts("Observed result reentrancy reached");
       std::fflush(stdout);

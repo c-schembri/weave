@@ -25,7 +25,7 @@ static weave::Task<void> check(bool condition)
 static weave::Task<void> mixed(pg::Options options)
 {
   auto connection = co_await pg::connect(options);
-  auto flow = co_await connection.exchange(
+  auto flow = co_await connection.advanced().exchange(
     "SELECT 1; COPY (SELECT 2) TO STDOUT; SELECT 3; COPY (SELECT 4) TO STDOUT; SELECT 5");
   auto unfinished = flow.finish();
   co_await check(!unfinished && unfinished.error() == pg::Error::busy);
@@ -62,7 +62,7 @@ static weave::Task<void> mixed(pg::Options options)
   }
   co_await connection.query("SELECT 42");
 
-  auto input = co_await connection.exchange(
+  auto input = co_await connection.advanced().exchange(
     "CREATE TEMP TABLE probe(value INT); COPY probe FROM STDIN; SELECT value FROM probe; "
     "COPY probe FROM STDIN; SELECT value FROM probe ORDER BY value");
   commands = 0;
@@ -97,7 +97,7 @@ static weave::Task<void> mixed(pg::Options options)
     co_await weave::fail(status.error());
   }
 
-  auto errors = co_await connection.exchange("SELECT 1; SELECT no_such_column");
+  auto errors = co_await connection.advanced().exchange("SELECT 1; SELECT no_such_column");
   co_await check((co_await errors.next()).has_value());
   auto failed = co_await weave::as_result(errors.next());
   co_await check(!failed && pg::sqlstate(failed.error()) == "42703" && connection.open());
@@ -113,7 +113,7 @@ static weave::Task<void> backup(pg::Options options)
   options.user = "weave_replication";
   options.replication = pg::Replication::physical;
   auto connection = co_await pg::connect(options);
-  auto flow = co_await connection.exchange("BASE_BACKUP (CHECKPOINT 'fast', MANIFEST 'yes')");
+  auto flow = co_await connection.advanced().exchange("BASE_BACKUP (CHECKPOINT 'fast', MANIFEST 'yes')");
   std::size_t results = 0;
   std::size_t copies = 0;
   std::size_t ends = 0;
@@ -147,32 +147,32 @@ static weave::Task<void> copy_lifetime(pg::Options options)
 {
   auto connection = co_await pg::connect(options);
   co_await connection.query("CREATE TEMP TABLE copy_lifetime(value INT)");
-  co_await connection.start_copy("COPY copy_lifetime FROM STDIN");
+  co_await connection.advanced().start_copy("COPY copy_lifetime FROM STDIN");
   const std::string text = "42\n";
   auto bytes = std::as_bytes(std::span{text});
-  auto delayed = connection.write_copy(bytes);
-  auto delayed_end = connection.end_copy();
-  co_await connection.write_copy(bytes);
-  co_await connection.end_copy();
+  auto delayed = connection.advanced().write_copy(bytes);
+  auto delayed_end = connection.advanced().end_copy();
+  co_await connection.advanced().write_copy(bytes);
+  co_await connection.advanced().end_copy();
 
-  co_await connection.start_copy("COPY copy_lifetime FROM STDIN");
+  co_await connection.advanced().start_copy("COPY copy_lifetime FROM STDIN");
   auto rejected = co_await weave::as_result(std::move(delayed));
   co_await check(!rejected && rejected.error() == std::errc::invalid_argument);
   auto rejected_end = co_await weave::as_result(std::move(delayed_end));
   co_await check(!rejected_end && rejected_end.error() == std::errc::invalid_argument);
-  co_await connection.write_copy(bytes);
-  co_await connection.end_copy();
+  co_await connection.advanced().write_copy(bytes);
+  co_await connection.advanced().end_copy();
   auto rows = co_await connection.query("SELECT value FROM copy_lifetime");
   co_await check(rows.front().rows.size() == 2);
-  co_await connection.start_copy("COPY (SELECT 1) TO STDOUT");
-  auto delayed_read = connection.read_copy();
-  while (co_await connection.read_copy()) {
+  co_await connection.advanced().start_copy("COPY (SELECT 1) TO STDOUT");
+  auto delayed_read = connection.advanced().read_copy();
+  while (co_await connection.advanced().read_copy()) {
   }
-  co_await connection.start_copy("COPY (SELECT 2) TO STDOUT");
+  co_await connection.advanced().start_copy("COPY (SELECT 2) TO STDOUT");
   auto rejected_read = co_await weave::as_result(std::move(delayed_read));
   co_await check(!rejected_read && rejected_read.error() == std::errc::invalid_argument);
   std::string received;
-  while (auto data = co_await connection.read_copy()) {
+  while (auto data = co_await connection.advanced().read_copy()) {
     received.append(reinterpret_cast<const char *>(data->data()), data->size());
   }
   co_await check(received == "2\n");
@@ -185,7 +185,7 @@ static weave::Result<void> blocking(pg::Options options)
   if (!connection) {
     return std::unexpected(connection.error());
   }
-  auto flow = connection->exchange(
+  auto flow = connection->advanced().exchange(
     "CREATE TEMP TABLE blocking_probe(value INT); COPY blocking_probe FROM STDIN; "
     "SELECT value FROM blocking_probe; COPY blocking_probe TO STDOUT");
   if (!flow) {
@@ -232,7 +232,7 @@ static weave::Result<void> blocking(pg::Options options)
   if (auto result = connection->query("SELECT 42"); !result) {
     return std::unexpected(result.error());
   }
-  auto errors = connection->exchange("SELECT no_such_column");
+  auto errors = connection->advanced().exchange("SELECT no_such_column");
   if (!errors) {
     return std::unexpected(errors.error());
   }
@@ -254,7 +254,7 @@ static weave::Result<void> blocking_backup(pg::Options options)
   if (!connection) {
     return std::unexpected(connection.error());
   }
-  auto flow = connection->exchange("BASE_BACKUP (CHECKPOINT 'fast', MANIFEST 'yes')");
+  auto flow = connection->advanced().exchange("BASE_BACKUP (CHECKPOINT 'fast', MANIFEST 'yes')");
   if (!flow) {
     return std::unexpected(flow.error());
   }
@@ -316,13 +316,13 @@ static weave::Task<void> logical(pg::Options options, bool pgoutput, unsigned in
   auto command = "START_REPLICATION SLOT " + slot + " LOGICAL " + lsn + " " + settings;
   std::optional<pg::Exchange> stream;
   if (legacy) {
-    auto stale_finish = connection.finish_copy_send();
-    auto format = co_await connection.start_copy(command);
+    auto stale_finish = connection.advanced().finish_copy_send();
+    auto format = co_await connection.advanced().start_copy(command);
     co_await check(format.direction == pg::CopyDirection::both);
     auto rejected = co_await weave::as_result(std::move(stale_finish));
     co_await check(!rejected && rejected.error() == std::errc::invalid_argument);
   } else {
-    stream.emplace(co_await connection.exchange(command));
+    stream.emplace(co_await connection.advanced().exchange(command));
   }
   std::array<std::byte, 34> feedback{};
   feedback.front() = std::byte{'r'};
@@ -336,7 +336,7 @@ static weave::Task<void> logical(pg::Options options, bool pgoutput, unsigned in
   for (;;) {
     std::optional<pg::ExchangeEvent> event;
     if (legacy) {
-      auto data = co_await connection.read_copy();
+      auto data = co_await connection.advanced().read_copy();
       if (!data) {
         break;
       }
@@ -355,7 +355,7 @@ static weave::Task<void> logical(pg::Options options, bool pgoutput, unsigned in
         co_await check(data->size() == 18);
         if (data->back() == std::byte{1}) {
           if (legacy) {
-            co_await connection.write_copy(feedback);
+            co_await connection.advanced().write_copy(feedback);
           } else {
             co_await stream->write(feedback);
           }
@@ -379,7 +379,7 @@ static weave::Task<void> logical(pg::Options options, bool pgoutput, unsigned in
         if (committed && !ended) {
           ended = true;
           if (legacy) {
-            co_await connection.finish_copy_send();
+            co_await connection.advanced().finish_copy_send();
           } else {
             co_await stream->finish_send();
           }
@@ -390,8 +390,8 @@ static weave::Task<void> logical(pg::Options options, bool pgoutput, unsigned in
     }
   }
   if (legacy) {
-    co_await connection.end_copy();
-    auto results = connection.copy_results();
+    co_await connection.advanced().end_copy();
+    auto results = connection.advanced().copy_results();
     if (!results) {
       co_await weave::fail(results.error());
     }

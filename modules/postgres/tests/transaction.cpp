@@ -30,7 +30,7 @@ static void state(C &connection, pg::Transaction expected, std::source_location 
 template <class C>
 static void observe(C &connection, unsigned &writes, unsigned &notices, unsigned &syncs)
 {
-  check(connection
+  check(connection.advanced()
       .on_trace(
         {.handler =
             [&](const pg::TraceMessage &message) noexcept {
@@ -47,13 +47,13 @@ static void observe(C &connection, unsigned &writes, unsigned &notices, unsigned
               }
             }})
       .has_value());
-  check(connection
+  check(connection.advanced()
       .on_notice([&](const pg::Diagnostic &) noexcept {
         state(connection, pg::Transaction::in_progress);
         ++notices;
       })
       .has_value());
-  check(connection
+  check(connection.advanced()
       .on_notification([&](const pg::Notification &) noexcept {
         state(connection, pg::Transaction::idle);
       })
@@ -64,13 +64,13 @@ static weave::Task<void> session(pg::Options options, std::string_view mode)
 {
   auto connection = co_await pg::connect(options);
   state(connection, pg::Transaction::idle);
-  check(connection.info()->transaction == pg::Transaction::idle);
+  check(connection.advanced().info()->transaction == pg::Transaction::idle);
   {
     auto deferred = connection.query("NEVER");
     state(connection, pg::Transaction::idle);
   }
   {
-    auto deferred = connection.reset(options);
+    auto deferred = connection.advanced().reset(options);
     state(connection, pg::Transaction::idle);
   }
   unsigned writes = 0, notices = 0, syncs = 0;
@@ -89,26 +89,26 @@ static weave::Task<void> session(pg::Options options, std::string_view mode)
   co_await connection.wait_notification();
   state(connection, pg::Transaction::idle);
 
-  co_await connection.start_rows("ROWS");
+  co_await connection.advanced().start_rows("ROWS");
   state(connection, pg::Transaction::in_progress);
-  check(connection.info()->transaction == pg::Transaction::in_progress);
-  auto row = co_await connection.read_row();
+  check(connection.advanced().info()->transaction == pg::Transaction::in_progress);
+  auto row = co_await connection.advanced().read_row();
   check(row && row->size() == 1);
   state(connection, pg::Transaction::in_progress);
-  check(!(co_await connection.read_row()));
+  check(!(co_await connection.advanced().read_row()));
   state(connection, pg::Transaction::idle);
 
-  co_await connection.start_copy("COPY");
+  co_await connection.advanced().start_copy("COPY");
   state(connection, pg::Transaction::in_progress);
-  check(connection.info()->transaction == pg::Transaction::in_progress);
-  check((co_await connection.read_copy()).has_value());
+  check(connection.advanced().info()->transaction == pg::Transaction::in_progress);
+  check((co_await connection.advanced().read_copy()).has_value());
   state(connection, pg::Transaction::in_progress);
-  check(!(co_await connection.read_copy()));
+  check(!(co_await connection.advanced().read_copy()));
   state(connection, pg::Transaction::idle);
-  check(connection.copy_result().has_value());
+  check(connection.advanced().copy_result().has_value());
 
   {
-    auto exchange = co_await connection.exchange("EXCHANGE");
+    auto exchange = co_await connection.advanced().exchange("EXCHANGE");
     state(connection, pg::Transaction::in_progress);
     check((co_await exchange.next()).has_value());
     state(connection, pg::Transaction::in_progress);
@@ -118,7 +118,7 @@ static weave::Task<void> session(pg::Options options, std::string_view mode)
   }
 
   {
-    auto pipeline = connection.pipeline();
+    auto pipeline = connection.advanced().pipeline();
     check(pipeline.has_value());
     state(connection, pg::Transaction::idle);
     check(pipeline->execute({.sql = "NOOP"}).has_value());
@@ -134,7 +134,7 @@ static weave::Task<void> session(pg::Options options, std::string_view mode)
     check(pipeline->finish().has_value());
   }
   {
-    auto pipeline = connection.pipeline();
+    auto pipeline = connection.advanced().pipeline();
     check(pipeline.has_value());
     check(pipeline->execute({.sql = "NOOP"}).has_value() && pipeline->sync().has_value());
     check(pipeline->execute({.sql = "NOOP"}).has_value() && pipeline->sync().has_value());
@@ -147,23 +147,23 @@ static weave::Task<void> session(pg::Options options, std::string_view mode)
     check(pipeline->finish().has_value());
   }
   check(writes > 0 && syncs > 0);
-  check(connection.on_trace({}).has_value() && connection.on_notice({}).has_value());
+  check(connection.advanced().on_trace({}).has_value() && connection.advanced().on_notice({}).has_value());
 
   if (mode == "normal") {
-    co_await connection.reset(options);
+    co_await connection.advanced().reset(options);
     state(connection, pg::Transaction::idle);
     auto moved = std::move(connection);
     state(connection, pg::Transaction::unknown);
     co_await moved.disconnect();
     state(moved, pg::Transaction::unknown);
   } else if (mode == "cancel") {
-    check(connection.cancel().has_value());
+    check(connection.advanced().cancel().has_value());
     state(connection, pg::Transaction::unknown);
   } else {
     auto result = co_await weave::as_result(connection.query(mode == "bad" ? "BAD" : "EOF"));
     check(!result && !connection.open());
     state(connection, pg::Transaction::unknown);
-    check(connection.configuration().has_value());
+    check(connection.advanced().configuration().has_value());
   }
 }
 
@@ -172,7 +172,7 @@ static void blocking(pg::Options options)
   auto connection = pg::BlockingConnection::connect(options);
   check(connection.has_value());
   state(*connection, pg::Transaction::idle);
-  check(connection->info()->transaction == pg::Transaction::idle);
+  check(connection->advanced().info()->transaction == pg::Transaction::idle);
   unsigned writes = 0, notices = 0, syncs = 0;
   observe(*connection, writes, notices, syncs);
   check(connection->query("BEGIN").has_value());
@@ -188,28 +188,28 @@ static void blocking(pg::Options options)
   check(connection->wait_notification().has_value());
   state(*connection, pg::Transaction::idle);
 
-  check(connection->start_rows("ROWS").has_value());
+  check(connection->advanced().start_rows("ROWS").has_value());
   state(*connection, pg::Transaction::in_progress);
-  check(connection->info()->transaction == pg::Transaction::in_progress);
-  auto row = connection->read_row();
+  check(connection->advanced().info()->transaction == pg::Transaction::in_progress);
+  auto row = connection->advanced().read_row();
   check(row && *row && (**row).size() == 1);
   state(*connection, pg::Transaction::in_progress);
-  auto end = connection->read_row();
+  auto end = connection->advanced().read_row();
   check(end && !*end);
   state(*connection, pg::Transaction::idle);
 
-  check(connection->start_copy("COPY").has_value());
+  check(connection->advanced().start_copy("COPY").has_value());
   state(*connection, pg::Transaction::in_progress);
-  check(connection->info()->transaction == pg::Transaction::in_progress);
-  auto copied = connection->read_copy();
+  check(connection->advanced().info()->transaction == pg::Transaction::in_progress);
+  auto copied = connection->advanced().read_copy();
   check(copied && *copied);
   state(*connection, pg::Transaction::in_progress);
-  copied = connection->read_copy();
+  copied = connection->advanced().read_copy();
   check(copied && !*copied);
   state(*connection, pg::Transaction::idle);
-  check(connection->copy_result().has_value());
+  check(connection->advanced().copy_result().has_value());
   {
-    auto exchange = connection->exchange("EXCHANGE");
+    auto exchange = connection->advanced().exchange("EXCHANGE");
     check(exchange.has_value());
     state(*connection, pg::Transaction::in_progress);
     auto next = exchange->next();
@@ -221,7 +221,7 @@ static void blocking(pg::Options options)
     check(exchange->finish().has_value());
   }
   {
-    auto pipeline = connection->pipeline();
+    auto pipeline = connection->advanced().pipeline();
     check(pipeline.has_value());
     state(*connection, pg::Transaction::idle);
     check(pipeline->execute({.sql = "NOOP"}).has_value());
@@ -237,8 +237,8 @@ static void blocking(pg::Options options)
     check(pipeline->finish().has_value());
   }
   check(writes > 0 && syncs > 0);
-  check(connection->on_trace({}).has_value() && connection->on_notice({}).has_value());
-  check(connection->reset(options).has_value());
+  check(connection->advanced().on_trace({}).has_value() && connection->advanced().on_notice({}).has_value());
+  check(connection->advanced().reset(options).has_value());
   state(*connection, pg::Transaction::idle);
   auto moved = std::move(*connection);
   state(*connection, pg::Transaction::unknown);

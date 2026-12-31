@@ -1,6 +1,6 @@
 enable_language(C)
 add_library(weave_http src/http.cpp src/message.cpp src/http1.cpp src/http2.cpp src/router.cpp src/content.cpp
-  src/multipart.cpp src/cookies.cpp)
+  src/multipart.cpp src/cookies.cpp src/status.cpp)
 weave_module(http)
 weave_precompile(http <weave/http.hpp> <weave/timer.hpp> <algorithm> <charconv>)
 target_link_libraries(weave_http PUBLIC weave::tls)

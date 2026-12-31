@@ -29,7 +29,7 @@ static void check(bool value, std::source_location where = std::source_location:
 template <class C>
 static void busy(C &connection)
 {
-  auto rejected = connection.configuration();
+  auto rejected = connection.advanced().configuration();
   check(!rejected && rejected.error() == pg::Error::busy);
   check(connection.open());
 }
@@ -55,7 +55,7 @@ static void optional(const std::optional<std::string> &value)
 template <class C>
 static pg::OptionsInfo snapshot(C &connection, const pg::Options &options, unsigned phase)
 {
-  auto configuration = connection.configuration();
+  auto configuration = connection.advanced().configuration();
   check(configuration.has_value());
   check(configuration->host == options.host && configuration->port == options.port);
   check(configuration->host == "configured-unused.invalid");
@@ -70,14 +70,14 @@ static pg::OptionsInfo snapshot(C &connection, const pg::Options &options, unsig
   check(configuration->origin && configuration->origin->service == "historical-source");
   check(!configuration->tls_context && !configuration->gss_context && !configuration->oauth);
 
-  auto actual = connection.info();
+  auto actual = connection.advanced().info();
   check(actual.has_value());
   check(actual->host == "127.0.0.1" && actual->port == options.hosts[0].port);
   check(actual->server_options == options.server_options && actual->database == options.user);
-  auto empty = connection.parameter("weave.fixture.empty");
-  auto value = connection.parameter("weave.fixture.value");
-  auto absent = connection.parameter("weave.fixture.missing");
-  auto version = connection.parameter("server_version");
+  auto empty = connection.advanced().parameter("weave.fixture.empty");
+  auto value = connection.advanced().parameter("weave.fixture.value");
+  auto absent = connection.advanced().parameter("weave.fixture.missing");
+  auto version = connection.advanced().parameter("server_version");
   check(empty.has_value() && value.has_value() && absent.has_value() && version.has_value());
   check(*empty && *value && !*absent);
   auto last = connection.last_failure();
@@ -104,35 +104,35 @@ static weave::Task<void> session(pg::Options options)
   auto connection = co_await pg::connect(options);
   auto retained = snapshot(connection, options, 0);
   retained.hosts[0].name = "copy-mutated";
-  check(connection.configuration()->hosts[0].name == "127.0.0.1");
+  check(connection.advanced().configuration()->hosts[0].name == "127.0.0.1");
   {
     auto deferred = connection.query("NEVER");
     busy(connection);
     auto next = options;
     next.application_name = "must-not-install";
-    auto reset = co_await weave::as_result(connection.reset(std::move(next)));
+    auto reset = co_await weave::as_result(connection.advanced().reset(std::move(next)));
     check(!reset && reset.error() == pg::Error::busy);
   }
-  check(connection.configuration()->application_name == options.application_name);
+  check(connection.advanced().configuration()->application_name == options.application_name);
   {
-    auto deferred = connection.reset(options);
+    auto deferred = connection.advanced().reset(options);
     busy(connection);
   }
   {
-    auto pipeline = connection.pipeline();
+    auto pipeline = connection.advanced().pipeline();
     check(pipeline.has_value());
     busy(connection);
     check(pipeline->finish().has_value());
   }
   bool noticed = false;
-  check(connection
+  check(connection.advanced()
       .on_notice([&](const pg::Diagnostic &) noexcept {
         busy(connection);
         noticed = true;
       })
       .has_value());
   unsigned traces = 0;
-  check(connection
+  check(connection.advanced()
       .on_trace(
         {.handler =
             [&](const pg::TraceMessage &) noexcept {
@@ -141,13 +141,15 @@ static weave::Task<void> session(pg::Options options)
             }})
       .has_value());
   unsigned events = 0;
-  auto registration = connection.on_event("configuration", [&](pg::Event &event) noexcept -> weave::Result<void> {
-    if (event.connection && event.kind != pg::EventKind::connection_destroy) {
-      busy(*event.connection);
-      ++events;
-    }
-    return {};
-  });
+  auto registration = connection.advanced().on_event(
+    "configuration",
+    [&](pg::Event &event) noexcept -> weave::Result<void> {
+      if (event.connection && event.kind != pg::EventKind::connection_destroy) {
+        busy(*event.connection);
+        ++events;
+      }
+      return {};
+    });
   check(registration.has_value());
 
   co_await connection.query("NOOP");
@@ -155,23 +157,23 @@ static weave::Task<void> session(pg::Options options)
   snapshot(connection, options, 1);
   auto invalid = options;
   invalid.connect_timeout = 0ms;
-  auto rejected = co_await weave::as_result(connection.reset(std::move(invalid)));
+  auto rejected = co_await weave::as_result(connection.advanced().reset(std::move(invalid)));
   check(!rejected && rejected.error() == std::errc::invalid_argument && connection.open());
-  check(connection.configuration()->application_name == options.application_name);
-  check(connection.on_notice({}).has_value() && connection.on_trace({}).has_value());
+  check(connection.advanced().configuration()->application_name == options.application_name);
+  check(connection.advanced().on_notice({}).has_value() && connection.advanced().on_trace({}).has_value());
 
   auto moved = std::move(connection);
-  auto missing = connection.configuration();
+  auto missing = connection.advanced().configuration();
   check(!missing && missing.error() == pg::Error::closed);
   options.application_name = "after-reset";
   options.server_options = "-c metadata.fixture=reset";
-  co_await moved.reset(options);
+  co_await moved.advanced().reset(options);
   auto reset = snapshot(moved, options, 2);
   check(reset.application_name == "after-reset" && retained.application_name == "before-reset");
   check(retained.hosts[0].name == "copy-mutated");
   co_await moved.disconnect();
   check(!moved.open());
-  auto closed = moved.configuration();
+  auto closed = moved.advanced().configuration();
   check(closed.has_value() && closed->application_name == "after-reset");
   check(closed->hosts[0].name == "127.0.0.1");
 }
@@ -182,14 +184,14 @@ static void blocking(pg::Options options)
   check(connection.has_value());
   auto retained = snapshot(*connection, options, 0);
   {
-    auto pipeline = connection->pipeline();
+    auto pipeline = connection->advanced().pipeline();
     check(pipeline.has_value());
     busy(*connection);
     check(pipeline->finish().has_value());
   }
   bool noticed = false;
-  check(connection
-      ->on_notice([&](const pg::Diagnostic &) noexcept {
+  check(connection->advanced()
+      .on_notice([&](const pg::Diagnostic &) noexcept {
         busy(*connection);
         noticed = true;
       })
@@ -198,19 +200,19 @@ static void blocking(pg::Options options)
   snapshot(*connection, options, 1);
   auto invalid = options;
   invalid.connect_timeout = 0ms;
-  auto rejected = connection->reset(std::move(invalid));
+  auto rejected = connection->advanced().reset(std::move(invalid));
   check(!rejected && rejected.error() == std::errc::invalid_argument && connection->open());
-  check(connection->on_notice({}).has_value());
+  check(connection->advanced().on_notice({}).has_value());
   auto moved = std::move(*connection);
-  auto missing = connection->configuration();
+  auto missing = connection->advanced().configuration();
   check(!missing && missing.error() == pg::Error::closed);
   options.application_name = "after-reset";
   options.server_options = "-c metadata.fixture=reset";
-  check(moved.reset(options).has_value());
+  check(moved.advanced().reset(options).has_value());
   auto reset = snapshot(moved, options, 2);
   check(reset.application_name == "after-reset" && retained.application_name == "before-reset");
   check(moved.disconnect().has_value());
-  auto closed = moved.configuration();
+  auto closed = moved.advanced().configuration();
   check(closed.has_value() && closed->server_options == options.server_options);
 }
 

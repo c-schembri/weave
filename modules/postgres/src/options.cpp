@@ -1173,6 +1173,14 @@ Result<Options> detail::options_from_fields(const OptionFields &fields)
   return options;
 }
 
+Result<Options> detail::parse_url(db::ConnectionUrl url)
+{
+  if (url.text().empty()) {
+    return std::unexpected(std::make_error_code(std::errc::invalid_argument));
+  }
+  return Options::parse(url.text());
+}
+
 Result<Options> Options::parse(std::string_view connection_string)
 {
   Fields fields;

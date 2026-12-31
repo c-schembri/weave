@@ -1,6 +1,6 @@
 #pragma once
 
-#include <weave/mysql/connection.hpp>
+#include <weave/mysql/pool.hpp>
 #include <concepts>
 #include <type_traits>
 
@@ -85,6 +85,28 @@ auto transaction(Connection &connection, F &&body, TransactionOptions options = 
     connection,
     detail::TransactionAccess::begin(connection, options),
     std::forward<F>(body));
+}
+
+namespace detail {
+
+template <class T, class F>
+Task<T> run_pooled_transaction(Task<PooledConnection> acquiring, F body, TransactionOptions options)
+{
+  auto connection = co_await std::move(acquiring);
+  co_return co_await transaction(*connection, std::move(body), options);
+}
+
+} // namespace detail
+
+/// Run body inside a transaction on a connection borrowed from the pool until it ends. Otherwise like
+/// transaction(connection, body). Acquire a connection yourself if you need last_failure() after a failure.
+template <class F>
+  requires detail::TransactionBody<std::decay_t<F>>
+auto transaction(Pool &pool, F &&body, TransactionOptions options = {})
+{
+  using Body = std::decay_t<F>;
+  using Value = typename std::invoke_result_t<Body &, Connection &>::value_type;
+  return detail::run_pooled_transaction<Value, Body>(pool.acquire(), std::forward<F>(body), options);
 }
 
 } // namespace weave::mysql

@@ -201,6 +201,21 @@ Router &Router::post(std::string pattern, Handler handler)
   return add("POST", std::move(pattern), std::move(handler));
 }
 
+Router &Router::put(std::string pattern, Handler handler)
+{
+  return add("PUT", std::move(pattern), std::move(handler));
+}
+
+Router &Router::patch(std::string pattern, Handler handler)
+{
+  return add("PATCH", std::move(pattern), std::move(handler));
+}
+
+Router &Router::del(std::string pattern, Handler handler)
+{
+  return add("DELETE", std::move(pattern), std::move(handler));
+}
+
 Router &Router::use(Middleware middleware)
 {
   if (!state_ || !middleware) {

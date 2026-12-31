@@ -68,7 +68,7 @@ static weave::Task<void> asynchronous(pg::Options options)
   std::vector<pg::Parameter> parameters{{"trace-application-value"}};
   auto result = co_await connection.execute("SELECT $1::text", std::move(parameters));
   check(result.rows.front().front().bytes() == "trace-application-value", "Query unaffected");
-  auto pipeline = connection.pipeline();
+  auto pipeline = connection.advanced().pipeline();
   check(bool(pipeline), "Pipeline");
   for (unsigned index = 0; index < 8; ++index) {
     check(bool(pipeline->execute({"SELECT 42"})), "Enqueue");
@@ -81,7 +81,7 @@ static weave::Task<void> asynchronous(pg::Options options)
     ++count;
   }
   check(count == 9 && bool(pipeline->finish()), "Drain");
-  co_await connection.reset(options);
+  co_await connection.advanced().reset(options);
   check(state.frontend_password == 4 && state.backend_auth == 8 && state.keys == 2, "SCRAM reset redacts anew");
   co_await connection.disconnect();
   check(state.binds == 9 && state.rows == 9, "Application queries traced");
@@ -93,7 +93,7 @@ static void blocking(pg::Options options)
   auto connection = pg::BlockingConnection::connect(options, {}, observer(state));
   check(bool(connection), "Blocking connect");
   check(bool(connection->execute("SELECT $1::text", {{"trace-application-value"}})), "Blocking query");
-  check(bool(connection->reset(options)) && bool(connection->disconnect()), "Blocking reset and disconnect");
+  check(bool(connection->advanced().reset(options)) && bool(connection->disconnect()), "Blocking reset and disconnect");
   check(
     state.frontend_password == 4 && state.backend_auth == 8 && state.keys == 2 && state.rows == 1,
     "Blocking actual SCRAM controls");

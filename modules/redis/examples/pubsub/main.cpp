@@ -1,9 +1,9 @@
 #include <weave>
 #include <cstdlib>
-#include <string_view>
 
-static weave::Task<void> example(weave::redis::Options options)
+static weave::Task<void> example()
 {
+  auto options = co_await weave::unwrap(weave::redis::Options::parse(std::getenv("REDIS_URL")));
   auto subscription = co_await weave::redis::subscribe(options, {"weave:example:messages"});
   auto publisher = co_await weave::redis::connect(std::move(options));
 
@@ -24,20 +24,7 @@ static weave::Task<void> example(weave::redis::Options options)
   co_await publisher.disconnect();
 }
 
-int main(int argc, char **argv)
+int main()
 {
-  auto port = weave::parse_port(argc >= 2 ? argv[1] : "6379");
-  const bool plaintext = argc == 3 && std::string_view{argv[2]} == "--plaintext";
-  if (!port || argc > 3 || (argc == 3 && !plaintext)) {
-    WEAVE_LOG_ERROR("Usage: redis_pubsub [port] [--plaintext]");
-    return EXIT_FAILURE;
-  }
-
-  weave::redis::Options options{.port = *port, .plaintext = plaintext};
-  options.password = std::getenv("REDIS_PASSWORD");
-  if (const auto *user = std::getenv("REDIS_USER")) {
-    options.user = user;
-  }
-
-  return weave::run_main(weave::timeout(std::chrono::seconds{10}, example(std::move(options))));
+  return weave::run_main(weave::timeout(std::chrono::seconds{10}, example()));
 }

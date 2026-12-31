@@ -41,14 +41,14 @@ static weave::Task<void> session(pg::Options options, bool live = false)
   const char *error = live ? "SELECT 1 / 0" : "ERROR";
   auto connection = co_await pg::connect(options);
   std::string sent;
-  check(connection.on_trace({.handler = [&](const pg::TraceMessage &message) noexcept {
+  check(connection.advanced().on_trace({.handler = [&](const pg::TraceMessage &message) noexcept {
     if (message.direction == pg::TraceDirection::frontend) {
       sent += message.kind;
     }
   }}));
 
   {
-    auto pipeline = connection.pipeline();
+    auto pipeline = connection.advanced().pipeline();
     check(pipeline);
     check(pipeline->request_flush());
     check(sent.empty());
@@ -70,14 +70,14 @@ static weave::Task<void> session(pg::Options options, bool live = false)
   sent.clear();
 
   {
-    auto unsent = connection.pipeline();
+    auto unsent = connection.advanced().pipeline();
     check(unsent && unsent->request_flush());
   }
   check(sent.empty());
   idle(connection);
 
   {
-    auto pipeline = connection.pipeline();
+    auto pipeline = connection.advanced().pipeline();
     check(pipeline && pipeline->request_flush());
     co_await pipeline->receive();
     check(sent.empty() && !pipeline->finish());
@@ -89,7 +89,7 @@ static weave::Task<void> session(pg::Options options, bool live = false)
   idle(connection);
 
   {
-    auto pipeline = connection.pipeline();
+    auto pipeline = connection.advanced().pipeline();
     check(pipeline);
     auto first = pipeline->execute({noop});
     check(first && *first == 1 && pipeline->request_flush());
@@ -109,7 +109,7 @@ static weave::Task<void> session(pg::Options options, bool live = false)
   idle(connection);
 
   {
-    auto pipeline = connection.pipeline();
+    auto pipeline = connection.advanced().pipeline();
     check(pipeline && pipeline->execute({error}) && pipeline->request_flush());
     check(pipeline->execute({noop}));
     co_await pipeline->flush();
@@ -127,7 +127,7 @@ static weave::Task<void> session(pg::Options options, bool live = false)
     check(sent == "PBDEHPBDEHHHSH");
   }
   idle(connection);
-  check(connection.on_trace({}));
+  check(connection.advanced().on_trace({}));
   co_await connection.disconnect();
 
   if (live) {
@@ -139,7 +139,7 @@ static weave::Task<void> session(pg::Options options, bool live = false)
   options.limits.pipeline_commands = 1;
   auto limited = co_await pg::connect(options);
   {
-    auto pipeline = limited.pipeline();
+    auto pipeline = limited.advanced().pipeline();
     check(pipeline);
     constexpr unsigned accepted = 1024 / 5;
     for (unsigned index = 0; index < accepted; ++index) {
@@ -151,7 +151,7 @@ static weave::Task<void> session(pg::Options options, bool live = false)
     check(pipeline->finish());
   }
   {
-    auto pipeline = limited.pipeline();
+    auto pipeline = limited.advanced().pipeline();
     check(pipeline && pipeline->execute({"NOOP"}) && pipeline->request_flush());
     auto denied = pipeline->execute({"NOOP"});
     check(!denied && denied.error() == pg::Error::resource_limit);
@@ -173,7 +173,7 @@ static void blocking(pg::Options options, bool live = false)
   auto connection = pg::BlockingConnection::connect(options);
   check(connection);
   {
-    auto pipeline = connection->pipeline();
+    auto pipeline = connection->advanced().pipeline();
     check(pipeline && pipeline->request_flush());
     check(!pipeline->finish() && !pipeline->next()->has_value());
     check(pipeline->flush());
@@ -183,7 +183,7 @@ static void blocking(pg::Options options, bool live = false)
   }
   idle(*connection);
   {
-    auto pipeline = connection->pipeline();
+    auto pipeline = connection->advanced().pipeline();
     check(pipeline && pipeline->request_flush());
     check(pipeline->send());
     auto denied = pipeline->request_flush();
@@ -192,7 +192,7 @@ static void blocking(pg::Options options, bool live = false)
     check(pipeline->finish());
   }
   {
-    auto pipeline = connection->pipeline();
+    auto pipeline = connection->advanced().pipeline();
     check(pipeline && pipeline->execute({noop}) && pipeline->request_flush());
     check(pipeline->sync() && pipeline->flush());
     check(pipeline->next()->has_value());
@@ -208,12 +208,12 @@ static weave::Task<void> terminal(pg::Options options, std::string_view scenario
   auto connection = co_await pg::connect(options);
   weave::TaskScope tasks;
   if (scenario == "cancel_after") {
-    check(connection.on_notice([&](const pg::Diagnostic &notice) noexcept {
+    check(connection.advanced().on_notice([&](const pg::Diagnostic &notice) noexcept {
       check(notice.message() == "PENDING");
       tasks.cancel();
     }));
   }
-  auto pipeline = connection.pipeline();
+  auto pipeline = connection.advanced().pipeline();
   check(pipeline);
 
   if (scenario == "cancel_before") {
@@ -273,7 +273,7 @@ static void blocking_terminal(pg::Options options, std::string_view scenario)
   check(scenario == "eof" || scenario == "bad");
   auto connection = pg::BlockingConnection::connect(options);
   check(connection);
-  auto pipeline = connection->pipeline();
+  auto pipeline = connection->advanced().pipeline();
   check(pipeline && pipeline->execute({scenario == "eof" ? "EOF" : "BAD"}) && pipeline->request_flush());
   auto failed = pipeline->flush();
   if (!failed) {

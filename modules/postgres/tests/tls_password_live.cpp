@@ -31,10 +31,10 @@ static weave::Task<void> live_async(weave::pg::Options options, std::weak_ptr<in
 {
   auto connection = co_await weave::pg::connect(std::move(options));
   check(weak.expired());
-  auto info = connection.info();
+  auto info = connection.advanced().info();
   check(info.has_value() && info->tls && info->authentication.complete);
   check(info->authentication.method == weave::pg::Authentication::scram_sha256);
-  auto configuration = connection.configuration();
+  auto configuration = connection.advanced().configuration();
   check(configuration.has_value() && configuration->tls_options->private_key_password_provider);
   auto result = co_await connection.query("SELECT 71");
   check(result.size() == 1 && result.front().rows.front().front().bytes() == "71");
@@ -49,7 +49,7 @@ static weave::Task<void> reset_failure(
 {
   auto connection = co_await weave::pg::connect(std::move(good));
   weave::pg::ConnectionReport report;
-  auto result = co_await weave::as_result(connection.reset(std::move(bad), report));
+  auto result = co_await weave::as_result(connection.advanced().reset(std::move(bad), report));
   check(!result && result.error() == expected);
   check(report.completed && report.attempts.size() == 1);
   check(report.attempts.front().error == expected && requests == 1);
@@ -91,7 +91,7 @@ static void reset_failures(
     auto connection = weave::pg::BlockingConnection::connect(good());
     check(connection.has_value());
     weave::pg::ConnectionReport report;
-    auto result = connection->reset(bad(), report);
+    auto result = connection->advanced().reset(bad(), report);
     check(!result && result.error() == error);
     check(report.completed && report.attempts.size() == 1);
     check(report.attempts.front().error == error && requests == 1);
@@ -115,7 +115,7 @@ static weave::Task<void> reset_ownership(
   auto options = live_options(files, key, port, password, address, lifetime);
   lifetime.reset();
   {
-    auto unstarted = connection.reset(std::move(options));
+    auto unstarted = connection.advanced().reset(std::move(options));
     check(!weak.expired());
   }
   check(weak.expired());
@@ -129,7 +129,7 @@ static weave::Task<void> reset_ownership(
   weak = lifetime;
   options = live_options(files, key, port, password, address, lifetime);
   lifetime.reset();
-  check(!rejecting->spawn(connection.reset(std::move(options))));
+  check(!rejecting->spawn(connection.advanced().reset(std::move(options))));
   check(weak.expired());
   result = co_await connection.query("SELECT 75");
   check(result.front().rows.front().front().bytes() == "75");
@@ -138,7 +138,7 @@ static weave::Task<void> reset_ownership(
   weak = lifetime;
   options = live_options(files, key, port, password, address, lifetime);
   lifetime.reset();
-  co_await connection.reset(std::move(options));
+  co_await connection.advanced().reset(std::move(options));
   check(weak.expired());
   result = co_await connection.query("SELECT 76");
   check(result.front().rows.front().front().bytes() == "76");
@@ -182,7 +182,7 @@ int main()
   weak = lifetime;
   options = live_options(files, key, *port, password, *address, lifetime);
   lifetime.reset();
-  check(blocking->reset(std::move(options)).has_value());
+  check(blocking->advanced().reset(std::move(options)).has_value());
   check(weak.expired());
   check(blocking->disconnect().has_value());
 

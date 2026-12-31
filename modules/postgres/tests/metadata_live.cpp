@@ -80,7 +80,7 @@ static void tls_configuration(const pg::TlsOptionsInfo &info, const weave::TlsCl
 template <class C>
 static pg::OptionsInfo configuration(C &connection, const pg::Options &options)
 {
-  auto info = connection.configuration();
+  auto info = connection.advanced().configuration();
   check(info.has_value());
   check(info->host == options.host && info->port == options.port);
   check(info->user == options.user && info->database == options.database);
@@ -97,7 +97,7 @@ static pg::OptionsInfo configuration(C &connection, const pg::Options &options)
   if (info->tls_options) {
     tls_configuration(*info->tls_options, *options.tls_options);
     info->tls_options->ca_file = "mutated-copy";
-    check(connection.configuration()->tls_options->ca_file == options.tls_options->ca_file);
+    check(connection.advanced().configuration()->tls_options->ca_file == options.tls_options->ca_file);
     info->tls_options->ca_file = options.tls_options->ca_file;
   }
   check(info->authentication.methods == options.authentication.methods);
@@ -115,7 +115,7 @@ static weave::Task<void> failure_reset(pg::Options options)
   attempted.user = "weave_replication";
   attempted.application_name = "must-not-install";
   attempted.password = "deliberately-not-the-fixture-password";
-  auto result = co_await weave::as_result(connection.reset(attempted));
+  auto result = co_await weave::as_result(connection.advanced().reset(attempted));
   check(!result && !connection.open());
   check(connection.transaction() == pg::Transaction::unknown);
   configuration(connection, options);
@@ -123,7 +123,7 @@ static weave::Task<void> failure_reset(pg::Options options)
   check(before.user == options.user && before.application_name == options.application_name);
   attempted = options;
   attempted.application_name = "after-recovery";
-  co_await connection.reset(attempted);
+  co_await connection.advanced().reset(attempted);
   check(connection.transaction() == pg::Transaction::idle);
   configuration(connection, attempted);
   check(!connection.last_failure()->error);
@@ -146,39 +146,39 @@ static weave::Task<void> failure_transport(pg::Options options)
 
 static weave::Task<void> pipeline_status(pg::Connection &connection)
 {
-  check(connection.pipeline_status() == pg::PipelineStatus::off);
+  check(connection.advanced().pipeline_status() == pg::PipelineStatus::off);
   {
-    auto unsent = connection.pipeline();
+    auto unsent = connection.advanced().pipeline();
     check(unsent && unsent->execute({"SELECT 1"}));
-    check(connection.pipeline_status() == pg::PipelineStatus::on);
+    check(connection.advanced().pipeline_status() == pg::PipelineStatus::on);
   }
-  check(connection.open() && connection.pipeline_status() == pg::PipelineStatus::off);
+  check(connection.open() && connection.advanced().pipeline_status() == pg::PipelineStatus::off);
   check(connection.transaction() == pg::Transaction::idle);
 
   {
-    auto pipeline = connection.pipeline();
+    auto pipeline = connection.advanced().pipeline();
     check(pipeline && pipeline->execute({"SELECT 1/0"}));
     co_await pipeline->flush();
-    check(connection.open() && connection.pipeline_status() == pg::PipelineStatus::aborted);
+    check(connection.open() && connection.advanced().pipeline_status() == pg::PipelineStatus::aborted);
     check(pipeline->aborted() && !pipeline->finish());
     check(pipeline->sync().has_value());
-    check(connection.pipeline_status() == pg::PipelineStatus::aborted);
+    check(connection.advanced().pipeline_status() == pg::PipelineStatus::aborted);
     co_await pipeline->flush();
-    check(connection.pipeline_status() == pg::PipelineStatus::on && !pipeline->aborted());
+    check(connection.advanced().pipeline_status() == pg::PipelineStatus::on && !pipeline->aborted());
     auto error = co_await pipeline->next();
     auto barrier = co_await pipeline->next();
     check(error && error->outcome.error.sqlstate() == "22012");
     check(barrier && barrier->kind == pg::PipelineKind::sync && barrier->transaction == pg::Transaction::idle);
     check(!(co_await pipeline->next()));
     check(pipeline->finish().has_value());
-    check(connection.pipeline_status() == pg::PipelineStatus::off);
+    check(connection.advanced().pipeline_status() == pg::PipelineStatus::off);
   }
 
   {
-    auto pipeline = connection.pipeline();
+    auto pipeline = connection.advanced().pipeline();
     check(pipeline && pipeline->execute({"BEGIN"}) && pipeline->execute({"SELECT 1/0"}) && pipeline->sync());
     co_await pipeline->flush();
-    check(connection.pipeline_status() == pg::PipelineStatus::on);
+    check(connection.advanced().pipeline_status() == pg::PipelineStatus::on);
     check(connection.transaction() == pg::Transaction::failed && !pipeline->aborted());
     unsigned results = 0;
     while (co_await pipeline->next()) {
@@ -186,31 +186,31 @@ static weave::Task<void> pipeline_status(pg::Connection &connection)
     }
     check(results == 3 && pipeline->finish());
   }
-  check(connection.pipeline_status() == pg::PipelineStatus::off);
+  check(connection.advanced().pipeline_status() == pg::PipelineStatus::off);
   co_await connection.query("ROLLBACK");
   check(connection.transaction() == pg::Transaction::idle);
 }
 
 static void pipeline_status(pg::BlockingConnection &connection)
 {
-  check(connection.pipeline_status() == pg::PipelineStatus::off);
+  check(connection.advanced().pipeline_status() == pg::PipelineStatus::off);
   {
-    auto unsent = connection.pipeline();
+    auto unsent = connection.advanced().pipeline();
     check(unsent && unsent->execute({"SELECT 1"}));
-    check(connection.pipeline_status() == pg::PipelineStatus::on);
+    check(connection.advanced().pipeline_status() == pg::PipelineStatus::on);
   }
-  check(connection.open() && connection.pipeline_status() == pg::PipelineStatus::off);
+  check(connection.open() && connection.advanced().pipeline_status() == pg::PipelineStatus::off);
   check(connection.transaction() == pg::Transaction::idle);
 
   {
-    auto pipeline = connection.pipeline();
+    auto pipeline = connection.advanced().pipeline();
     check(pipeline && pipeline->execute({"SELECT 1/0"}) && pipeline->flush());
-    check(connection.open() && connection.pipeline_status() == pg::PipelineStatus::aborted);
+    check(connection.open() && connection.advanced().pipeline_status() == pg::PipelineStatus::aborted);
     check(pipeline->aborted() && !pipeline->finish());
     check(pipeline->sync().has_value());
-    check(connection.pipeline_status() == pg::PipelineStatus::aborted);
+    check(connection.advanced().pipeline_status() == pg::PipelineStatus::aborted);
     check(pipeline->flush().has_value());
-    check(connection.pipeline_status() == pg::PipelineStatus::on && !pipeline->aborted());
+    check(connection.advanced().pipeline_status() == pg::PipelineStatus::on && !pipeline->aborted());
     auto error = pipeline->next();
     auto barrier = pipeline->next();
     check(error && *error && (**error).outcome.error.sqlstate() == "22012");
@@ -218,14 +218,14 @@ static void pipeline_status(pg::BlockingConnection &connection)
     check((**barrier).transaction == pg::Transaction::idle);
     auto end = pipeline->next();
     check(end && !*end && pipeline->finish());
-    check(connection.pipeline_status() == pg::PipelineStatus::off);
+    check(connection.advanced().pipeline_status() == pg::PipelineStatus::off);
   }
 
   {
-    auto pipeline = connection.pipeline();
+    auto pipeline = connection.advanced().pipeline();
     check(pipeline && pipeline->execute({"BEGIN"}) && pipeline->execute({"SELECT 1/0"}) && pipeline->sync());
     check(pipeline->flush().has_value());
-    check(connection.pipeline_status() == pg::PipelineStatus::on);
+    check(connection.advanced().pipeline_status() == pg::PipelineStatus::on);
     check(connection.transaction() == pg::Transaction::failed && !pipeline->aborted());
     unsigned results = 0;
     for (;;) {
@@ -238,7 +238,7 @@ static void pipeline_status(pg::BlockingConnection &connection)
     }
     check(results == 3 && pipeline->finish());
   }
-  check(connection.pipeline_status() == pg::PipelineStatus::off);
+  check(connection.advanced().pipeline_status() == pg::PipelineStatus::off);
   check(connection.query("ROLLBACK").has_value());
   check(connection.transaction() == pg::Transaction::idle);
 }
@@ -247,7 +247,7 @@ static weave::Task<void> session(pg::Options options, bool local = false)
 {
   auto connection = co_await pg::connect(options);
   check(connection.transaction() == pg::Transaction::idle);
-  auto info = connection.info();
+  auto info = connection.advanced().info();
   check(static_cast<bool>(info));
   metadata(*info, options, local);
   auto configured = configuration(connection, options);
@@ -260,30 +260,30 @@ static weave::Task<void> session(pg::Options options, bool local = false)
   check(query.rows[0][2].integer<weave::u32>() == weave::Result<weave::u32>{info->backend_process});
   check(query.rows[0][3].bytes() == info->server_version);
   check(query.rows[0][4].integer<weave::u32>() == weave::Result<weave::u32>{info->server_version_number});
-  co_await connection.set_client_encoding(pg::Encoding::latin1);
-  check(connection.parameter("client_encoding")->value() == "LATIN1");
-  check(connection.configuration()->client_encoding == configured.client_encoding);
+  co_await connection.advanced().set_client_encoding(pg::Encoding::latin1);
+  check(connection.advanced().parameter("client_encoding")->value() == "LATIN1");
+  check(connection.advanced().configuration()->client_encoding == configured.client_encoding);
   {
     auto pending = connection.query("SELECT 1");
     check(connection.transaction() == pg::Transaction::idle);
-    auto busy = connection.info();
+    auto busy = connection.advanced().info();
     check(!busy && busy.error() == pg::make_error_code(pg::Error::busy));
-    auto rejected = connection.configuration();
+    auto rejected = connection.advanced().configuration();
     check(!rejected && rejected.error() == pg::Error::busy);
   }
-  check(static_cast<bool>(connection.info()));
+  check(static_cast<bool>(connection.advanced().info()));
   {
-    auto pipeline = connection.pipeline();
+    auto pipeline = connection.advanced().pipeline();
     check(static_cast<bool>(pipeline));
     check(connection.transaction() == pg::Transaction::idle);
-    auto busy = connection.info();
+    auto busy = connection.advanced().info();
     check(!busy && busy.error() == pg::make_error_code(pg::Error::busy));
-    auto rejected = connection.configuration();
+    auto rejected = connection.advanced().configuration();
     check(!rejected && rejected.error() == pg::Error::busy);
     check(static_cast<bool>(pipeline->finish()));
   }
   co_await pipeline_status(connection);
-  check(connection
+  check(connection.advanced()
       .on_trace(
         {.handler =
             [&](const pg::TraceMessage &message) noexcept {
@@ -296,37 +296,38 @@ static weave::Task<void> session(pg::Options options, bool local = false)
       .has_value());
 
   co_await connection.query("BEGIN");
-  check(connection.info()->transaction == pg::Transaction::active);
+  check(connection.advanced().info()->transaction == pg::Transaction::active);
   check(connection.transaction() == pg::Transaction::active);
   auto bad = co_await weave::as_result(connection.query("SELECT undefined_metadata_column"));
-  check(!bad && connection.info()->transaction == pg::Transaction::failed);
+  check(!bad && connection.advanced().info()->transaction == pg::Transaction::failed);
   check(connection.transaction() == pg::Transaction::failed);
   co_await connection.query("ROLLBACK");
-  check(connection.info()->transaction == pg::Transaction::idle);
+  check(connection.advanced().info()->transaction == pg::Transaction::idle);
   check(connection.transaction() == pg::Transaction::idle);
 
-  co_await connection.start_rows("SELECT 'value'");
+  co_await connection.advanced().start_rows("SELECT 'value'");
   check(connection.transaction() == pg::Transaction::in_progress);
-  check(connection.info()->transaction == pg::Transaction::in_progress);
-  auto row = co_await connection.read_row();
+  check(connection.advanced().info()->transaction == pg::Transaction::in_progress);
+  auto row = co_await connection.advanced().read_row();
   check(row && row->size() == 1 && (*row)[0].bytes() == "value");
   check(connection.transaction() == pg::Transaction::in_progress);
-  check(!(co_await connection.read_row()));
+  check(!(co_await connection.advanced().read_row()));
   check(connection.transaction() == pg::Transaction::idle);
 
-  co_await connection.start_copy("COPY (SELECT 'value') TO STDOUT");
+  co_await connection.advanced().start_copy("COPY (SELECT 'value') TO STDOUT");
   check(connection.transaction() == pg::Transaction::in_progress);
-  check(connection.info()->transaction == pg::Transaction::in_progress);
-  check((co_await connection.read_copy()).has_value());
+  check(connection.advanced().info()->transaction == pg::Transaction::in_progress);
+  check((co_await connection.advanced().read_copy()).has_value());
   check(connection.transaction() == pg::Transaction::in_progress);
-  check(!(co_await connection.read_copy()));
+  check(!(co_await connection.advanced().read_copy()));
   check(connection.transaction() == pg::Transaction::idle);
-  check(connection.copy_result().has_value());
-  check(connection.on_trace({}).has_value());
+  check(connection.advanced().copy_result().has_value());
+  check(connection.advanced().on_trace({}).has_value());
 
   co_await connection.disconnect();
   check(connection.transaction() == pg::Transaction::unknown);
-  check(!connection.info() && connection.info().error() == pg::make_error_code(pg::Error::closed));
+  check(
+    !connection.advanced().info() && connection.advanced().info().error() == pg::make_error_code(pg::Error::closed));
   metadata(retained, options, local);
   configuration(connection, options);
 }
@@ -334,13 +335,13 @@ static weave::Task<void> session(pg::Options options, bool local = false)
 static weave::Task<void> reset(pg::Options options)
 {
   auto connection = co_await pg::connect(options);
-  auto before = connection.info();
+  auto before = connection.advanced().info();
   auto configured = configuration(connection, options);
   check(static_cast<bool>(before));
   auto next = options;
   next.user = "weave_replication";
-  co_await connection.reset(next);
-  auto after = connection.info();
+  co_await connection.advanced().reset(next);
+  auto after = connection.advanced().info();
   auto changed = configuration(connection, next);
   check(changed.user == next.user && configured.user == options.user);
   check(after && after->user == next.user && before->user == options.user);
@@ -348,8 +349,9 @@ static weave::Task<void> reset(pg::Options options)
   auto moved = std::move(connection);
   check(connection.transaction() == pg::Transaction::unknown);
   check(moved.transaction() == pg::Transaction::idle);
-  check(!connection.info() && connection.info().error() == pg::make_error_code(pg::Error::closed));
-  metadata(*moved.info(), next);
+  check(
+    !connection.advanced().info() && connection.advanced().info().error() == pg::make_error_code(pg::Error::closed));
+  metadata(*moved.advanced().info(), next);
   co_await moved.disconnect();
   check(moved.transaction() == pg::Transaction::unknown);
 }
@@ -465,7 +467,7 @@ int main()
     }
     auto blocking = pg::BlockingConnection::connect(profile);
     check(static_cast<bool>(blocking));
-    auto info = blocking->info();
+    auto info = blocking->advanced().info();
     check(static_cast<bool>(info));
     metadata(*info, profile);
     configuration(*blocking, profile);
@@ -473,11 +475,12 @@ int main()
     auto moved = std::move(*blocking);
     check(blocking->transaction() == pg::Transaction::unknown);
     check(moved.transaction() == pg::Transaction::idle);
-    check(!blocking->info() && blocking->info().error() == pg::make_error_code(pg::Error::closed));
+    check(
+      !blocking->advanced().info() && blocking->advanced().info().error() == pg::make_error_code(pg::Error::closed));
     check(static_cast<bool>(moved.disconnect()));
     check(moved.transaction() == pg::Transaction::unknown);
     metadata(*info, profile);
-    check(!moved.info());
+    check(!moved.advanced().info());
     configuration(moved, profile);
   }
   if (!local.empty()) {

@@ -3,6 +3,7 @@
 #include <weave/timer.hpp>
 #include <weave/io/detail/context_access.hpp>
 #include <weave/database/detail/pool_admission.hpp>
+#include <weave/database/detail/url.hpp>
 #include "pool_access.hpp"
 
 namespace weave::mysql {
@@ -58,6 +59,15 @@ Task<Pool> Pool::create(Options options, PoolOptions limits)
   return create_impl(std::move(options), limits);
 }
 
+Task<Pool> Pool::create(db::ConnectionUrl url, PoolOptions limits)
+{
+  auto options = Options::parse(url.text());
+  if (!options) {
+    return db::detail::failed<Pool>(options.error());
+  }
+  return create(std::move(*options), limits);
+}
+
 Task<Pool> Pool::create_impl(Options options, PoolOptions limits)
 {
   if (!db::valid_pool_options(limits)) {
@@ -78,6 +88,28 @@ Task<PooledConnection> Pool::acquire()
 {
   weave::detail::require(impl_ != nullptr, "this Pool was moved from");
   return acquire_timed(impl_);
+}
+
+Task<ResultSet> Pool::execute(std::string sql, std::vector<Parameter> parameters)
+{
+  return execute_impl(acquire(), std::move(sql), std::move(parameters));
+}
+
+Task<ResultSet> Pool::execute_impl(Task<PooledConnection> acquiring, std::string sql, std::vector<Parameter> parameters)
+{
+  auto connection = co_await std::move(acquiring);
+  co_return co_await connection->execute(std::move(sql), std::move(parameters));
+}
+
+Task<ResultSet> Pool::execute(std::string sql)
+{
+  return execute_impl(acquire(), std::move(sql));
+}
+
+Task<ResultSet> Pool::execute_impl(Task<PooledConnection> acquiring, std::string sql)
+{
+  auto connection = co_await std::move(acquiring);
+  co_return co_await connection->execute(std::move(sql));
 }
 
 Task<PooledConnection> Pool::acquire_timed(std::shared_ptr<Impl> impl)

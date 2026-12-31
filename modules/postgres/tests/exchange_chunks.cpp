@@ -139,7 +139,7 @@ static weave::Task<void> session(pg::Options options, bool live = false)
 {
   auto connection = co_await pg::connect(options);
   auto observed = std::make_shared<std::array<std::atomic<unsigned>, 2>>();
-  check(connection.on_event("chunks", [observed](pg::Event &event) noexcept -> weave::Result<void> {
+  check(connection.advanced().on_event("chunks", [observed](pg::Event &event) noexcept -> weave::Result<void> {
     if (event.kind == pg::EventKind::result_create) {
       check(event.result && (event.result->kind != pg::ResultKind::row_chunk || !event.result->rows.empty()));
       ++(*observed)[0];
@@ -151,7 +151,9 @@ static weave::Task<void> session(pg::Options options, bool live = false)
 
   std::vector<pg::ResultSet> retained;
   for (auto size : sizes) {
-    auto exchange = co_await connection.exchange(live ? std::string(select_five) : "FIVE", {.chunk_rows = size});
+    auto exchange = co_await connection.advanced().exchange(
+      live ? std::string(select_five) : "FIVE",
+      {.chunk_rows = size});
     check(!exchange.finish());
     {
       auto deferred = exchange.next();
@@ -176,7 +178,9 @@ static weave::Task<void> session(pg::Options options, bool live = false)
   }
 
   {
-    auto exchange = co_await connection.exchange(live ? std::string(select_zero) : "ZERO", {.chunk_rows = 2});
+    auto exchange = co_await connection.advanced().exchange(
+      live ? std::string(select_zero) : "ZERO",
+      {.chunk_rows = 2});
     auto event = co_await exchange.next();
     check(event && std::holds_alternative<pg::ResultSet>(*event));
     auto &value = std::get<pg::ResultSet>(*event);
@@ -186,7 +190,7 @@ static weave::Task<void> session(pg::Options options, bool live = false)
   }
   {
     auto sql = live ? std::string(select_five) + "; DO $$ BEGIN END $$; " + std::string(select_zero) : "MULTI";
-    auto exchange = co_await connection.exchange(std::move(sql), {.chunk_rows = 2});
+    auto exchange = co_await connection.advanced().exchange(std::move(sql), {.chunk_rows = 2});
     unsigned next = 1;
     bool complete = false;
     while (!complete) {
@@ -207,7 +211,9 @@ static weave::Task<void> session(pg::Options options, bool live = false)
     check(!(co_await exchange.next()) && exchange.finish());
   }
   {
-    auto exchange = co_await connection.exchange(live ? std::string(select_error) : "ERROR", {.chunk_rows = 2});
+    auto exchange = co_await connection.advanced().exchange(
+      live ? std::string(select_error) : "ERROR",
+      {.chunk_rows = 2});
     auto first = co_await exchange.next();
     check(first && std::holds_alternative<pg::ResultSet>(*first));
     auto &value = std::get<pg::ResultSet>(*first);
@@ -219,14 +225,14 @@ static weave::Task<void> session(pg::Options options, bool live = false)
     check(exchange.finish() && connection.open());
   }
   {
-    auto exchange = co_await connection.exchange("", {.chunk_rows = 1});
+    auto exchange = co_await connection.advanced().exchange("", {.chunk_rows = 1});
     auto event = co_await exchange.next();
     check(event && std::get<pg::ResultSet>(*event).kind == pg::ResultKind::empty_query);
     check(!(co_await exchange.next()) && exchange.finish());
   }
   {
     auto sql = live ? "COPY (SELECT 'hi') TO STDOUT; " + std::string(select_five) : "COPY";
-    auto exchange = co_await connection.exchange(std::move(sql), {.chunk_rows = 2});
+    auto exchange = co_await connection.advanced().exchange(std::move(sql), {.chunk_rows = 2});
     auto start = co_await exchange.next();
     check(start && std::holds_alternative<pg::CopyFormat>(*start));
     check(std::get<pg::CopyFormat>(*start).direction == pg::CopyDirection::output);
@@ -253,7 +259,7 @@ static weave::Task<void> session(pg::Options options, bool live = false)
   }
   {
     auto sql = live ? "SELECT FROM generate_series(1,5)" : "NO_COLUMNS";
-    auto exchange = co_await connection.exchange(sql, {.chunk_rows = 2});
+    auto exchange = co_await connection.advanced().exchange(sql, {.chunk_rows = 2});
     unsigned count = 0;
     bool complete = false;
     while (auto event = co_await exchange.next()) {
@@ -264,7 +270,7 @@ static weave::Task<void> session(pg::Options options, bool live = false)
     check(count == 5 && complete && exchange.finish());
   }
   if (!live) {
-    auto exchange = co_await connection.exchange("BINARY", {.chunk_rows = 2});
+    auto exchange = co_await connection.advanced().exchange("BINARY", {.chunk_rows = 2});
     unsigned next = 1;
     bool complete = false;
     while (auto event = co_await exchange.next()) {
@@ -276,7 +282,7 @@ static weave::Task<void> session(pg::Options options, bool live = false)
   }
   {
     auto sql = live ? std::string(select_five) + " LIMIT 2" : "DEFER";
-    auto exchange = co_await connection.exchange(std::move(sql), {.chunk_rows = 3});
+    auto exchange = co_await connection.advanced().exchange(std::move(sql), {.chunk_rows = 3});
     auto first = co_await exchange.next();
     check(first && std::holds_alternative<pg::ResultSet>(*first));
     auto &value = std::get<pg::ResultSet>(*first);
@@ -315,7 +321,7 @@ static weave::Task<void> session(pg::Options options, bool live = false)
   options.limits.result_bytes = 2048;
   auto limited = co_await pg::connect(options);
   {
-    auto exchange = co_await limited.exchange("LIMIT", {.chunk_rows = 100});
+    auto exchange = co_await limited.advanced().exchange("LIMIT", {.chunk_rows = 100});
     unsigned next = 1;
     bool complete = false;
     unsigned chunks = 0;
@@ -331,7 +337,7 @@ static weave::Task<void> session(pg::Options options, bool live = false)
   co_await limited.disconnect();
   auto oversized = co_await pg::connect(options);
   {
-    auto exchange = co_await oversized.exchange("BIG", {.chunk_rows = 1});
+    auto exchange = co_await oversized.advanced().exchange("BIG", {.chunk_rows = 1});
     auto failed = co_await weave::as_result(exchange.next());
     check(!failed && failed.error() == pg::Error::resource_limit);
     check(!oversized.open() && !exchange.finish());
@@ -343,7 +349,7 @@ static void blocking(pg::Options options, bool live = false)
   auto connection = pg::BlockingConnection::connect(options);
   check(connection);
   for (auto size : sizes) {
-    auto exchange = connection->exchange(live ? std::string(select_five) : "FIVE", {.chunk_rows = size});
+    auto exchange = connection->advanced().exchange(live ? std::string(select_five) : "FIVE", {.chunk_rows = size});
     check(exchange);
     unsigned next = 1;
     bool complete = false;
@@ -358,7 +364,7 @@ static void blocking(pg::Options options, bool live = false)
     check(next == 6 && complete && exchange->finish());
   }
   {
-    auto exchange = connection->exchange(live ? std::string(select_zero) : "ZERO", {.chunk_rows = 2});
+    auto exchange = connection->advanced().exchange(live ? std::string(select_zero) : "ZERO", {.chunk_rows = 2});
     check(exchange);
     auto event = exchange->next();
     check(event && *event);
@@ -370,7 +376,7 @@ static void blocking(pg::Options options, bool live = false)
   }
   {
     auto sql = live ? std::string(select_five) + "; DO $$ BEGIN END $$; " + std::string(select_zero) : "MULTI";
-    auto exchange = connection->exchange(std::move(sql), {.chunk_rows = 2});
+    auto exchange = connection->advanced().exchange(std::move(sql), {.chunk_rows = 2});
     check(exchange);
     unsigned next = 1;
     bool complete = false;
@@ -394,7 +400,7 @@ static void blocking(pg::Options options, bool live = false)
     check(end && !*end && exchange->finish());
   }
   {
-    auto exchange = connection->exchange(live ? std::string(select_error) : "ERROR", {.chunk_rows = 2});
+    auto exchange = connection->advanced().exchange(live ? std::string(select_error) : "ERROR", {.chunk_rows = 2});
     check(exchange);
     auto first = exchange->next();
     check(first && *first);
@@ -407,7 +413,7 @@ static void blocking(pg::Options options, bool live = false)
     check(exchange->finish() && connection->open());
   }
   {
-    auto exchange = connection->exchange("", {.chunk_rows = 1});
+    auto exchange = connection->advanced().exchange("", {.chunk_rows = 1});
     check(exchange);
     auto event = exchange->next();
     check(event && *event && std::get<pg::ResultSet>(**event).kind == pg::ResultKind::empty_query);
@@ -416,7 +422,7 @@ static void blocking(pg::Options options, bool live = false)
   }
   {
     auto sql = live ? "COPY (SELECT 'hi') TO STDOUT; " + std::string(select_five) : "COPY";
-    auto exchange = connection->exchange(std::move(sql), {.chunk_rows = 2});
+    auto exchange = connection->advanced().exchange(std::move(sql), {.chunk_rows = 2});
     check(exchange);
     auto start = exchange->next();
     check(start && *start && std::holds_alternative<pg::CopyFormat>(**start));
@@ -448,7 +454,7 @@ static void blocking(pg::Options options, bool live = false)
   }
   {
     auto sql = live ? "SELECT FROM generate_series(1,5)" : "NO_COLUMNS";
-    auto exchange = connection->exchange(sql, {.chunk_rows = 2});
+    auto exchange = connection->advanced().exchange(sql, {.chunk_rows = 2});
     check(exchange);
     unsigned count = 0;
     bool complete = false;
@@ -463,7 +469,7 @@ static void blocking(pg::Options options, bool live = false)
     check(count == 5 && complete && exchange->finish());
   }
   if (!live) {
-    auto exchange = connection->exchange("BINARY", {.chunk_rows = 2});
+    auto exchange = connection->advanced().exchange("BINARY", {.chunk_rows = 2});
     check(exchange);
     unsigned next = 1;
     bool complete = false;
@@ -487,7 +493,7 @@ static void blocking(pg::Options options, bool live = false)
   auto limited = pg::BlockingConnection::connect(options);
   check(limited);
   {
-    auto exchange = limited->exchange("LIMIT", {.chunk_rows = 100});
+    auto exchange = limited->advanced().exchange("LIMIT", {.chunk_rows = 100});
     check(exchange);
     unsigned next = 1;
     bool complete = false;
@@ -510,7 +516,7 @@ static void blocking(pg::Options options, bool live = false)
   auto oversized = pg::BlockingConnection::connect(options);
   check(oversized);
   {
-    auto exchange = oversized->exchange("BIG", {.chunk_rows = 1});
+    auto exchange = oversized->advanced().exchange("BIG", {.chunk_rows = 1});
     check(exchange);
     auto failed = exchange->next();
     check(!failed && failed.error() == pg::Error::resource_limit);
@@ -521,7 +527,7 @@ static void blocking(pg::Options options, bool live = false)
 static weave::Task<void> early(pg::Options options)
 {
   auto connection = co_await pg::connect(options);
-  auto exchange = co_await connection.exchange("EARLY", {.chunk_rows = 2});
+  auto exchange = co_await connection.advanced().exchange("EARLY", {.chunk_rows = 2});
   unsigned next = 1;
   bool complete = false;
   auto first = co_await exchange.next();
@@ -541,7 +547,7 @@ static void blocking_early(pg::Options options)
 {
   auto connection = pg::BlockingConnection::connect(options);
   check(connection);
-  auto exchange = connection->exchange("EARLY", {.chunk_rows = 2});
+  auto exchange = connection->advanced().exchange("EARLY", {.chunk_rows = 2});
   check(exchange);
   unsigned next = 1;
   bool complete = false;
@@ -569,7 +575,7 @@ static weave::Task<void> terminal(pg::Options options, std::string_view scenario
   weave::TaskScope tasks;
   bool cancellation = scenario == "cancel";
   if (cancellation) {
-    check(connection.on_notice([&](const pg::Diagnostic &notice) noexcept {
+    check(connection.advanced().on_notice([&](const pg::Diagnostic &notice) noexcept {
       check(notice.message() == "PENDING");
       tasks.cancel();
     }));
@@ -582,7 +588,7 @@ static weave::Task<void> terminal(pg::Options options, std::string_view scenario
   } else if (scenario == "bad_command") {
     sql = "BAD_COMMAND";
   }
-  auto exchange = co_await connection.exchange(sql, {.chunk_rows = scenario == "bad_command" ? 3u : 2u});
+  auto exchange = co_await connection.advanced().exchange(sql, {.chunk_rows = scenario == "bad_command" ? 3u : 2u});
   auto first = co_await exchange.next();
   check(first && std::holds_alternative<pg::ResultSet>(*first));
   auto &value = std::get<pg::ResultSet>(*first);
@@ -617,7 +623,7 @@ static void blocking_terminal(pg::Options options, std::string_view scenario)
   } else if (scenario == "bad_command") {
     sql = "BAD_COMMAND";
   }
-  auto exchange = connection->exchange(sql, {.chunk_rows = scenario == "bad_command" ? 3u : 2u});
+  auto exchange = connection->advanced().exchange(sql, {.chunk_rows = scenario == "bad_command" ? 3u : 2u});
   check(exchange);
   auto first = exchange->next();
   check(first && *first && std::holds_alternative<pg::ResultSet>(**first));

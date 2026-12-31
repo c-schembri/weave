@@ -130,7 +130,7 @@ static weave::Task<void> session(pg::Options options)
 {
   unsigned creates = 0;
   auto connection = co_await pg::connect(options);
-  auto observer = connection.on_event("kind", [&](pg::Event &event) noexcept -> weave::Result<void> {
+  auto observer = connection.advanced().on_event("kind", [&](pg::Event &event) noexcept -> weave::Result<void> {
     if (event.kind == pg::EventKind::result_create || event.kind == pg::EventKind::result_copy) {
       check(event.result && event.result->kind != pg::ResultKind::uninitialized);
     }
@@ -141,20 +141,20 @@ static weave::Task<void> session(pg::Options options)
   });
   check(observer.has_value());
   {
-    auto deferred = connection.query_outcomes("must_not_send");
-    auto blocked = co_await weave::as_result(connection.reset(options));
+    auto deferred = connection.advanced().query_outcomes("must_not_send");
+    auto blocked = co_await weave::as_result(connection.advanced().reset(options));
     check(!blocked && blocked.error() == pg::Error::busy && connection.open());
   }
   {
-    auto deferred = connection.execute_outcome("must_not_send");
-    check(!connection.info());
+    auto deferred = connection.advanced().execute_outcome("must_not_send");
+    check(!connection.advanced().info());
   }
   {
-    auto deferred = connection.execute_prepared_outcome("must_not_send");
-    check(!connection.info());
+    auto deferred = connection.advanced().execute_prepared_outcome("must_not_send");
+    check(!connection.advanced().info());
   }
 
-  auto results = co_await connection.query_outcomes(
+  auto results = co_await connection.advanced().query_outcomes(
     "SET application_name TO 'outcomes'; SELECT 1 WHERE false; SELECT FROM generate_series(1,2); SELECT 1/0; SELECT "
     "99");
   check(results.size() == 4);
@@ -166,7 +166,7 @@ static weave::Task<void> session(pg::Options options)
   check(results[2].result->columns.empty() && results[2].result->rows.size() == 2);
   failure(results[3]);
   auto retained = results[3];
-  auto empty = co_await connection.query_outcomes(" ; ");
+  auto empty = co_await connection.advanced().query_outcomes(" ; ");
   check(empty.size() == 1 && empty[0].result.has_value());
   kind(*empty[0].result, pg::ResultKind::empty_query);
   check(connection.last_error().fields.empty());
@@ -175,48 +175,48 @@ static weave::Task<void> session(pg::Options options)
   check(!legacy && pg::sqlstate(legacy.error()) == "22012" && connection.open());
 
   auto before_failure = creates;
-  auto failed = co_await connection.execute_outcome("SELECT 1/$1::int", {{"0", 23}});
+  auto failed = co_await connection.advanced().execute_outcome("SELECT 1/$1::int", {{"0", 23}});
   failure(failed);
   check(creates == before_failure);
-  auto zero = co_await connection.execute_outcome("SELECT 1 WHERE false");
+  auto zero = co_await connection.advanced().execute_outcome("SELECT 1 WHERE false");
   check(zero.result.has_value());
   kind(*zero.result, pg::ResultKind::tuples);
-  auto utility = co_await connection.execute_outcome("SET application_name TO 'result_kind'");
+  auto utility = co_await connection.advanced().execute_outcome("SET application_name TO 'result_kind'");
   kind(*utility.result, pg::ResultKind::command);
-  auto extended_empty = co_await connection.execute_outcome("");
+  auto extended_empty = co_await connection.advanced().execute_outcome("");
   kind(*extended_empty.result, pg::ResultKind::empty_query);
-  auto binary = co_await connection.execute_outcome("SELECT 7::int", {}, pg::Format::binary);
+  auto binary = co_await connection.advanced().execute_outcome("SELECT 7::int", {}, pg::Format::binary);
   kind(*binary.result, pg::ResultKind::tuples);
   check(binary.result->rows[0][0].binary_integer<int>() == weave::Result<int>{7});
 
   co_await connection.prepare("probe", "SELECT 1/$1::int", {23});
-  failure(co_await connection.execute_prepared_outcome("probe", {{"0", 23}}));
-  auto prepared = co_await connection.execute_prepared_outcome("probe", {{"1", 23}});
+  failure(co_await connection.advanced().execute_prepared_outcome("probe", {{"0", 23}}));
+  auto prepared = co_await connection.advanced().execute_prepared_outcome("probe", {{"1", 23}});
   kind(*prepared.result, pg::ResultKind::tuples);
-  auto description = co_await connection.describe("probe");
+  auto description = co_await connection.advanced().describe("probe");
   kind(description, pg::ResultKind::description);
   co_await connection.close_prepared("probe");
 
   co_await connection.query("BEGIN");
-  failure(co_await connection.execute_outcome("SELECT 1/0"));
+  failure(co_await connection.advanced().execute_outcome("SELECT 1/0"));
   check(connection.transaction() == pg::Transaction::failed);
-  auto aborted = co_await connection.execute_outcome("SELECT 1");
+  auto aborted = co_await connection.advanced().execute_outcome("SELECT 1");
   check(!aborted.result && !aborted.aborted && aborted.error.sqlstate() == "25P02");
   co_await connection.query("ROLLBACK");
   co_await connection.query("BEGIN");
-  auto opened = co_await connection.open_portal("cursor", "SELECT generate_series(1,2)");
+  auto opened = co_await connection.advanced().open_portal("cursor", "SELECT generate_series(1,2)");
   kind(opened, pg::ResultKind::description);
-  kind(co_await connection.describe_portal("cursor"), pg::ResultKind::description);
-  auto first = co_await connection.fetch("cursor", 1);
+  kind(co_await connection.advanced().describe_portal("cursor"), pg::ResultKind::description);
+  auto first = co_await connection.advanced().fetch("cursor", 1);
   kind(first, pg::ResultKind::row_chunk);
   check(first.suspended);
-  auto last = co_await connection.fetch("cursor", 8);
+  auto last = co_await connection.advanced().fetch("cursor", 8);
   kind(last, pg::ResultKind::tuples);
   check(!last.suspended);
-  co_await connection.close_portal("cursor");
-  auto no_data = co_await connection.open_portal("utility", "SET application_name TO 'no_data'");
+  co_await connection.advanced().close_portal("cursor");
+  auto no_data = co_await connection.advanced().open_portal("utility", "SET application_name TO 'no_data'");
   kind(no_data, pg::ResultKind::description);
-  co_await connection.close_portal("utility");
+  co_await connection.advanced().close_portal("utility");
   co_await connection.query("COMMIT");
 
   std::vector<pg::Command> commands{{"SELECT 1 WHERE false"}, {"SET application_name TO 'batch'"}, {""}};
@@ -226,7 +226,7 @@ static weave::Task<void> session(pg::Options options)
   kind(*batch[1].result, pg::ResultKind::command);
   kind(*batch[2].result, pg::ResultKind::empty_query);
   {
-    auto pipeline = connection.pipeline();
+    auto pipeline = connection.advanced().pipeline();
     check(pipeline.has_value());
     check(pipeline->prepare("chunk", "SELECT generate_series(1,5)").has_value());
     check(pipeline->describe("chunk").has_value());
@@ -238,14 +238,14 @@ static weave::Task<void> session(pg::Options options)
     co_await weave::when_all(pipeline->flush(), consume(*pipeline));
     check(pipeline->finish().has_value());
   }
-  co_await connection.start_copy("COPY (SELECT 1) TO STDOUT");
-  while (co_await connection.read_copy()) {
+  co_await connection.advanced().start_copy("COPY (SELECT 1) TO STDOUT");
+  while (co_await connection.advanced().read_copy()) {
   }
-  auto copied = connection.copy_result();
+  auto copied = connection.advanced().copy_result();
   check(copied.has_value());
   kind(*copied, pg::ResultKind::command);
   {
-    auto exchange = co_await connection.exchange("SET application_name TO 'exchange'; SELECT 1 WHERE false");
+    auto exchange = co_await connection.advanced().exchange("SET application_name TO 'exchange'; SELECT 1 WHERE false");
     auto command = co_await exchange.next();
     check(command.has_value());
     kind(std::get<pg::ResultSet>(*command), pg::ResultKind::command);
@@ -255,12 +255,12 @@ static weave::Task<void> session(pg::Options options)
     check(!(co_await exchange.next()));
     check(exchange.finish().has_value());
   }
-  co_await connection.reset(options);
+  co_await connection.advanced().reset(options);
   failure(retained);
   co_await connection.disconnect();
   failure(retained);
   kind(description, pg::ResultKind::description);
-  auto closed = co_await weave::as_result(connection.query_outcomes("SELECT 1"));
+  auto closed = co_await weave::as_result(connection.advanced().query_outcomes("SELECT 1"));
   check(!closed && closed.error() == pg::Error::closed);
 }
 
@@ -268,21 +268,21 @@ static void blocking(pg::Options options)
 {
   auto connection = pg::BlockingConnection::connect(options);
   check(connection.has_value());
-  auto result = connection->query_outcomes("SELECT 1; SELECT 1/0; SELECT 99");
+  auto result = connection->advanced().query_outcomes("SELECT 1; SELECT 1/0; SELECT 99");
   check(result && result->size() == 2);
   kind(*result->front().result, pg::ResultKind::tuples);
   failure(result->back());
-  auto failed = connection->execute_outcome("SELECT 1/0");
+  auto failed = connection->advanced().execute_outcome("SELECT 1/0");
   check(failed.has_value());
   failure(*failed);
   check(connection->prepare("blocking", "SELECT 1/$1::int", {23}).has_value());
-  auto prepared = connection->execute_prepared_outcome("blocking", {{"0", 23}});
+  auto prepared = connection->advanced().execute_prepared_outcome("blocking", {{"0", 23}});
   check(prepared.has_value());
   failure(*prepared);
-  auto reusable = connection->execute_outcome("SELECT 1 WHERE false");
+  auto reusable = connection->advanced().execute_outcome("SELECT 1 WHERE false");
   check(reusable && reusable->result.has_value());
   kind(*reusable->result, pg::ResultKind::tuples);
-  check(connection->reset(options).has_value());
+  check(connection->advanced().reset(options).has_value());
   failure(result->back());
   check(connection->disconnect().has_value());
   failure(result->back());

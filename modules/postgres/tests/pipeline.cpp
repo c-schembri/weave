@@ -196,7 +196,7 @@ static weave::Task<void> pipeline_client(weave::u16 port, PipelinePeer mode)
     options.limits.result_bytes = 1024;
   }
   auto connection = co_await pg::connect(options);
-  auto pipeline = connection.pipeline();
+  auto pipeline = connection.advanced().pipeline();
   REQUIRE(pipeline);
 
   if (mode == PipelinePeer::duplex) {
@@ -309,7 +309,7 @@ static weave::Task<void> split_peer(weave::TcpListener &listener)
 static weave::Task<void> split_client(weave::u16 port)
 {
   auto connection = co_await pg::connect({.host = "127.0.0.1", .port = port, .user = "test", .plaintext = true});
-  auto pipe = connection.pipeline();
+  auto pipe = connection.advanced().pipeline();
   REQUIRE(pipe);
   REQUIRE(pipe->execute({"SELECT 1"}));
   REQUIRE(pipe->sync());
@@ -399,7 +399,7 @@ static weave::Task<void> split_large_client(weave::u16 port)
   options.limits.result_bytes = 8 * 1024 * 1024;
   options.limits.pipeline_commands = 65;
   auto connection = co_await pg::connect(options);
-  auto pipe = connection.pipeline();
+  auto pipe = connection.advanced().pipeline();
   REQUIRE(pipe);
   const std::string sql(65536, 'x');
   for (unsigned index = 0; index < 64; ++index) {
@@ -453,13 +453,13 @@ static weave::Task<void> pipeline_lifetime(weave::u16 port)
   auto connection = co_await pg::connect(options);
   {
     auto deferred = connection.query("SELECT 1");
-    auto rejected = connection.pipeline();
+    auto rejected = connection.advanced().pipeline();
     REQUIRE_FALSE(rejected);
     CHECK(rejected.error() == pg::Error::busy);
   }
 
   {
-    auto pipeline = connection.pipeline();
+    auto pipeline = connection.advanced().pipeline();
     REQUIRE(pipeline);
     {
       auto deferred = pipeline->flush();
@@ -477,7 +477,7 @@ static weave::Task<void> pipeline_lifetime(weave::u16 port)
       auto deferred = pipeline->receive();
       CHECK_FALSE(pipeline->finish());
     }
-    auto rejected = co_await weave::as_result(connection.reset(options));
+    auto rejected = co_await weave::as_result(connection.advanced().reset(options));
     REQUIRE_FALSE(rejected);
     CHECK(rejected.error() == pg::Error::busy);
     auto ordinary = co_await weave::as_result(connection.query("SELECT 1"));
@@ -494,7 +494,7 @@ static weave::Task<void> pipeline_lifetime(weave::u16 port)
   }
 
   {
-    auto pipeline = connection.pipeline();
+    auto pipeline = connection.advanced().pipeline();
     REQUIRE(pipeline);
     CHECK(pipeline->execute({"SELECT 1"}) == 1);
     CHECK(pipeline->sync() == 2);
@@ -508,7 +508,7 @@ static weave::Task<void> pipeline_lifetime(weave::u16 port)
   }
   CHECK(connection.open());
 
-  auto pipeline = connection.pipeline();
+  auto pipeline = connection.advanced().pipeline();
   REQUIRE(pipeline);
   REQUIRE(pipeline->execute({"SELECT 1"}));
   co_await weave::when_all(waiting_pipeline(*pipeline), close_waiting_pipeline(connection, *pipeline));
@@ -563,7 +563,7 @@ static weave::Task<void> early_pipeline_client(weave::u16 port, PipelinePump pum
   const std::string payload(8 * 1024 * 1024, 'x');
   std::error_code failure;
   if (pump != PipelinePump::batch) {
-    auto pipeline = connection.pipeline();
+    auto pipeline = connection.advanced().pipeline();
     REQUIRE(pipeline);
     REQUIRE(pipeline->execute({"SELECT $1::text", {{payload}}}));
     REQUIRE(pipeline->sync());

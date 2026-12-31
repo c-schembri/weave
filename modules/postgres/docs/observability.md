@@ -6,6 +6,9 @@
 - [Notices and notifications](#notices-and-notifications)
 - [Lifecycle events](#lifecycle-events) and [protocol tracing](#protocol-tracing)
 
+Except for `last_error()`, `last_failure()` and `wait_notification()`, the connection methods here are on
+`db.advanced()`.
+
 ## Results
 
 A `ResultSet` owns its rows, columns and command tag, and outlives the connection. Its kind tells you what

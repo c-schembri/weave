@@ -40,7 +40,7 @@ template <class T>
 Task<T> scalar(Connection &connection, Function function, std::vector<Parameter> parameters)
 {
   auto oid = co_await Accessor::resolve(connection, function);
-  auto value = co_await connection.call_function(oid, std::move(parameters));
+  auto value = co_await connection.advanced().call_function(oid, std::move(parameters));
   auto result = value.template binary_integer<T>();
   if (!result) {
     co_await fail(result.error());
@@ -60,7 +60,7 @@ Task<Value> read_value(Connection &connection, i32 descriptor, std::size_t size)
 
   auto function = co_await Accessor::resolve(connection, Function::read);
   std::vector<Parameter> parameters{integer(descriptor), integer(static_cast<i32>(size))};
-  auto value = co_await connection.call_function(function, std::move(parameters));
+  auto value = co_await connection.advanced().call_function(function, std::move(parameters));
   if (value.is_null() || value.bytes().size() > size) {
     co_await fail(Error::protocol);
   }

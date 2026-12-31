@@ -586,6 +586,56 @@ TEST_CASE("Redis verified TLS, binary-safe AUTH, ACL users, SELECT and authentic
   run(untrusted(*server, *other));
 }
 
+TEST_CASE("Redis connection URLs choose TLS by scheme and reject anything unclear")
+{
+  using weave::redis::Options;
+  auto secure = Options::parse("rediss://app:p%40ss@cache.example:6380/5?protocol=3");
+  REQUIRE(secure);
+  if (secure) {
+    CHECK(secure->host == "cache.example");
+    CHECK(secure->port == 6380);
+    CHECK(secure->user == "app");
+    CHECK(secure->database == 5);
+    CHECK(secure->protocol == weave::redis::Protocol::resp3);
+    CHECK_FALSE(secure->plaintext);
+  }
+  auto local = Options::parse("redis://localhost");
+  REQUIRE(local);
+  if (local) {
+    CHECK(local->port == 6379);
+    CHECK(local->database == 0);
+    CHECK(local->plaintext);
+  }
+
+  const char *invalid[] = {
+    "",
+    "localhost",
+    "http://localhost",
+    "redis://",
+    "redis://localhost/x",
+    "redis://localhost/-1",
+    "redis://localhost/4294967296",
+    "redis://localhost?protocol=4",
+    "redis://localhost?db=1"};
+  for (const auto *text : invalid) {
+    CAPTURE(text);
+    auto parsed = Options::parse(text);
+    CHECK((!parsed && parsed.error() == ClientError::invalid_options));
+  }
+
+  auto ctx = weave::Context::create();
+  REQUIRE(ctx);
+  if (!ctx) {
+    return;
+  }
+  const char *missing = nullptr;
+  auto unset = ctx->run(weave::redis::connect(missing));
+  CHECK((!unset && unset.error() == ClientError::invalid_options));
+  auto exposed = ctx->run(weave::redis::connect("redis://:secret@localhost"));
+  CHECK((!exposed && exposed.error() == ClientError::tls_required));
+  CHECK_FALSE(weave::redis::BlockingConnection::connect(missing));
+}
+
 TEST_CASE("Redis rejects invalid options and plaintext credentials before opening a transport")
 {
   auto ctx = weave::Context::create();

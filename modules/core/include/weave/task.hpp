@@ -22,7 +22,7 @@ namespace weave {
 /// Operational failure code; Weave does not throw exceptions to report these failures.
 using Error = std::error_code;
 /// Synchronous value-or-error result. Check before dereferencing; it is not awaitable.
-/// Inside a Task, co_await unwrap(result) takes the value or fails the Task.
+/// Inside a Task, co_await unwrap(result) takes the value or fails the Task. A Task<T> can also co_return a Result<T>.
 template <class T>
 using Result = std::expected<T, Error>;
 /// Move-only lazy computation yielding T or failing with Error. Awaiting consumes the Task;
@@ -209,6 +209,11 @@ template <class T>
 struct UnwrapAwaiter {
   Result<T> result;
 
+  // Keep this constructor: with AddressSanitizer, MSVC can't compile the transfer out of an aggregate awaiter.
+  explicit UnwrapAwaiter(Result<T> &&source) noexcept : result(std::move(source))
+  {
+  }
+
   bool await_ready() const noexcept
   {
     return result.has_value();
@@ -268,6 +273,18 @@ struct Return : PromiseBase {
   {
     error = e.error();
     state = State::failed;
+  }
+
+  // co_return of a Result<T> takes its value or fails the Task.
+  template <class U>
+    requires(std::same_as<std::remove_cvref_t<U>, Result<T>> && !std::constructible_from<T, U &&>)
+  void return_value(U &&result) noexcept
+  {
+    if (result) {
+      return_value(*std::forward<U>(result));
+    } else {
+      return_value(std::unexpected<Error>(result.error()));
+    }
   }
 };
 
@@ -647,7 +664,7 @@ inline auto fail(std::errc error) noexcept
 template <class T>
 [[nodiscard]] auto unwrap(Result<T> result) noexcept
 {
-  return detail::UnwrapAwaiter<T>{std::move(result)};
+  return detail::UnwrapAwaiter<T>(std::move(result));
 }
 
 /// Consume and await a Task, returning Result<T> for recovery instead of propagating failure.

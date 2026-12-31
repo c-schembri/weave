@@ -189,6 +189,11 @@ Task<std::unique_ptr<Reader>> open1(
   Limits limits,
   Response &head);
 Task<Response> exchange1(Stream &stream, const Origin &origin, Request &request, Limits limits);
+using ErrorObserver = decltype(ServerOptions::on_error);
+
+// The reply for a handler that failed. Reports server faults, and never shows the client what went wrong.
+Response failed_response(const Request &request, Error error, const ErrorObserver &on_error);
+
 Task<void> serve1(Stream &stream, Handler &handler, const ServerOptions &options);
 
 struct Session;

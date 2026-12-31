@@ -341,19 +341,37 @@ bool BlockingPipeline::aborted() const noexcept
   return state().pipeline.aborted();
 }
 
-struct BlockingConnection::Impl {
+struct AdvancedBlockingConnection::Impl {
   Result<Context> ctx = Context::create();
   std::optional<Connection> connection;
 };
 
-BlockingConnection::BlockingConnection(std::unique_ptr<Impl> impl) noexcept : impl_(std::move(impl))
+AdvancedBlockingConnection::AdvancedBlockingConnection() noexcept = default;
+AdvancedBlockingConnection::~AdvancedBlockingConnection() = default;
+
+BlockingConnection::BlockingConnection(std::unique_ptr<Impl> impl) noexcept
 {
+  impl_ = std::move(impl);
 }
 
-BlockingConnection::BlockingConnection(BlockingConnection &&other) noexcept = default;
+BlockingConnection::BlockingConnection(BlockingConnection &&other) noexcept
+{
+  impl_ = std::move(other.impl_);
+}
+
 BlockingConnection::~BlockingConnection() = default;
 
-BlockingConnection::Impl &BlockingConnection::state() const noexcept
+AdvancedBlockingConnection &BlockingConnection::advanced() noexcept
+{
+  return *this;
+}
+
+const AdvancedBlockingConnection &BlockingConnection::advanced() const noexcept
+{
+  return *this;
+}
+
+AdvancedBlockingConnection::Impl &AdvancedBlockingConnection::state() const noexcept
 {
   weave::detail::require(impl_ != nullptr, "this blocking PostgreSQL object was moved from");
   return *impl_;
@@ -367,6 +385,16 @@ Context &detail::LargeObjectAccess::context(BlockingConnection &connection) noex
 Connection &detail::LargeObjectAccess::session(BlockingConnection &connection) noexcept
 {
   return *connection.state().connection;
+}
+
+Result<BlockingConnection> BlockingConnection::connect(db::ConnectionUrl url)
+{
+  auto options = detail::parse_url(url);
+  if (!options) {
+    return std::unexpected(options.error());
+  }
+  detail::OptionsCleanup cleanup{*options};
+  return connect(std::move(*options));
 }
 
 Result<BlockingConnection> BlockingConnection::connect(Options options, NoticeHandler notices)
@@ -445,36 +473,36 @@ Result<Results> BlockingConnection::query(std::string sql)
   return state().ctx->run(state().connection->query(std::move(sql)));
 }
 
-Result<std::vector<Outcome>> BlockingConnection::query_outcomes(std::string sql)
+Result<std::vector<Outcome>> AdvancedBlockingConnection::query_outcomes(std::string sql)
 {
-  return state().ctx->run(state().connection->query_outcomes(std::move(sql)));
+  return state().ctx->run(state().connection->advanced().query_outcomes(std::move(sql)));
 }
 
-Result<BlockingExchange> BlockingConnection::exchange(std::string sql, RowOptions rows)
+Result<BlockingExchange> AdvancedBlockingConnection::exchange(std::string sql, RowOptions rows)
 {
-  auto session = state().ctx->run(state().connection->exchange(std::move(sql), rows));
+  auto session = state().ctx->run(state().connection->advanced().exchange(std::move(sql), rows));
   if (!session) {
     return std::unexpected(session.error());
   }
   return BlockingExchange{std::make_unique<BlockingExchange::Impl>(*state().ctx, std::move(*session))};
 }
 
-Result<void> BlockingConnection::reset(Options options)
+Result<void> AdvancedBlockingConnection::reset(Options options)
 {
   detail::OptionsCleanup cleanup{options};
-  return state().ctx->run(state().connection->reset(std::move(options)));
+  return state().ctx->run(state().connection->advanced().reset(std::move(options)));
 }
 
-Result<void> BlockingConnection::reset(Options options, Diagnostic &diagnostic)
+Result<void> AdvancedBlockingConnection::reset(Options options, Diagnostic &diagnostic)
 {
   detail::OptionsCleanup cleanup{options};
-  return state().ctx->run(state().connection->reset(std::move(options), diagnostic));
+  return state().ctx->run(state().connection->advanced().reset(std::move(options), diagnostic));
 }
 
-Result<void> BlockingConnection::reset(Options options, ConnectionReport &report)
+Result<void> AdvancedBlockingConnection::reset(Options options, ConnectionReport &report)
 {
   detail::OptionsCleanup cleanup{options};
-  return state().ctx->run(state().connection->reset(std::move(options), report));
+  return state().ctx->run(state().connection->advanced().reset(std::move(options), report));
 }
 
 Result<ResultSet> BlockingConnection::execute(std::string sql, std::vector<Parameter> parameters, Format format)
@@ -482,9 +510,13 @@ Result<ResultSet> BlockingConnection::execute(std::string sql, std::vector<Param
   return state().ctx->run(state().connection->execute(std::move(sql), std::move(parameters), format));
 }
 
-Result<Outcome> BlockingConnection::execute_outcome(std::string sql, std::vector<Parameter> parameters, Format format)
+Result<Outcome> AdvancedBlockingConnection::execute_outcome(
+  std::string sql,
+  std::vector<Parameter> parameters,
+  Format format)
 {
-  return state().ctx->run(state().connection->execute_outcome(std::move(sql), std::move(parameters), format));
+  return state().ctx->run(
+    state().connection->advanced().execute_outcome(std::move(sql), std::move(parameters), format));
 }
 
 Result<void> BlockingConnection::prepare(std::string name, std::string sql, std::vector<u32> types)
@@ -492,44 +524,44 @@ Result<void> BlockingConnection::prepare(std::string name, std::string sql, std:
   return state().ctx->run(state().connection->prepare(std::move(name), std::move(sql), std::move(types)));
 }
 
-Result<ResultSet> BlockingConnection::execute_borrowed(
+Result<ResultSet> AdvancedBlockingConnection::execute_borrowed(
   std::string_view sql,
   std::span<const ParameterView> parameters,
   Format format)
 {
-  return state().ctx->run(state().connection->execute_borrowed(sql, parameters, format));
+  return state().ctx->run(state().connection->advanced().execute_borrowed(sql, parameters, format));
 }
 
-Result<Outcome> BlockingConnection::execute_outcome_borrowed(
+Result<Outcome> AdvancedBlockingConnection::execute_outcome_borrowed(
   std::string_view sql,
   std::span<const ParameterView> parameters,
   Format format)
 {
-  return state().ctx->run(state().connection->execute_outcome_borrowed(sql, parameters, format));
+  return state().ctx->run(state().connection->advanced().execute_outcome_borrowed(sql, parameters, format));
 }
 
-Result<void> BlockingConnection::prepare_borrowed(
+Result<void> AdvancedBlockingConnection::prepare_borrowed(
   std::string_view name,
   std::string_view sql,
   std::span<const u32> types)
 {
-  return state().ctx->run(state().connection->prepare_borrowed(name, sql, types));
+  return state().ctx->run(state().connection->advanced().prepare_borrowed(name, sql, types));
 }
 
-Result<ResultSet> BlockingConnection::execute_prepared_borrowed(
+Result<ResultSet> AdvancedBlockingConnection::execute_prepared_borrowed(
   std::string_view name,
   std::span<const ParameterView> parameters,
   Format format)
 {
-  return state().ctx->run(state().connection->execute_prepared_borrowed(name, parameters, format));
+  return state().ctx->run(state().connection->advanced().execute_prepared_borrowed(name, parameters, format));
 }
 
-Result<Outcome> BlockingConnection::execute_prepared_outcome_borrowed(
+Result<Outcome> AdvancedBlockingConnection::execute_prepared_outcome_borrowed(
   std::string_view name,
   std::span<const ParameterView> parameters,
   Format format)
 {
-  return state().ctx->run(state().connection->execute_prepared_outcome_borrowed(name, parameters, format));
+  return state().ctx->run(state().connection->advanced().execute_prepared_outcome_borrowed(name, parameters, format));
 }
 
 Result<ResultSet> BlockingConnection::execute_prepared(
@@ -540,12 +572,13 @@ Result<ResultSet> BlockingConnection::execute_prepared(
   return state().ctx->run(state().connection->execute_prepared(std::move(name), std::move(parameters), format));
 }
 
-Result<Outcome> BlockingConnection::execute_prepared_outcome(
+Result<Outcome> AdvancedBlockingConnection::execute_prepared_outcome(
   std::string name,
   std::vector<Parameter> parameters,
   Format format)
 {
-  return state().ctx->run(state().connection->execute_prepared_outcome(std::move(name), std::move(parameters), format));
+  return state().ctx->run(
+    state().connection->advanced().execute_prepared_outcome(std::move(name), std::move(parameters), format));
 }
 
 Result<std::vector<Outcome>> BlockingConnection::batch(std::vector<Command> commands)
@@ -553,9 +586,9 @@ Result<std::vector<Outcome>> BlockingConnection::batch(std::vector<Command> comm
   return state().ctx->run(state().connection->batch(std::move(commands)));
 }
 
-Result<BlockingPipeline> BlockingConnection::pipeline()
+Result<BlockingPipeline> AdvancedBlockingConnection::pipeline()
 {
-  auto pipeline = state().connection->pipeline();
+  auto pipeline = state().connection->advanced().pipeline();
   if (!pipeline) {
     return std::unexpected(pipeline.error());
   }
@@ -563,14 +596,14 @@ Result<BlockingPipeline> BlockingConnection::pipeline()
   return BlockingPipeline{std::make_unique<BlockingPipeline::Impl>(*state().ctx, std::move(*pipeline))};
 }
 
-Result<ResultSet> BlockingConnection::describe(std::string name)
+Result<ResultSet> AdvancedBlockingConnection::describe(std::string name)
 {
-  return state().ctx->run(state().connection->describe(std::move(name)));
+  return state().ctx->run(state().connection->advanced().describe(std::move(name)));
 }
 
-Result<ResultSet> BlockingConnection::describe_portal(std::string name)
+Result<ResultSet> AdvancedBlockingConnection::describe_portal(std::string name)
 {
-  return state().ctx->run(state().connection->describe_portal(std::move(name)));
+  return state().ctx->run(state().connection->advanced().describe_portal(std::move(name)));
 }
 
 Result<void> BlockingConnection::close_prepared(std::string name)
@@ -578,79 +611,83 @@ Result<void> BlockingConnection::close_prepared(std::string name)
   return state().ctx->run(state().connection->close_prepared(std::move(name)));
 }
 
-Result<Value> BlockingConnection::call_function(u32 function, std::vector<Parameter> parameters, Format format)
+Result<Value> AdvancedBlockingConnection::call_function(u32 function, std::vector<Parameter> parameters, Format format)
 {
-  return state().ctx->run(state().connection->call_function(function, std::move(parameters), format));
+  return state().ctx->run(state().connection->advanced().call_function(function, std::move(parameters), format));
 }
 
-Result<CopyFormat> BlockingConnection::start_copy(std::string sql)
+Result<CopyFormat> AdvancedBlockingConnection::start_copy(std::string sql)
 {
-  return state().ctx->run(state().connection->start_copy(std::move(sql)));
+  return state().ctx->run(state().connection->advanced().start_copy(std::move(sql)));
 }
 
-Result<void> BlockingConnection::write_copy(std::span<const std::byte> data)
+Result<void> AdvancedBlockingConnection::write_copy(std::span<const std::byte> data)
 {
-  return state().ctx->run(state().connection->write_copy(data));
+  return state().ctx->run(state().connection->advanced().write_copy(data));
 }
 
-Result<void> BlockingConnection::finish_copy_send()
+Result<void> AdvancedBlockingConnection::finish_copy_send()
 {
-  return state().ctx->run(state().connection->finish_copy_send());
+  return state().ctx->run(state().connection->advanced().finish_copy_send());
 }
 
-Result<std::optional<std::vector<std::byte>>> BlockingConnection::read_copy()
+Result<std::optional<std::vector<std::byte>>> AdvancedBlockingConnection::read_copy()
 {
-  return state().ctx->run(state().connection->read_copy());
+  return state().ctx->run(state().connection->advanced().read_copy());
 }
 
-Result<std::optional<CopyRead>> BlockingConnection::read_copy(std::span<std::byte> buffer)
+Result<std::optional<CopyRead>> AdvancedBlockingConnection::read_copy(std::span<std::byte> buffer)
 {
-  return state().ctx->run(state().connection->read_copy(buffer));
+  return state().ctx->run(state().connection->advanced().read_copy(buffer));
 }
 
-Result<ResultSet> BlockingConnection::end_copy(std::optional<std::string> error)
+Result<ResultSet> AdvancedBlockingConnection::end_copy(std::optional<std::string> error)
 {
-  return state().ctx->run(state().connection->end_copy(std::move(error)));
+  return state().ctx->run(state().connection->advanced().end_copy(std::move(error)));
 }
 
-Result<ResultSet> BlockingConnection::copy_result() const
+Result<ResultSet> AdvancedBlockingConnection::copy_result() const
 {
-  return state().connection->copy_result();
+  return state().connection->advanced().copy_result();
 }
 
-Result<Results> BlockingConnection::copy_results() const
+Result<Results> AdvancedBlockingConnection::copy_results() const
 {
-  return state().connection->copy_results();
+  return state().connection->advanced().copy_results();
 }
 
-Result<void> BlockingConnection::start_rows(std::string sql)
+Result<void> AdvancedBlockingConnection::start_rows(std::string sql)
 {
-  return state().ctx->run(state().connection->start_rows(std::move(sql)));
+  return state().ctx->run(state().connection->advanced().start_rows(std::move(sql)));
 }
 
-Result<db::NextRow<Row>> BlockingConnection::read_row()
+Result<db::NextRow<Row>> AdvancedBlockingConnection::read_row()
 {
-  return state().ctx->run(state().connection->read_row());
+  return state().ctx->run(state().connection->advanced().read_row());
 }
 
-const std::vector<Column> &BlockingConnection::row_columns() const noexcept
+const std::vector<Column> &AdvancedBlockingConnection::row_columns() const noexcept
 {
-  return state().connection->row_columns();
+  return state().connection->advanced().row_columns();
 }
 
-Result<ResultSet> BlockingConnection::open_portal(std::string name, std::string sql, std::vector<Parameter> parameters)
+Result<ResultSet> AdvancedBlockingConnection::open_portal(
+  std::string name,
+  std::string sql,
+  std::vector<Parameter> parameters)
 {
-  return state().ctx->run(state().connection->open_portal(std::move(name), std::move(sql), std::move(parameters)));
+  return state().ctx->run(
+    state().connection->advanced().open_portal(std::move(name), std::move(sql), std::move(parameters)));
 }
 
-Result<ResultSet> BlockingConnection::fetch(std::string name, u32 rows)
+Result<ResultSet> AdvancedBlockingConnection::fetch(std::string name, u32 rows)
 {
-  return state().ctx->run(state().connection->fetch(std::move(name), rows));
+  return state().ctx->run(state().connection->advanced().fetch(std::move(name), rows));
 }
 
-Result<void> BlockingConnection::close_portal(std::string name)
+Result<void> AdvancedBlockingConnection::close_portal(std::string name)
 {
-  return state().ctx->run(state().connection->close_portal(std::move(name)));
+  return state().ctx->run(state().connection->advanced().close_portal(std::move(name)));
 }
 
 Result<Notification> BlockingConnection::wait_notification()
@@ -658,9 +695,9 @@ Result<Notification> BlockingConnection::wait_notification()
   return state().ctx->run(state().connection->wait_notification());
 }
 
-Result<CancelHandle> BlockingConnection::cancel_handle() const
+Result<CancelHandle> AdvancedBlockingConnection::cancel_handle() const
 {
-  return state().connection->cancel_handle();
+  return state().connection->advanced().cancel_handle();
 }
 
 Result<void> BlockingConnection::disconnect()
@@ -682,39 +719,39 @@ Result<Failure> BlockingConnection::last_failure() const
   return impl_->connection->last_failure();
 }
 
-Result<NoticeHandler> BlockingConnection::on_notice(NoticeHandler handler)
+Result<NoticeHandler> AdvancedBlockingConnection::on_notice(NoticeHandler handler)
 {
-  return state().connection->on_notice(std::move(handler));
+  return state().connection->advanced().on_notice(std::move(handler));
 }
 
-Result<Trace> BlockingConnection::on_trace(Trace trace)
+Result<Trace> AdvancedBlockingConnection::on_trace(Trace trace)
 {
-  return state().connection->on_trace(std::move(trace));
+  return state().connection->advanced().on_trace(std::move(trace));
 }
 
-Result<NotificationHandler> BlockingConnection::on_notification(NotificationHandler handler)
+Result<NotificationHandler> AdvancedBlockingConnection::on_notification(NotificationHandler handler)
 {
-  return state().connection->on_notification(std::move(handler));
+  return state().connection->advanced().on_notification(std::move(handler));
 }
 
-Result<EventId> BlockingConnection::on_event(std::string name, EventHandler handler)
+Result<EventId> AdvancedBlockingConnection::on_event(std::string name, EventHandler handler)
 {
-  return state().connection->on_event(std::move(name), std::move(handler));
+  return state().connection->advanced().on_event(std::move(name), std::move(handler));
 }
 
-Result<void> BlockingConnection::attach_events(ResultSet &result)
+Result<void> AdvancedBlockingConnection::attach_events(ResultSet &result)
 {
-  return state().connection->attach_events(result);
+  return state().connection->advanced().attach_events(result);
 }
 
-Result<EventData> BlockingConnection::event_data(EventId id) const
+Result<EventData> AdvancedBlockingConnection::event_data(EventId id) const
 {
-  return state().connection->event_data(id);
+  return state().connection->advanced().event_data(id);
 }
 
-Result<void> BlockingConnection::set_event_data(EventId id, EventData data)
+Result<void> AdvancedBlockingConnection::set_event_data(EventId id, EventData data)
 {
-  return state().connection->set_event_data(id, std::move(data));
+  return state().connection->advanced().set_event_data(id, std::move(data));
 }
 
 Result<void> BlockingConnection::close() noexcept
@@ -722,9 +759,9 @@ Result<void> BlockingConnection::close() noexcept
   return impl_ ? impl_->connection->close() : Result<void>{};
 }
 
-Result<void> BlockingConnection::cancel() noexcept
+Result<void> AdvancedBlockingConnection::cancel() noexcept
 {
-  return impl_ ? impl_->connection->cancel() : Result<void>{};
+  return impl_ ? impl_->connection->advanced().cancel() : Result<void>{};
 }
 
 bool BlockingConnection::open() const noexcept
@@ -737,101 +774,101 @@ Transaction BlockingConnection::transaction() const noexcept
   return impl_ ? impl_->connection->transaction() : Transaction::unknown;
 }
 
-PipelineStatus BlockingConnection::pipeline_status() const noexcept
+PipelineStatus AdvancedBlockingConnection::pipeline_status() const noexcept
 {
-  return impl_ ? impl_->connection->pipeline_status() : PipelineStatus::off;
+  return impl_ ? impl_->connection->advanced().pipeline_status() : PipelineStatus::off;
 }
 
-u32 BlockingConnection::backend_process() const noexcept
+u32 AdvancedBlockingConnection::backend_process() const noexcept
 {
-  return state().connection->backend_process();
+  return state().connection->advanced().backend_process();
 }
 
-ProtocolVersion BlockingConnection::protocol_version() const noexcept
+ProtocolVersion AdvancedBlockingConnection::protocol_version() const noexcept
 {
-  return state().connection->protocol_version();
+  return state().connection->advanced().protocol_version();
 }
 
-Authentication BlockingConnection::authentication_method() const noexcept
+Authentication AdvancedBlockingConnection::authentication_method() const noexcept
 {
-  return state().connection->authentication_method();
+  return state().connection->advanced().authentication_method();
 }
 
-bool BlockingConnection::gss_encrypted() const noexcept
+bool AdvancedBlockingConnection::gss_encrypted() const noexcept
 {
-  return state().connection->gss_encrypted();
+  return state().connection->advanced().gss_encrypted();
 }
 
-Result<ConnectionInfo> BlockingConnection::info() const
-{
-  if (!impl_) {
-    return std::unexpected(make_error_code(Error::closed));
-  }
-
-  return impl_->connection->info();
-}
-
-Result<OptionsInfo> BlockingConnection::configuration() const
+Result<ConnectionInfo> AdvancedBlockingConnection::info() const
 {
   if (!impl_) {
     return std::unexpected(make_error_code(Error::closed));
   }
 
-  return impl_->connection->configuration();
+  return impl_->connection->advanced().info();
 }
 
-Result<Encoding> BlockingConnection::client_encoding() const noexcept
+Result<OptionsInfo> AdvancedBlockingConnection::configuration() const
 {
-  return state().connection->client_encoding();
+  if (!impl_) {
+    return std::unexpected(make_error_code(Error::closed));
+  }
+
+  return impl_->connection->advanced().configuration();
 }
 
-Result<void> BlockingConnection::set_client_encoding(Encoding encoding)
+Result<Encoding> AdvancedBlockingConnection::client_encoding() const noexcept
 {
-  return state().ctx->run(state().connection->set_client_encoding(encoding));
+  return state().connection->advanced().client_encoding();
 }
 
-Result<std::string> BlockingConnection::password_verifier(
+Result<void> AdvancedBlockingConnection::set_client_encoding(Encoding encoding)
+{
+  return state().ctx->run(state().connection->advanced().set_client_encoding(encoding));
+}
+
+Result<std::string> AdvancedBlockingConnection::password_verifier(
   std::string user,
   std::string_view password,
   PasswordOptions options)
 {
-  return state().ctx->run(state().connection->password_verifier(std::move(user), password, options));
+  return state().ctx->run(state().connection->advanced().password_verifier(std::move(user), password, options));
 }
 
-Result<ResultSet> BlockingConnection::change_password(
+Result<ResultSet> AdvancedBlockingConnection::change_password(
   std::string user,
   std::string_view password,
   PasswordOptions options)
 {
-  return state().ctx->run(state().connection->change_password(std::move(user), password, options));
+  return state().ctx->run(state().connection->advanced().change_password(std::move(user), password, options));
 }
 
-Result<std::optional<std::string>> BlockingConnection::parameter(std::string_view name) const
+Result<std::optional<std::string>> AdvancedBlockingConnection::parameter(std::string_view name) const
 {
   if (!impl_) {
     return std::unexpected(make_error_code(Error::closed));
   }
-  return impl_->connection->parameter(name);
+  return impl_->connection->advanced().parameter(name);
 }
 
-Result<std::string> BlockingConnection::escape_literal(std::string_view text) const
+Result<std::string> AdvancedBlockingConnection::escape_literal(std::string_view text) const
 {
-  return state().connection->escape_literal(text);
+  return state().connection->advanced().escape_literal(text);
 }
 
-Result<std::string> BlockingConnection::escape_identifier(std::string_view text) const
+Result<std::string> AdvancedBlockingConnection::escape_identifier(std::string_view text) const
 {
-  return state().connection->escape_identifier(text);
+  return state().connection->advanced().escape_identifier(text);
 }
 
-std::vector<Diagnostic> BlockingConnection::take_notices()
+std::vector<Diagnostic> AdvancedBlockingConnection::take_notices()
 {
-  return state().connection->take_notices();
+  return state().connection->advanced().take_notices();
 }
 
-std::vector<Notification> BlockingConnection::take_notifications()
+std::vector<Notification> AdvancedBlockingConnection::take_notifications()
 {
-  return state().connection->take_notifications();
+  return state().connection->advanced().take_notifications();
 }
 
 } // namespace weave::pg

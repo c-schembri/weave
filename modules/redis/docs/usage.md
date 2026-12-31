@@ -1,5 +1,6 @@
 # Redis Usage
 
+- [Connecting](#connecting)
 - [Any command](#any-command)
 - [Pipelines and transactions](#pipelines-and-transactions)
 - [RESP3 and push messages](#resp3-and-push-messages)
@@ -9,6 +10,20 @@
 - [Examples](#examples)
 
 For everyday commands such as `get` and `set`, see [commands](commands.md).
+
+## Connecting
+
+```cpp
+auto db = co_await weave::redis::connect("rediss://app:secret@cache.example:6380/2?protocol=3");
+```
+
+`Pool::create` and `BlockingConnection::connect` take the same URLs. For more settings, fill in `Options`, or start
+from `Options::parse(url)`.
+
+- `rediss://` uses verified TLS. `redis://` uses none, and refuses to send a password.
+- The number after the host is the database, and `protocol` is 2 or 3. No other option is accepted.
+- Percent-encode special characters in the user name and password: `@` is `%40`, `/` is `%2F`.
+- Without a port, it connects to 6379.
 
 ## Any Command
 
@@ -73,13 +88,13 @@ inside a Task. `next_push()` can block forever.
 
 ## Examples
 
-Build with `WEAVE_BUILD_EXAMPLES=ON`. Most programs take a port and an optional `--plaintext`, and read
-`REDIS_USER` and `REDIS_PASSWORD`.
+Build with `WEAVE_BUILD_EXAMPLES=ON`. They connect to the server in
+`REDIS_URL`, such as `redis://localhost`.
 
 | Program | What it changes on the server |
 | --- | --- |
 | `redis_key_value` | Overwrites `weave:example:recipient` |
-| `redis_batch` | Overwrites `weave:example:counter`. Needs RESP3 |
+| `redis_batch` | Overwrites `weave:example:counter` |
 | `redis_streams` | Adds and removes one entry in `weave:example:events` |
 | `redis_pubsub` | Sends one message on `weave:example:messages` |
 

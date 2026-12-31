@@ -172,7 +172,7 @@ static weave::Task<void> exercise(pg::Options options)
   std::size_t winner = 0;
   co_await weave::when_all(
     apply_concurrent(next, parallel, winner),
-    lock_checks(other, next.backend_process(), parallel));
+    lock_checks(other, next.advanced().backend_process(), parallel));
   check(winner == 1);
   auto resumed = co_await pg::connect(options);
   auto ready = co_await db::migrate(resumed, parallel, {.history_table = "migration_parallel"});

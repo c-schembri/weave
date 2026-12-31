@@ -55,43 +55,43 @@ static weave::Task<void> session(pg::Options options)
   auto connection = co_await pg::connect(options);
   co_await connection.query("BEGIN");
   co_await connection.query("DECLARE probe BINARY CURSOR FOR SELECT 1::int AS value, NULL::text AS nullable");
-  auto description = co_await connection.describe_portal("probe");
+  auto description = co_await connection.advanced().describe_portal("probe");
   columns(description, pg::Format::text);
   auto first = co_await connection.query("FETCH 1 FROM probe");
   check(first.size() == 1 && first[0].rows.size() == 1);
   check(first[0].rows[0][0].binary_integer<int>() == weave::Result<int>{1});
   check(first[0].rows[0][1].is_null());
   {
-    auto deferred = connection.describe_portal("probe");
-    auto blocked = co_await weave::as_result(connection.reset(options));
+    auto deferred = connection.advanced().describe_portal("probe");
+    auto blocked = co_await weave::as_result(connection.advanced().reset(options));
     check(!blocked && blocked.error() == pg::Error::busy && connection.open());
   }
-  auto nonexistent = co_await weave::as_result(connection.describe_portal("missing"));
+  auto nonexistent = co_await weave::as_result(connection.advanced().describe_portal("missing"));
   check(!nonexistent && pg::sqlstate(nonexistent.error()) == "34000" && connection.open());
   check(connection.transaction() == pg::Transaction::failed);
   co_await connection.query("ROLLBACK");
   co_await connection.query("BEGIN");
-  auto opened = co_await connection.open_portal(
+  auto opened = co_await connection.advanced().open_portal(
     "bound",
     "SELECT $1::int AS value, NULL::text AS nullable",
     {{"7", 23}});
   columns(opened, pg::Format::text);
-  auto bound = co_await connection.describe_portal("bound");
+  auto bound = co_await connection.advanced().describe_portal("bound");
   columns(bound, pg::Format::text);
-  auto fetched = co_await connection.fetch("bound", 1);
+  auto fetched = co_await connection.advanced().fetch("bound", 1);
   check(fetched.rows.size() == 1 && fetched.rows[0][0].integer<int>() == weave::Result<int>{7});
-  co_await connection.close_portal("bound");
+  co_await connection.advanced().close_portal("bound");
   co_await connection.query("COMMIT");
   // An unnamed portal is observable after an extended Execute in an explicit transaction.
   co_await connection.query("BEGIN");
   co_await connection.execute("SELECT 1::int AS value, NULL::text AS nullable");
-  auto unnamed = co_await connection.describe_portal("");
+  auto unnamed = co_await connection.advanced().describe_portal("");
   columns(unnamed, pg::Format::text);
   co_await connection.execute("SELECT 1::int AS value, NULL::text AS nullable", {}, pg::Format::binary);
-  auto binary = co_await connection.describe_portal("");
+  auto binary = co_await connection.advanced().describe_portal("");
   columns(binary, pg::Format::binary);
   co_await connection.execute("SET application_name TO 'portal_no_data'");
-  auto no_data = co_await connection.describe_portal("");
+  auto no_data = co_await connection.advanced().describe_portal("");
   check(no_data.columns.empty() && no_data.parameter_types.empty() && no_data.rows.empty() && no_data.command.empty());
   co_await connection.query("COMMIT");
   co_await connection.disconnect();
@@ -106,11 +106,11 @@ static void blocking(const pg::Options &options)
   check(connection.has_value());
   check(connection->query("BEGIN").has_value());
   check(connection->query("DECLARE probe CURSOR FOR SELECT 1::int AS value, NULL::text AS nullable").has_value());
-  auto description = connection->describe_portal("probe");
+  auto description = connection->advanced().describe_portal("probe");
   check(description.has_value());
   columns(*description, pg::Format::text);
-  check(connection->close_portal("probe").has_value());
-  auto missing = connection->describe_portal("probe");
+  check(connection->advanced().close_portal("probe").has_value());
+  auto missing = connection->advanced().describe_portal("probe");
   check(!missing && pg::sqlstate(missing.error()) == "34000" && connection->open());
   check(connection->query("ROLLBACK").has_value());
   check(connection->disconnect().has_value());

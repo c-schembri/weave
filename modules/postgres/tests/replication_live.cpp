@@ -57,14 +57,14 @@ static weave::Task<void> simple_protocol_only(pg::Connection &connection)
   co_await unsupported(connection.execute("SELECT 1"));
   co_await unsupported(connection.prepare("probe", "SELECT 1"));
   co_await unsupported(connection.execute_prepared("probe"));
-  co_await unsupported(connection.describe("probe"));
+  co_await unsupported(connection.advanced().describe("probe"));
   co_await unsupported(connection.close_prepared("probe"));
-  co_await unsupported(connection.open_portal("portal", "SELECT 1"));
-  co_await unsupported(connection.fetch("portal"));
-  co_await unsupported(connection.close_portal("portal"));
-  co_await unsupported(connection.call_function(0));
+  co_await unsupported(connection.advanced().open_portal("portal", "SELECT 1"));
+  co_await unsupported(connection.advanced().fetch("portal"));
+  co_await unsupported(connection.advanced().close_portal("portal"));
+  co_await unsupported(connection.advanced().call_function(0));
   co_await unsupported(connection.batch({}));
-  if (!unsupported(connection.pipeline()) || !connection.open()) {
+  if (!unsupported(connection.advanced().pipeline()) || !connection.open()) {
     co_await weave::fail(std::errc::bad_message);
   }
 }
@@ -142,32 +142,32 @@ weave::Task<void> replication(pg::Options options)
     co_await weave::fail(std::errc::bad_message);
   }
 
-  auto invalid = co_await weave::as_result(connection.start_copy("START_REPLICATION PHYSICAL invalid"));
+  auto invalid = co_await weave::as_result(connection.advanced().start_copy("START_REPLICATION PHYSICAL invalid"));
   if (invalid || pg::sqlstate(invalid.error()) != "42601" || !connection.open()) {
     co_await weave::fail(std::errc::bad_message);
   }
 
   auto lsn = identity.front().rows.front()[2].bytes();
-  auto format = co_await connection.start_copy("START_REPLICATION PHYSICAL " + std::string(lsn));
+  auto format = co_await connection.advanced().start_copy("START_REPLICATION PHYSICAL " + std::string(lsn));
   if (format.direction != pg::CopyDirection::both || !format.columns.empty()) {
     co_await weave::fail(std::errc::bad_message);
   }
 
   auto message = feedback();
-  co_await connection.write_copy(message);
-  if (!valid_feedback(co_await connection.read_copy())) {
+  co_await connection.advanced().write_copy(message);
+  if (!valid_feedback(co_await connection.advanced().read_copy())) {
     co_await weave::fail(std::errc::bad_message);
   }
 
-  co_await connection.finish_copy_send();
-  while (co_await connection.read_copy()) {
+  co_await connection.advanced().finish_copy_send();
+  while (co_await connection.advanced().read_copy()) {
   }
-  if (connection.copy_results()) {
+  if (connection.advanced().copy_results()) {
     co_await weave::fail(std::errc::bad_message);
   }
 
-  auto completion = co_await connection.end_copy();
-  auto results = connection.copy_results();
+  auto completion = co_await connection.advanced().end_copy();
+  auto results = connection.advanced().copy_results();
   if (!results || !valid_completion(*results) || completion.command != "START_REPLICATION") {
     co_await weave::fail(std::errc::bad_message);
   }
@@ -203,11 +203,13 @@ weave::Result<void> replication_blocking(pg::Options options)
   }
 
   if (!unsupported(connection->execute("SELECT 1")) || !unsupported(connection->prepare("probe", "SELECT 1")) ||
-    !unsupported(connection->execute_prepared("probe")) || !unsupported(connection->describe("probe")) ||
-    !unsupported(connection->close_prepared("probe")) || !unsupported(connection->open_portal("portal", "SELECT 1")) ||
-    !unsupported(connection->fetch("portal")) || !unsupported(connection->close_portal("portal")) ||
-    !unsupported(connection->call_function(0)) || !unsupported(connection->batch({})) ||
-    !unsupported(connection->pipeline()) || !connection->open()) {
+    !unsupported(connection->execute_prepared("probe")) || !unsupported(connection->advanced().describe("probe")) ||
+    !unsupported(connection->close_prepared("probe")) ||
+    !unsupported(connection->advanced().open_portal("portal", "SELECT 1")) ||
+    !unsupported(connection->advanced().fetch("portal")) ||
+    !unsupported(connection->advanced().close_portal("portal")) ||
+    !unsupported(connection->advanced().call_function(0)) || !unsupported(connection->batch({})) ||
+    !unsupported(connection->advanced().pipeline()) || !connection->open()) {
     return std::unexpected(std::make_error_code(std::errc::bad_message));
   }
 
@@ -220,7 +222,7 @@ weave::Result<void> replication_blocking(pg::Options options)
   }
 
   auto lsn = identity->front().rows.front()[2].bytes();
-  auto format = connection->start_copy("START_REPLICATION PHYSICAL " + std::string(lsn));
+  auto format = connection->advanced().start_copy("START_REPLICATION PHYSICAL " + std::string(lsn));
   if (!format) {
     return std::unexpected(format.error());
   }
@@ -229,10 +231,10 @@ weave::Result<void> replication_blocking(pg::Options options)
   }
 
   auto message = feedback();
-  if (auto sent = connection->write_copy(message); !sent) {
+  if (auto sent = connection->advanced().write_copy(message); !sent) {
     return sent;
   }
-  auto received = connection->read_copy();
+  auto received = connection->advanced().read_copy();
   if (!received) {
     return std::unexpected(received.error());
   }
@@ -240,13 +242,13 @@ weave::Result<void> replication_blocking(pg::Options options)
     return std::unexpected(std::make_error_code(std::errc::bad_message));
   }
 
-  if (auto sent = connection->finish_copy_send(); !sent) {
+  if (auto sent = connection->advanced().finish_copy_send(); !sent) {
     return sent;
   }
-  if (auto completed = connection->end_copy(); !completed) {
+  if (auto completed = connection->advanced().end_copy(); !completed) {
     return std::unexpected(completed.error());
   }
-  auto results = connection->copy_results();
+  auto results = connection->advanced().copy_results();
   if (!results || !valid_completion(*results)) {
     return std::unexpected(std::make_error_code(std::errc::bad_message));
   }

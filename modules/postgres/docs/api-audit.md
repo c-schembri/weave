@@ -16,7 +16,8 @@ Weave isn't a drop-in replacement. The main differences:
 | Partial | 8 | Weave covers some of it. The row says what is missing |
 | External | 8 | Only makes sense inside libpq |
 
-In the tables, `Connection` also means the matching `BlockingConnection` method. Functions were taken from
+In the tables, `Connection` also means the matching `BlockingConnection` method, and methods that `Connection` itself
+doesn't have are on `db.advanced()`. Functions were taken from
 the libpq 18.4 (Windows) and 18.6 (Linux) headers on 2026-10-08.
 
 - [Connecting](#connect-and-configuration)

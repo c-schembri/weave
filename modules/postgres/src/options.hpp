@@ -18,6 +18,8 @@ struct OptionFields {
   const std::string *get(std::string_view key) const;
 };
 
+// Options::parse, but an empty or missing URL is an error rather than all defaults.
+Result<Options> parse_url(db::ConnectionUrl url);
 void clear_passwords(Options &options) noexcept;
 void clear_tls_credentials(TlsClientOptions &options) noexcept;
 

@@ -28,13 +28,13 @@ static void state(
   pg::PipelineStatus expected,
   std::source_location where = std::source_location::current())
 {
-  check(connection.pipeline_status() == expected, where);
+  check(connection.advanced().pipeline_status() == expected, where);
 }
 
 template <class C, class P>
 static void observe(C &connection, P *&active, unsigned &callbacks)
 {
-  check(connection
+  check(connection.advanced()
       .on_trace(
         {.handler =
             [&](const pg::TraceMessage &) noexcept {
@@ -57,7 +57,7 @@ static weave::Task<void> session(weave::Context &ctx, pg::Options options, std::
     state(connection, pg::PipelineStatus::off);
   }
   {
-    auto unsent = connection.pipeline();
+    auto unsent = connection.advanced().pipeline();
     check(unsent && unsent->execute({.sql = "NEVER"}));
     state(connection, pg::PipelineStatus::on);
     check(connection.transaction() == pg::Transaction::in_progress);
@@ -69,7 +69,7 @@ static weave::Task<void> session(weave::Context &ctx, pg::Options options, std::
   unsigned callbacks = 0;
   observe(connection, active, callbacks);
   {
-    auto pipeline = connection.pipeline();
+    auto pipeline = connection.advanced().pipeline();
     check(pipeline.has_value());
     state(connection, pg::PipelineStatus::on);
     check(connection.transaction() == pg::Transaction::idle);
@@ -80,7 +80,7 @@ static weave::Task<void> session(weave::Context &ctx, pg::Options options, std::
   }
 
   {
-    auto pipeline = connection.pipeline();
+    auto pipeline = connection.advanced().pipeline();
     check(pipeline.has_value());
     active = &*pipeline;
     check(pipeline->execute({.sql = "ERROR"}) && pipeline->execute({.sql = "NOOP"}));
@@ -91,7 +91,7 @@ static weave::Task<void> session(weave::Context &ctx, pg::Options options, std::
     check(connection.transaction() == pg::Transaction::in_progress);
     auto blocked = pipeline->finish();
     check(!blocked && blocked.error() == pg::Error::busy);
-    auto rejected = co_await weave::as_result(connection.reset(options));
+    auto rejected = co_await weave::as_result(connection.advanced().reset(options));
     check(!rejected && rejected.error() == pg::Error::busy);
     state(connection, pg::PipelineStatus::aborted);
     {
@@ -115,7 +115,7 @@ static weave::Task<void> session(weave::Context &ctx, pg::Options options, std::
   }
 
   {
-    auto pipeline = connection.pipeline();
+    auto pipeline = connection.advanced().pipeline();
     check(pipeline.has_value());
     active = &*pipeline;
     check(pipeline->execute({.sql = "BEGIN"}) && pipeline->execute({.sql = "ERROR"}));
@@ -136,7 +136,7 @@ static weave::Task<void> session(weave::Context &ctx, pg::Options options, std::
   check(connection.transaction() == pg::Transaction::idle);
 
   {
-    auto pipeline = connection.pipeline();
+    auto pipeline = connection.advanced().pipeline();
     check(pipeline.has_value());
     active = &*pipeline;
     check(pipeline->execute({.sql = "NOOP"}) && pipeline->sync());
@@ -153,8 +153,8 @@ static weave::Task<void> session(weave::Context &ctx, pg::Options options, std::
   check(callbacks > 0);
 
   if (mode == "normal") {
-    check(connection.on_trace({}).has_value());
-    co_await connection.reset(options);
+    check(connection.advanced().on_trace({}).has_value());
+    co_await connection.advanced().reset(options);
     state(connection, pg::PipelineStatus::off);
     auto moved = std::move(connection);
     state(connection, pg::PipelineStatus::off);
@@ -166,7 +166,7 @@ static weave::Task<void> session(weave::Context &ctx, pg::Options options, std::
 
   weave::CancelSource cancellation;
   if (mode == "cancel") {
-    check(connection
+    check(connection.advanced()
         .on_notice([&](const pg::Diagnostic &notice) noexcept {
           check(notice.message() == "PENDING");
           state(connection, pg::PipelineStatus::on);
@@ -176,7 +176,7 @@ static weave::Task<void> session(weave::Context &ctx, pg::Options options, std::
   }
 
   {
-    auto pipeline = connection.pipeline();
+    auto pipeline = connection.advanced().pipeline();
     check(pipeline.has_value());
     active = &*pipeline;
     if (mode == "cancel") {
@@ -199,7 +199,7 @@ static weave::Task<void> session(weave::Context &ctx, pg::Options options, std::
   state(connection, pg::PipelineStatus::off);
   check(!connection.open() && connection.transaction() == pg::Transaction::unknown);
   if (mode == "cancel") {
-    check(connection.on_notice({}).has_value());
+    check(connection.advanced().on_notice({}).has_value());
   }
 }
 
@@ -209,7 +209,7 @@ static void blocking(pg::Options options)
   check(connection.has_value());
   state(*connection, pg::PipelineStatus::off);
   {
-    auto unsent = connection->pipeline();
+    auto unsent = connection->advanced().pipeline();
     check(unsent && unsent->execute({.sql = "NEVER"}));
     state(*connection, pg::PipelineStatus::on);
   }
@@ -220,7 +220,7 @@ static void blocking(pg::Options options)
   observe(*connection, active, callbacks);
 
   {
-    auto pipeline = connection->pipeline();
+    auto pipeline = connection->advanced().pipeline();
     check(pipeline.has_value());
     state(*connection, pg::PipelineStatus::on);
     check(connection->transaction() == pg::Transaction::idle);
@@ -229,14 +229,14 @@ static void blocking(pg::Options options)
     state(*connection, pg::PipelineStatus::off);
   }
   {
-    auto pipeline = connection->pipeline();
+    auto pipeline = connection->advanced().pipeline();
     check(pipeline.has_value());
     active = &*pipeline;
     check(pipeline->execute({.sql = "ERROR"}) && pipeline->execute({.sql = "NOOP"}));
     check(pipeline->flush());
     state(*connection, pg::PipelineStatus::aborted);
     check(pipeline->aborted() && connection->open());
-    check(!pipeline->finish() && !connection->reset(options));
+    check(!pipeline->finish() && !connection->advanced().reset(options));
     check(pipeline->sync());
     state(*connection, pg::PipelineStatus::aborted);
     check(pipeline->flush());
@@ -251,7 +251,7 @@ static void blocking(pg::Options options)
     active = nullptr;
   }
   {
-    auto pipeline = connection->pipeline();
+    auto pipeline = connection->advanced().pipeline();
     check(pipeline.has_value());
     active = &*pipeline;
     check(pipeline->execute({.sql = "BEGIN"}) && pipeline->execute({.sql = "ERROR"}));
@@ -270,8 +270,8 @@ static void blocking(pg::Options options)
   state(*connection, pg::PipelineStatus::off);
   check(callbacks > 0);
 
-  check(connection->on_trace({}));
-  check(connection->reset(options));
+  check(connection->advanced().on_trace({}));
+  check(connection->advanced().reset(options));
   auto moved = std::move(*connection);
   state(*connection, pg::PipelineStatus::off);
   state(moved, pg::PipelineStatus::off);

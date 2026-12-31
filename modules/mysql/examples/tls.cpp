@@ -11,23 +11,20 @@ static weave::Task<void> query(weave::mysql::Options options)
 
 int main(int argc, char **argv)
 {
-  if (argc < 2 || argc > 3) {
-    WEAVE_LOG_ERROR("Usage: mysql_tls <ca.pem> [port]");
+  if (argc != 2) {
+    WEAVE_LOG_ERROR("Usage: mysql_tls <ca.pem>");
     return EXIT_FAILURE;
   }
-  auto port = weave::parse_port(argc == 3 ? argv[2] : "3306");
-  if (!port) {
-    return weave::report_error(port);
-  }
 
+  auto options = weave::mysql::Options::parse(std::getenv("MYSQL_URL"));
+  if (!options) {
+    return weave::report_error(options);
+  }
   auto tls = weave::TlsContext::client({.ca_file = argv[1]});
   if (!tls) {
     return weave::report_error(tls);
   }
-  return weave::run_main(query(
-    {.host = "127.0.0.1",
-      .port = *port,
-      .user = "weave",
-      .password = std::getenv("MYSQL_PASSWORD"),
-      .tls = std::move(*tls)}));
+  options->tls = std::move(*tls);
+
+  return weave::run_main(query(std::move(*options)));
 }

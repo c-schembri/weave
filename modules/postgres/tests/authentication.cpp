@@ -29,8 +29,8 @@ static weave::Task<void> check(weave::pg::Options options, std::string expected,
   if (!connection) {
     co_await weave::fail(connection.error());
   }
-  if (connection->authentication_method() != static_cast<weave::pg::Authentication>(method) ||
-    static_cast<int>(connection->protocol_version()) != version) {
+  if (connection->advanced().authentication_method() != static_cast<weave::pg::Authentication>(method) ||
+    static_cast<int>(connection->advanced().protocol_version()) != version) {
     co_await weave::fail(std::errc::bad_message);
   }
   auto rows = co_await connection->query("SELECT 42");

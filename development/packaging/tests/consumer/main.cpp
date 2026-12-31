@@ -135,17 +135,17 @@ static_assert(static_cast<int>(weave::pg::Transaction::active) == 1);
 static_assert(static_cast<int>(weave::pg::Transaction::failed) == 2);
 static_assert(static_cast<int>(weave::pg::Transaction::in_progress) == 3);
 static_assert(static_cast<int>(weave::pg::Transaction::unknown) == 4);
-static_assert(noexcept(std::declval<const weave::pg::Connection &>().pipeline_status()));
-static_assert(noexcept(std::declval<const weave::pg::BlockingConnection &>().pipeline_status()));
+static_assert(noexcept(std::declval<const weave::pg::Connection &>().advanced().pipeline_status()));
+static_assert(noexcept(std::declval<const weave::pg::BlockingConnection &>().advanced().pipeline_status()));
 
 weave::pg::PipelineStatus postgres_pipeline_status(const weave::pg::Connection &connection) noexcept
 {
-  return connection.pipeline_status();
+  return connection.advanced().pipeline_status();
 }
 
 weave::pg::PipelineStatus postgres_blocking_pipeline_status(const weave::pg::BlockingConnection &connection) noexcept
 {
-  return connection.pipeline_status();
+  return connection.advanced().pipeline_status();
 }
 
 weave::pg::Transaction postgres_transaction(const weave::pg::Connection &connection) noexcept
@@ -160,12 +160,12 @@ weave::pg::Transaction postgres_blocking_transaction(const weave::pg::BlockingCo
 
 weave::Result<weave::pg::OptionsInfo> postgres_configuration(const weave::pg::Connection &connection)
 {
-  return connection.configuration();
+  return connection.advanced().configuration();
 }
 
 weave::Result<weave::pg::OptionsInfo> postgres_blocking_configuration(const weave::pg::BlockingConnection &connection)
 {
-  return connection.configuration();
+  return connection.advanced().configuration();
 }
 
 std::span<const weave::pg::OptionDescriptor> postgres_option_schema() noexcept
@@ -185,7 +185,7 @@ weave::Result<weave::pg::Failure> postgres_blocking_failure(const weave::pg::Blo
 
 weave::Task<std::vector<weave::pg::Outcome>> postgres_outcomes(weave::pg::Connection &connection)
 {
-  return connection.query_outcomes("SELECT 1");
+  return connection.advanced().query_outcomes("SELECT 1");
 }
 
 weave::Task<weave::pg::Connection> postgres_report(weave::pg::Options options, weave::pg::ConnectionReport &report)
@@ -205,7 +205,7 @@ weave::Task<void> postgres_reset_report(
   weave::pg::Options options,
   weave::pg::ConnectionReport &report)
 {
-  return connection.reset(std::move(options), report);
+  return connection.advanced().reset(std::move(options), report);
 }
 
 weave::Result<void> postgres_blocking_reset_report(
@@ -213,82 +213,82 @@ weave::Result<void> postgres_blocking_reset_report(
   weave::pg::Options options,
   weave::pg::ConnectionReport &report)
 {
-  return connection.reset(std::move(options), report);
+  return connection.advanced().reset(std::move(options), report);
 }
 
 weave::Result<std::vector<weave::pg::Outcome>> postgres_blocking_outcomes(weave::pg::BlockingConnection &connection)
 {
-  return connection.query_outcomes("SELECT 1");
+  return connection.advanced().query_outcomes("SELECT 1");
 }
 
 weave::Task<weave::pg::Outcome> postgres_execute_outcome(weave::pg::Connection &connection)
 {
-  return connection.execute_outcome("SELECT 1");
+  return connection.advanced().execute_outcome("SELECT 1");
 }
 
 weave::Task<weave::pg::Outcome> postgres_prepared_outcome(weave::pg::Connection &connection)
 {
-  return connection.execute_prepared_outcome("package-statement");
+  return connection.advanced().execute_prepared_outcome("package-statement");
 }
 
 weave::Result<weave::pg::Outcome> postgres_blocking_execute_outcome(weave::pg::BlockingConnection &connection)
 {
-  return connection.execute_outcome("SELECT 1");
+  return connection.advanced().execute_outcome("SELECT 1");
 }
 
 weave::Result<weave::pg::Outcome> postgres_blocking_prepared_outcome(weave::pg::BlockingConnection &connection)
 {
-  return connection.execute_prepared_outcome("package-statement");
+  return connection.advanced().execute_prepared_outcome("package-statement");
 }
 
 weave::Task<weave::pg::ResultSet> postgres_portal_description(weave::pg::Connection &connection)
 {
-  return connection.describe_portal("package-portal");
+  return connection.advanced().describe_portal("package-portal");
 }
 
 weave::Result<weave::pg::ResultSet> postgres_blocking_portal_description(weave::pg::BlockingConnection &connection)
 {
-  return connection.describe_portal("package-portal");
+  return connection.advanced().describe_portal("package-portal");
 }
 
 weave::Result<weave::pg::ConnectionInfo> postgres_metadata(const weave::pg::Connection &connection)
 {
-  return connection.info();
+  return connection.advanced().info();
 }
 
 weave::Result<weave::pg::ConnectionInfo> postgres_blocking_metadata(const weave::pg::BlockingConnection &connection)
 {
-  return connection.info();
+  return connection.advanced().info();
 }
 
 weave::Task<weave::pg::ResultSet> postgres_password(weave::pg::Connection &connection)
 {
-  return connection.change_password("package-user", "package-password");
+  return connection.advanced().change_password("package-user", "package-password");
 }
 
 weave::Result<std::string> postgres_blocking_password(weave::pg::BlockingConnection &connection)
 {
-  return connection.password_verifier("package-user", "package-password");
+  return connection.advanced().password_verifier("package-user", "package-password");
 }
 
 weave::Task<void> postgres_encoding(weave::pg::Connection &connection)
 {
-  co_await connection.set_client_encoding(weave::pg::Encoding::utf8);
-  if (auto encoding = connection.client_encoding(); !encoding) {
+  co_await connection.advanced().set_client_encoding(weave::pg::Encoding::utf8);
+  if (auto encoding = connection.advanced().client_encoding(); !encoding) {
     co_await weave::fail(encoding.error());
   }
 }
 
 weave::Result<void> postgres_blocking_encoding(weave::pg::BlockingConnection &connection)
 {
-  return connection.set_client_encoding(weave::pg::Encoding::latin1);
+  return connection.advanced().set_client_encoding(weave::pg::Encoding::latin1);
 }
 
 bool postgres_gss_encrypted(
   const weave::pg::Connection &connection,
   const weave::pg::BlockingConnection &blocking) noexcept
 {
-  return connection.gss_encrypted() && blocking.gss_encrypted();
+  return connection.advanced().gss_encrypted() && blocking.advanced().gss_encrypted();
 }
 
 weave::Result<std::string> postgres_quote()
@@ -307,7 +307,7 @@ weave::Result<std::string> postgres_quote()
 
 weave::Task<void> postgres_exchange(weave::pg::Connection &connection)
 {
-  auto exchange = co_await connection.exchange("COPY (SELECT 42) TO STDOUT; SELECT 42", {.chunk_rows = 2});
+  auto exchange = co_await connection.advanced().exchange("COPY (SELECT 42) TO STDOUT; SELECT 42", {.chunk_rows = 2});
   while (auto event = co_await exchange.next()) {
     if (auto format = std::get_if<weave::pg::CopyFormat>(&*event)) {
       if (format->direction == weave::pg::CopyDirection::input) {
@@ -322,7 +322,7 @@ weave::Task<void> postgres_exchange(weave::pg::Connection &connection)
 
 weave::Result<void> postgres_blocking_exchange(weave::pg::BlockingConnection &connection)
 {
-  auto exchange = connection.exchange("SELECT 42", {.chunk_rows = 2});
+  auto exchange = connection.advanced().exchange("SELECT 42", {.chunk_rows = 2});
   if (!exchange) {
     return std::unexpected(exchange.error());
   }
@@ -344,7 +344,7 @@ weave::Result<weave::u64> postgres_streaming_command(weave::pg::Pipeline &pipeli
 
 weave::Result<weave::pg::NoticeHandler> postgres_notices(weave::pg::Connection &connection)
 {
-  return connection.on_notice([](const weave::pg::Diagnostic &) noexcept {
+  return connection.advanced().on_notice([](const weave::pg::Diagnostic &) noexcept {
   });
 }
 
@@ -352,14 +352,14 @@ weave::Result<std::optional<std::string>> postgres_parameter(
   const weave::pg::Connection &connection,
   std::string_view name)
 {
-  return connection.parameter(name);
+  return connection.advanced().parameter(name);
 }
 
 weave::Result<std::optional<std::string>> postgres_blocking_parameter(
   const weave::pg::BlockingConnection &connection,
   std::string_view name)
 {
-  return connection.parameter(name);
+  return connection.advanced().parameter(name);
 }
 
 weave::u32 postgres_server_version_number(const weave::pg::ConnectionInfo &info)
@@ -395,30 +395,30 @@ weave::Task<weave::pg::Connection> postgres_startup_notices(weave::pg::Options o
 
 weave::Result<weave::pg::NoticeHandler> postgres_blocking_notices(weave::pg::BlockingConnection &connection)
 {
-  return connection.on_notice({});
+  return connection.advanced().on_notice({});
 }
 
 weave::Result<weave::pg::NotificationHandler> postgres_notifications(weave::pg::Connection &connection)
 {
-  return connection.on_notification([](const weave::pg::Notification &) noexcept {
+  return connection.advanced().on_notification([](const weave::pg::Notification &) noexcept {
   });
 }
 
 weave::Result<weave::pg::NotificationHandler> postgres_blocking_notifications(weave::pg::BlockingConnection &connection)
 {
-  return connection.on_notification({});
+  return connection.advanced().on_notification({});
 }
 
 weave::Result<weave::pg::EventId> postgres_events(weave::pg::Connection &connection)
 {
-  return connection.on_event("package", [](weave::pg::Event &) noexcept -> weave::Result<void> {
+  return connection.advanced().on_event("package", [](weave::pg::Event &) noexcept -> weave::Result<void> {
     return {};
   });
 }
 
 weave::Result<weave::pg::EventId> postgres_blocking_events(weave::pg::BlockingConnection &connection)
 {
-  return connection.on_event("package", [](weave::pg::Event &) noexcept -> weave::Result<void> {
+  return connection.advanced().on_event("package", [](weave::pg::Event &) noexcept -> weave::Result<void> {
     return {};
   });
 }
@@ -530,7 +530,8 @@ int main()
   auto volatile sentinel_connect = &weave::redis::Sentinel::connect;
   auto volatile sentinel_pipeline = &weave::redis::Sentinel::pipeline;
   auto volatile blocking_sentinel_hgetall = &weave::redis::BlockingSentinel::hgetall;
-  auto volatile pool_create = &weave::redis::Pool::create;
+  using CreatePool = weave::Task<weave::redis::Pool> (*)(weave::redis::Options, weave::redis::PoolOptions);
+  CreatePool volatile pool_create = &weave::redis::Pool::create;
   auto volatile pool_acquire = &weave::redis::Pool::acquire;
   auto volatile lease_release = &weave::redis::PooledConnection::release;
   if (!disconnect || !execute || !get || !set || !ping || !pipeline || !transaction || !next_push ||
@@ -548,6 +549,18 @@ int main()
   if (invalid || invalid.error() != weave::redis::ClientError::invalid_options) {
     return 2;
   }
+  auto unclear = ctx->run(weave::redis::connect("redis://localhost?unknown=1"));
+  if (unclear || unclear.error() != weave::redis::ClientError::invalid_options) {
+    return 2;
+  }
+  auto pool = ctx->run(weave::redis::Pool::create("redis://localhost", {.min_connections = 0}));
+  if (!pool) {
+    return 2;
+  }
+  pool->close();
+  if (ctx->run(pool->get("key"))) {
+    return 2;
+  }
 #elif defined(WEAVE_USE_MYSQL)
   auto volatile disconnect = &weave::mysql::Connection::disconnect;
   auto volatile blocking_disconnect = &weave::mysql::BlockingConnection::disconnect;
@@ -563,14 +576,26 @@ int main()
   if (invalid || invalid.error() != weave::mysql::ClientError::invalid_options) {
     return 2;
   }
+  auto unclear = ctx->run(weave::mysql::connect("mysql://localhost?unknown=1"));
+  if (unclear || unclear.error() != weave::mysql::ClientError::invalid_options) {
+    return 2;
+  }
+  auto pool = ctx->run(weave::mysql::Pool::create("mysql://localhost?ssl-mode=disabled", {.min_connections = 0}));
+  if (!pool) {
+    return 2;
+  }
+  pool->close();
+  if (ctx->run(pool->scalar<int>("SELECT ?", 1))) {
+    return 2;
+  }
 #elif defined(WEAVE_USE_POSTGRES)
   // Volatile loads retain symbol references even in optimized, network-free consumers.
-  auto volatile attach = &weave::pg::Connection::attach_events;
-  auto volatile blocking_attach = &weave::pg::BlockingConnection::attach_events;
+  auto volatile attach = &weave::pg::AdvancedConnection::attach_events;
+  auto volatile blocking_attach = &weave::pg::AdvancedBlockingConnection::attach_events;
   auto volatile request_flush = &weave::pg::Pipeline::request_flush;
   auto volatile blocking_request_flush = &weave::pg::BlockingPipeline::request_flush;
-  auto volatile exchange = &weave::pg::Connection::exchange;
-  auto volatile blocking_exchange = &weave::pg::BlockingConnection::exchange;
+  auto volatile exchange = &weave::pg::AdvancedConnection::exchange;
+  auto volatile blocking_exchange = &weave::pg::AdvancedBlockingConnection::exchange;
   auto volatile disconnect = &weave::pg::Connection::disconnect;
   auto volatile blocking_disconnect = &weave::pg::BlockingConnection::disconnect;
   if (!attach || !blocking_attach || !request_flush || !blocking_request_flush || !exchange || !blocking_exchange ||
@@ -670,6 +695,15 @@ int main()
   auto pending = weave::pg::connect({.user = "package-test"});
   auto invalid = ctx->run(weave::pg::connect({}));
   if (invalid || invalid.error() != std::errc::invalid_argument) {
+    return 2;
+  }
+
+  auto pool = ctx->run(weave::pg::Pool::create("postgresql://test@localhost/test", {.min_connections = 0}));
+  if (!pool) {
+    return 2;
+  }
+  pool->close();
+  if (ctx->run(pool->scalar<int>("SELECT $1", 1))) {
     return 2;
   }
 

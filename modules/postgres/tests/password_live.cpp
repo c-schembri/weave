@@ -55,9 +55,9 @@ static weave::Task<void> live(weave::Context &ctx, pg::Options options, std::str
     .content = pg::TraceContent::application,
     .payload_bytes = 65536};
   auto connection = co_await pg::connect(options, {}, std::move(trace));
-  auto verifier = co_await connection.password_verifier(options.user, "pencil");
+  auto verifier = co_await connection.advanced().password_verifier(options.user, "pencil");
   check(verifier.starts_with("SCRAM-SHA-256$4096:"));
-  auto explicit_hash = co_await connection.password_verifier(
+  auto explicit_hash = co_await connection.advanced().password_verifier(
     options.user,
     "pencil",
     {.algorithm = pg::PasswordAlgorithm::md5});
@@ -68,7 +68,7 @@ static weave::Task<void> live(weave::Context &ctx, pg::Options options, std::str
   {
     fixture::CredentialPattern cleanup{watched};
     std::optional<weave::Task<pg::ResultSet>> unstarted;
-    unstarted.emplace(connection.change_password(options.user, watched));
+    unstarted.emplace(connection.advanced().change_password(options.user, watched));
     auto copy = fixture::credential_copy(watched);
     check(!copy.empty());
     fixture::CredentialAllocation witness{copy};
@@ -77,13 +77,13 @@ static weave::Task<void> live(weave::Context &ctx, pg::Options options, std::str
     check(cleanup.dirty_releases() == 0);
   }
   std::optional<weave::Task<pg::ResultSet>> deferred;
-  deferred.emplace(connection.change_password(options.user, watched));
-  auto reset = co_await weave::as_result(connection.reset(options));
+  deferred.emplace(connection.advanced().change_password(options.user, watched));
+  auto reset = co_await weave::as_result(connection.advanced().reset(options));
   check(!reset && reset.error() == pg::make_error_code(pg::Error::busy));
   deferred.reset();
   weave::CancelSource cancellation;
   cancellation.cancel();
-  auto job = ctx.spawn(connection.change_password(options.user, watched), {.cancel = cancellation.token()});
+  auto job = ctx.spawn(connection.advanced().change_password(options.user, watched), {.cancel = cancellation.token()});
   check(static_cast<bool>(job));
   auto cancelled = co_await weave::as_result(std::move(*job));
   check(!cancelled && cancelled.error() == std::errc::operation_canceled && connection.open());
@@ -91,17 +91,18 @@ static weave::Task<void> live(weave::Context &ctx, pg::Options options, std::str
   check(static_cast<bool>(stopped));
   stopped->shutdown();
   std::string rejected_password(127, '^');
-  auto rejected_task = connection.password_verifier(options.user, rejected_password);
+  auto rejected_task = connection.advanced().password_verifier(options.user, rejected_password);
   auto copied = fixture::credential_copy(rejected_password);
   check(!copied.empty());
   fixture::CredentialAllocation rejected_witness{copied};
   auto rejected = stopped->spawn(std::move(rejected_task));
   check(!rejected && connection.open() && rejected_witness.cleansed());
-  auto invalid = co_await weave::as_result(connection.change_password(options.user, std::string_view{"x\0y", 3}));
+  auto invalid = co_await weave::as_result(
+    connection.advanced().change_password(options.user, std::string_view{"x\0y", 3}));
   check(!invalid && invalid.error() == std::errc::invalid_argument && connection.open());
 
   auto owned = replacement;
-  auto change = connection.change_password(options.user, owned);
+  auto change = connection.advanced().change_password(options.user, owned);
   owned.assign("caller changed its buffer");
   auto changed = co_await std::move(change);
   check(changed.command == "ALTER ROLE");
@@ -116,20 +117,20 @@ static weave::Task<void> live(weave::Context &ctx, pg::Options options, std::str
   check(!old && pg::sqlstate(old.error()) == "28P01");
   co_await renewed.disconnect();
 
-  auto injection = co_await weave::as_result(connection.change_password("weave\"; SELECT 1; --", "pencil"));
+  auto injection = co_await weave::as_result(connection.advanced().change_password("weave\"; SELECT 1; --", "pencil"));
   check(!injection && pg::sqlstate(injection.error()) == "42704" && connection.open());
   auto query = co_await connection.query("SELECT 17");
   check(query.size() == 1 && query.front().rows.front().front().bytes() == "17");
   co_await connection.query("SET password_encryption=md5");
-  auto refused = co_await weave::as_result(connection.password_verifier(options.user, "pencil"));
+  auto refused = co_await weave::as_result(connection.advanced().password_verifier(options.user, "pencil"));
   check(!refused && refused.error() == std::errc::operation_not_supported && connection.open());
-  auto legacy = co_await connection.password_verifier(options.user, "pencil", {.allow_md5 = true});
+  auto legacy = co_await connection.advanced().password_verifier(options.user, "pencil", {.allow_md5 = true});
   check(legacy == *expected);
   co_await connection.query("SET password_encryption='scram-sha-256'");
-  co_await connection.change_password(options.user, options.password);
+  co_await connection.advanced().change_password(options.user, options.password);
   auto failed = co_await weave::as_result(connection.query("BEGIN; SELECT 1/0"));
   check(!failed && pg::sqlstate(failed.error()) == "22012" && connection.open());
-  auto aborted = co_await weave::as_result(connection.password_verifier(options.user, "pencil"));
+  auto aborted = co_await weave::as_result(connection.advanced().password_verifier(options.user, "pencil"));
   check(!aborted && pg::sqlstate(aborted.error()) == "25P02" && connection.open());
   co_await connection.query("ROLLBACK");
   co_await connection.disconnect();
@@ -139,7 +140,7 @@ static weave::Task<void> live(weave::Context &ctx, pg::Options options, std::str
 static weave::Task<void> session(pg::Options options)
 {
   auto connection = co_await pg::connect(std::move(options));
-  auto verifier = co_await connection.password_verifier("weave", "pencil");
+  auto verifier = co_await connection.advanced().password_verifier("weave", "pencil");
   check(verifier.starts_with("SCRAM-SHA-256$4096:"));
   co_await connection.disconnect();
 }
@@ -149,7 +150,7 @@ static weave::Task<void> legacy_changes(pg::Options options)
 {
   auto connection = co_await pg::connect(options);
   co_await connection.query("SET password_encryption=md5");
-  auto refused = co_await weave::as_result(connection.change_password(options.user, "refused"));
+  auto refused = co_await weave::as_result(connection.advanced().change_password(options.user, "refused"));
   check(!refused && refused.error() == std::errc::operation_not_supported && connection.open());
 
   const std::array policies{
@@ -157,16 +158,16 @@ static weave::Task<void> legacy_changes(pg::Options options)
     pg::PasswordOptions{.allow_md5 = true}};
   for (auto policy : policies) {
     auto replacement = std::string{"O'Reilly\\legacy-password"};
-    auto changed = co_await connection.change_password(options.user, replacement, policy);
+    auto changed = co_await connection.advanced().change_password(options.user, replacement, policy);
     check(changed.command == "ALTER ROLE");
     auto renewed_options = options;
     renewed_options.password = replacement;
     auto renewed = co_await pg::connect(renewed_options);
-    check(renewed.authentication_method() == pg::Authentication::md5);
+    check(renewed.advanced().authentication_method() == pg::Authentication::md5);
     auto old = co_await weave::as_result(pg::connect(options));
     check(!old && pg::sqlstate(old.error()) == "28P01");
     co_await renewed.disconnect();
-    co_await connection.change_password(options.user, options.password, policy);
+    co_await connection.advanced().change_password(options.user, options.password, policy);
   }
   co_await connection.disconnect();
 }
@@ -228,9 +229,9 @@ int main()
 
   auto blocking = pg::BlockingConnection::connect(secured);
   check(static_cast<bool>(blocking));
-  auto verifier = blocking->password_verifier("weave", "pencil");
+  auto verifier = blocking->advanced().password_verifier("weave", "pencil");
   check(verifier && verifier->starts_with("SCRAM-SHA-256$4096:"));
-  auto changed = blocking->change_password("weave", password);
+  auto changed = blocking->advanced().change_password("weave", password);
   check(changed && changed->command == "ALTER ROLE");
   check(static_cast<bool>(blocking->disconnect()));
 #if defined(WEAVE_POSTGRES_TEST_RUNTIME)

@@ -331,8 +331,8 @@ static weave::Task<void> reset_case(weave::Context &ctx, bool observed, bool exe
   Credentials secrets;
   pg::Diagnostic diagnostic;
   {
-    auto task = observed ? connection.reset(std::move(secrets.options), diagnostic)
-                         : connection.reset(std::move(secrets.options));
+    auto task = observed ? connection.advanced().reset(std::move(secrets.options), diagnostic)
+                         : connection.advanced().reset(std::move(secrets.options));
     if (execute) {
       auto invalid = co_await weave::as_result(std::move(task));
       if (invalid || invalid.error() != std::errc::invalid_argument) {

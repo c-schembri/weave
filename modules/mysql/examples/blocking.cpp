@@ -1,16 +1,9 @@
 #include <weave>
 #include <cstdlib>
 
-int main(int argc, char **argv)
+int main()
 {
-  auto port = weave::parse_port(argc == 2 ? argv[1] : "3306");
-  if (argc > 2 || !port) {
-    WEAVE_LOG_ERROR("Usage: mysql_blocking [port]");
-    return EXIT_FAILURE;
-  }
-
-  auto db = weave::mysql::BlockingConnection::connect(
-    {.port = *port, .user = "weave", .password = std::getenv("MYSQL_PASSWORD")});
+  auto db = weave::mysql::BlockingConnection::connect(std::getenv("MYSQL_URL"));
   if (!db) {
     return weave::report_error(db);
   }

@@ -38,7 +38,45 @@ Result<T> read_json(
   return weave::json::read<T>(response.body, policy, failure);
 }
 
+/// Decode a buffered request inside a handler: auto user = co_await http::unwrap_json<User>(request).
+/// Invalid JSON fails the handler with status_error(400). Otherwise like read_json. Never suspends on success.
+template <class T>
+[[nodiscard]] auto unwrap_json(const Request &request)
+{
+  auto value = read_json<T>(request);
+  if (!value) {
+    value = std::unexpected(status_error(400));
+  }
+  return unwrap(std::move(value));
+}
+
+/// Decode a buffered request as above, skipping unknown fields.
+template <class T>
+[[nodiscard]] auto unwrap_json(const Request &request, weave::json::IgnoreUnknown policy)
+{
+  auto value = read_json<T>(request, policy);
+  if (!value) {
+    value = std::unexpected(status_error(400));
+  }
+  return unwrap(std::move(value));
+}
+
+/// Decode a buffered response inside a Task, failing it with the JSON error. Check HTTP status separately.
+template <class T>
+[[nodiscard]] auto unwrap_json(const Response &response)
+{
+  return unwrap(read_json<T>(response));
+}
+
+/// Decode a buffered response as above, skipping unknown fields.
+template <class T>
+[[nodiscard]] auto unwrap_json(const Response &response, weave::json::IgnoreUnknown policy)
+{
+  return unwrap(read_json<T>(response, policy));
+}
+
 /// Synchronously serialize a value into an owning application/json response.
+/// A handler can return it as it is: co_return http::json(user, 201).
 template <class T>
 Result<Response> json(const T &value, int status = 200, weave::json::Failure *failure = nullptr)
 {

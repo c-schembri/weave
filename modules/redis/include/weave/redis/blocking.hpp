@@ -14,6 +14,8 @@ class BlockingConnection {
 public:
   /// Copy/move configuration and complete TCP/TLS/authentication/protocol negotiation before returning.
   static Result<BlockingConnection> connect(Options options = {});
+  /// Connect with a URL, with the same rules as redis::connect(url).
+  static Result<BlockingConnection> connect(db::ConnectionUrl url);
   BlockingConnection(BlockingConnection &&) noexcept;
   BlockingConnection(const BlockingConnection &) = delete;
   /// Close locally; does not send network shutdown records.

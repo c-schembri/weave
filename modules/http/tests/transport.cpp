@@ -748,10 +748,10 @@ struct Limited {
     co_return http::text(request.target);
   }
 
-  Task<void> serve(TcpListener &listener)
+  Task<void> serve(TcpListener &listener, std::chrono::milliseconds limit)
   {
     auto stream = co_await listener.accept();
-    served = co_await as_result(http::serve_connection(std::move(stream), handle, options));
+    served = co_await as_result(timeout(limit, http::serve_connection(std::move(stream), handle, options)));
     finished = true;
   }
 
@@ -764,7 +764,7 @@ struct Limited {
   }
 
   template <class Peer>
-  void run(Peer peer)
+  void run(Peer peer, std::chrono::milliseconds limit = 10s)
   {
     auto ctx = Context::create();
     REQUIRE(bool(ctx));
@@ -776,7 +776,7 @@ struct Limited {
     if (!listener) {
       return;
     }
-    auto result = ctx->run(timeout(3s, when_all(serve(*listener), peer(listener->local_port()))));
+    auto result = ctx->run(timeout(3s, when_all(serve(*listener, limit), peer(listener->local_port()))));
     if (!result) {
       FAIL_CHECK(result.error().message());
     }
@@ -824,6 +824,39 @@ TEST_CASE("Server connections are bounded by default and clients retire idle con
   http::ClientOptions client;
   CHECK(client.idle_timeout > 0ms);
   CHECK(client.idle_timeout < server.idle_timeout);
+}
+
+TEST_CASE("A handler that fails because its upload broke or it was cancelled sends no response")
+{
+  Limited limited;
+  limited.options.stream_requests = true;
+  int reported = 0;
+  limited.options.on_error = [&](std::error_code) {
+    ++reported;
+  };
+
+  limited.run([&](u16 port) -> Task<void> {
+    auto stream = co_await tcp::connect("127.0.0.1", port);
+    co_await Limited::write(stream, "POST / HTTP/1.1\r\nHost: test\r\nContent-Length: 10\r\n\r\nabc");
+    co_await unwrap(stream.shutdown_send());
+    std::array<std::byte, 64> buffer;
+    auto count = co_await as_result(stream.read(buffer));
+    CHECK((!count || *count == 0));
+  });
+  CHECK(!limited.served);
+  CHECK(reported == 0);
+
+  Limited stopped;
+  stopped.options.on_error = limited.options.on_error;
+  stopped.run(
+    [&](u16 port) -> Task<void> {
+      auto stream = co_await tcp::connect("127.0.0.1", port);
+      co_await Limited::write(stream, "GET /slow HTTP/1.1\r\nHost: test\r\n\r\n");
+      co_await Limited::closed(stream);
+    },
+    50ms);
+  CHECK(!stopped.served);
+  CHECK(reported == 0);
 }
 
 TEST_CASE("Idle time excludes slow handlers and quiet response streams")

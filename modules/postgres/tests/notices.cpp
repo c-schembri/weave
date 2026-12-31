@@ -50,65 +50,65 @@ static weave::Task<void> observe_notices(pg::Options options)
       ++count;
       retained.push_back(notice);
       if (active) {
-        auto replacement = active->on_notice({});
-        auto cancellation = active->cancel();
+        auto replacement = active->advanced().on_notice({});
+        auto cancellation = active->advanced().cancel();
         auto closure = active->close();
         guarded = guarded && !replacement && replacement.error() == pg::Error::busy && !cancellation &&
           cancellation.error() == pg::Error::busy && !closure && closure.error() == pg::Error::busy;
       }
     });
   active = &connection;
-  co_await notice_check(count == 1 && diagnostic.fields.empty() && connection.take_notices().empty());
+  co_await notice_check(count == 1 && diagnostic.fields.empty() && connection.advanced().take_notices().empty());
   co_await connection.query("NOTICES");
-  co_await notice_check(count == 5 && guarded && connection.take_notices().empty());
+  co_await notice_check(count == 5 && guarded && connection.advanced().take_notices().empty());
   co_await notice_check(retained.front().message() == "startup" && retained.back().message() == "notice 3");
   {
     auto deferred = connection.query("NOTICES");
-    auto rejected = connection.on_notice({});
+    auto rejected = connection.advanced().on_notice({});
     co_await notice_check(!rejected && rejected.error() == pg::Error::busy && destroyed == 0);
   }
   {
-    auto pipeline = connection.pipeline();
+    auto pipeline = connection.advanced().pipeline();
     co_await notice_check(pipeline.has_value());
-    co_await notice_check(!connection.on_notice({}));
+    co_await notice_check(!connection.advanced().on_notice({}));
     co_await notice_check(pipeline->finish().has_value());
   }
   auto sql_error = co_await weave::as_result(connection.query("ERROR"));
   co_await notice_check(!sql_error && pg::sqlstate(sql_error.error()) == "22012" && count == 6);
   auto moved = std::move(connection);
   active = &moved;
-  co_await moved.reset(options);
-  co_await notice_check(count == 7 && guarded && destroyed == 0 && moved.take_notices().empty());
+  co_await moved.advanced().reset(options);
+  co_await notice_check(count == 7 && guarded && destroyed == 0 && moved.advanced().take_notices().empty());
 
   auto failed_options = options;
   failed_options.user = "bad";
-  auto failed = co_await weave::as_result(moved.reset(failed_options, diagnostic));
+  auto failed = co_await weave::as_result(moved.advanced().reset(failed_options, diagnostic));
   co_await notice_check(!failed && diagnostic.sqlstate() == "28P01" && !moved.open());
   co_await notice_check(count == 8 && guarded && destroyed == 0);
-  co_await moved.reset(options);
+  co_await moved.advanced().reset(options);
   co_await notice_check(count == 9 && guarded && destroyed == 0);
   {
-    auto deferred = moved.reset(options);
-    auto rejected = moved.on_notice({});
+    auto deferred = moved.advanced().reset(options);
+    auto rejected = moved.advanced().on_notice({});
     co_await notice_check(!rejected && rejected.error() == pg::Error::busy);
-    auto competing = co_await weave::as_result(moved.reset(options));
+    auto competing = co_await weave::as_result(moved.advanced().reset(options));
     co_await notice_check(!competing && competing.error() == pg::Error::busy && moved.open() && count == 9);
   }
-  auto previous = moved.on_notice({});
+  auto previous = moved.advanced().on_notice({});
   co_await notice_check(previous && *previous && destroyed == 0);
   co_await moved.query("ONE_NOTICE");
   co_await notice_check(count == 9);
-  auto restored = moved.on_notice(std::move(*previous));
+  auto restored = moved.advanced().on_notice(std::move(*previous));
   co_await notice_check(restored && !*restored && destroyed == 0);
   co_await moved.query("NOTICES");
   co_await notice_check(count == 13 && guarded);
-  auto saved_queue = moved.take_notices();
+  auto saved_queue = moved.advanced().take_notices();
   co_await notice_check(saved_queue.size() == 1 && saved_queue.front().message() == "notice 0");
-  co_await notice_check(moved.on_notice({}).has_value());
+  co_await notice_check(moved.advanced().on_notice({}).has_value());
   co_await notice_check(destroyed == 1);
   auto overflow = co_await weave::as_result(moved.query("NOTICES"));
   co_await notice_check(!overflow && overflow.error() == pg::Error::resource_limit && !moved.open());
-  auto queued = moved.take_notices();
+  auto queued = moved.advanced().take_notices();
   co_await notice_check(queued.size() == options.limits.queued_notifications && count == 13);
   co_await notice_check(retained.front().message() == "startup");
 }
@@ -135,16 +135,16 @@ static weave::Result<void> blocking_notices(pg::Options options)
   if (!connection) {
     return std::unexpected(connection.error());
   }
-  if (count != 1 || !connection->query("NOTICES") || count != 5 || !connection->take_notices().empty()) {
+  if (count != 1 || !connection->query("NOTICES") || count != 5 || !connection->advanced().take_notices().empty()) {
     return std::unexpected(std::make_error_code(std::errc::bad_message));
   }
-  if (auto reset = connection->reset(options); !reset) {
+  if (auto reset = connection->advanced().reset(options); !reset) {
     return reset;
   }
   if (count != 6) {
     return std::unexpected(std::make_error_code(std::errc::bad_message));
   }
-  if (auto installed = connection->on_notice({}); !installed) {
+  if (auto installed = connection->advanced().on_notice({}); !installed) {
     return std::unexpected(installed.error());
   }
   auto result = connection->query("NOTICES");

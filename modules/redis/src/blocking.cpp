@@ -16,6 +16,15 @@ BlockingConnection::BlockingConnection(BlockingConnection &&) noexcept = default
 
 BlockingConnection::~BlockingConnection() = default;
 
+Result<BlockingConnection> BlockingConnection::connect(db::ConnectionUrl url)
+{
+  auto options = Options::parse(url.text());
+  if (!options) {
+    return std::unexpected(options.error());
+  }
+  return connect(std::move(*options));
+}
+
 Result<BlockingConnection> BlockingConnection::connect(Options options)
 {
   auto driver = std::make_shared<Driver>();

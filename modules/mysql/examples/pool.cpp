@@ -1,27 +1,23 @@
 #include <weave>
 #include <cstdlib>
+#include <string>
 
-static weave::Task<void> query(weave::u16 port)
+static weave::Task<void> query()
 {
-  auto pool = co_await weave::mysql::Pool::create(
-    {.port = port, .user = "weave", .password = std::getenv("MYSQL_PASSWORD")},
-    {.max_connections = 8});
-  auto db = co_await pool.acquire();
-  auto result = co_await db->execute("SELECT 42 AS id");
+  auto pool = co_await weave::mysql::Pool::create(std::getenv("MYSQL_URL"), {.max_connections = 8});
 
-  for (const auto &row : result.rows) {
-    auto id = co_await row["id"].unwrap_as<int>();
-    WEAVE_LOG_INFO("ID: {}", id);
-  }
+  // Each call borrows a connection and returns it.
+  auto id = co_await pool.scalar<int>("SELECT ?", 42);
+  WEAVE_LOG_INFO("ID: {}", id);
+
+  // Acquire one yourself for several statements on the same session.
+  auto db = co_await pool.acquire();
+  co_await db->execute("SET @recipient = 'Ada'");
+  auto recipient = co_await db->scalar<std::string>("SELECT @recipient");
+  WEAVE_LOG_INFO("Recipient: {}", recipient);
 }
 
-int main(int argc, char **argv)
+int main()
 {
-  auto port = weave::parse_port(argc == 2 ? argv[1] : "3306");
-  if (argc > 2 || !port) {
-    WEAVE_LOG_ERROR("Usage: mysql_pool [port]");
-    return EXIT_FAILURE;
-  }
-
-  return weave::run_main(query(*port));
+  return weave::run_main(query());
 }

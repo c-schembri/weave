@@ -34,7 +34,7 @@ static weave::Task<void> consume(pg::Connection &listener, unsigned &count, unsi
     auto event = co_await listener.wait_notification();
     check(event.payload == std::to_string((count - 1) % 8));
   }
-  check(count == target && listener.take_notifications().empty());
+  check(count == target && listener.advanced().take_notifications().empty());
 }
 
 static weave::Task<void> observe(pg::Options options)
@@ -42,10 +42,10 @@ static weave::Task<void> observe(pg::Options options)
   unsigned count = 0;
   auto listener = co_await pg::connect(options);
   auto source = co_await pg::connect(options);
-  std::string channel = "weave_notifications_" + std::to_string(listener.backend_process());
+  std::string channel = "weave_notifications_" + std::to_string(listener.advanced().backend_process());
   std::vector<pg::Notification> retained;
-  auto installed = listener.on_notification([&](const pg::Notification &event) noexcept {
-    check(event.channel == channel && event.process == source.backend_process());
+  auto installed = listener.advanced().on_notification([&](const pg::Notification &event) noexcept {
+    check(event.channel == channel && event.process == source.advanced().backend_process());
     check(event.payload == std::to_string(count % 8));
     ++count;
     retained.push_back(event);
@@ -53,12 +53,12 @@ static weave::Task<void> observe(pg::Options options)
   check(installed && !*installed);
   co_await listener.query("LISTEN " + channel);
   co_await weave::when_all(consume(listener, count, 8), notify(source, channel));
-  co_await listener.reset(options);
-  channel = "weave_notifications_" + std::to_string(listener.backend_process());
+  co_await listener.advanced().reset(options);
+  channel = "weave_notifications_" + std::to_string(listener.advanced().backend_process());
   co_await listener.query("LISTEN " + channel);
   co_await weave::when_all(consume(listener, count, 16), notify(source, channel));
   check(retained.size() == 16 && retained.front().payload == "0" && retained.back().payload == "7");
-  auto previous = listener.on_notification({});
+  auto previous = listener.advanced().on_notification({});
   check(previous && *previous);
   co_await listener.disconnect();
   co_await source.disconnect();
@@ -69,9 +69,11 @@ static void blocking(pg::Options options)
   unsigned count = 0;
   auto listener = pg::BlockingConnection::connect(options);
   check(bool(listener));
-  const std::string channel = "weave_blocking_" + std::to_string(listener->backend_process());
-  check(bool(listener->on_notification([&](const pg::Notification &event) noexcept {
-    check(event.channel == channel && event.payload == "blocking" && event.process == listener->backend_process());
+  const std::string channel = "weave_blocking_" + std::to_string(listener->advanced().backend_process());
+  check(bool(listener->advanced().on_notification([&](const pg::Notification &event) noexcept {
+    check(
+      event.channel == channel && event.payload == "blocking" &&
+      event.process == listener->advanced().backend_process());
     ++count;
   })));
   check(bool(listener->query("LISTEN " + channel)));
@@ -80,7 +82,7 @@ static void blocking(pg::Options options)
     auto event = listener->wait_notification();
     check(event && event->payload == "blocking");
   }
-  check(count == 1 && listener->take_notifications().empty());
+  check(count == 1 && listener->advanced().take_notifications().empty());
   check(bool(listener->disconnect()));
 }
 

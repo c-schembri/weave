@@ -19,7 +19,7 @@ struct weave::db::RowTraits<Shipment> {
 static weave::Task<void> example(weave::pg::Options options)
 {
   auto db = co_await weave::pg::connect(std::move(options));
-  auto result = co_await db.execute_borrowed("SELECT 42::bigint AS shipment_id, 'Ada'::text AS recipient");
+  auto result = co_await db.advanced().execute_borrowed("SELECT 42::bigint AS shipment_id, 'Ada'::text AS recipient");
 
   for (const auto &row : result.rows) {
     // row.as<Shipment>() also uses the shared mapping.

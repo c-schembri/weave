@@ -54,18 +54,18 @@ static weave::Task<void> session(pg::Options options, bool success)
     co_return;
   }
   check(connection.has_value());
-  auto configuration = connection->configuration();
+  auto configuration = connection->advanced().configuration();
   check(configuration.has_value());
   configured(*configuration, options);
-  auto old = connection->cancel_handle();
+  auto old = connection->advanced().cancel_handle();
   check(old.has_value());
 
   reset_policy(options);
-  co_await connection->reset(options);
-  configuration = connection->configuration();
+  co_await connection->advanced().reset(options);
+  configuration = connection->advanced().configuration();
   check(configuration.has_value());
   configured(*configuration, options);
-  auto current = connection->cancel_handle();
+  auto current = connection->advanced().cancel_handle();
   check(current.has_value());
   co_await old->request();
   co_await current->request();
@@ -83,18 +83,18 @@ static void blocking(pg::Options options, bool success)
     return;
   }
   check(connection.has_value());
-  auto configuration = connection->configuration();
+  auto configuration = connection->advanced().configuration();
   check(configuration.has_value());
   configured(*configuration, options);
-  auto old = connection->cancel_handle();
+  auto old = connection->advanced().cancel_handle();
   check(old.has_value());
 
   reset_policy(options);
-  check(connection->reset(options).has_value());
-  configuration = connection->configuration();
+  check(connection->advanced().reset(options).has_value());
+  configuration = connection->advanced().configuration();
   check(configuration.has_value());
   configured(*configuration, options);
-  auto current = connection->cancel_handle();
+  auto current = connection->advanced().cancel_handle();
   check(current.has_value());
   check(old->request_blocking().has_value());
   check(current->request_blocking().has_value());

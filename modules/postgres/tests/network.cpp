@@ -1,5 +1,6 @@
 #include <weave/postgres.hpp>
 #include <weave/io.hpp>
+#include <weave/scope.hpp>
 #include <weave/timer.hpp>
 #include "wire.hpp"
 #include <doctest/doctest.h>
@@ -52,6 +53,16 @@ static weave::Task<char> request(weave::TcpStream &socket)
   wire::Bytes body(size - 4);
   co_await socket.read_exactly(body);
   co_return kind;
+}
+
+// Read one extended query, up to its Sync.
+static weave::Task<std::string> extended(weave::TcpStream &socket)
+{
+  std::string kinds;
+  while (!kinds.ends_with('S')) {
+    kinds += co_await request(socket);
+  }
+  co_return kinds;
 }
 
 static wire::Writer ready()
@@ -194,11 +205,11 @@ static weave::Task<void> client(weave::u16 port, Backend mode)
     mode == Backend::function_duplicate || mode == Backend::function_recovery;
   std::error_code failure;
   if (function) {
-    auto invalid = co_await weave::as_result(connection.call_function(0));
+    auto invalid = co_await weave::as_result(connection.advanced().call_function(0));
     REQUIRE_FALSE(invalid);
     CHECK(invalid.error() == std::errc::invalid_argument);
     CHECK(connection.open());
-    auto result = co_await weave::as_result(connection.call_function(42));
+    auto result = co_await weave::as_result(connection.advanced().call_function(42));
     REQUIRE_FALSE(result);
     failure = result.error();
   } else {
@@ -360,8 +371,12 @@ static weave::Task<void> startup_peer(
   response.raw(ready().bytes);
   co_await socket.write_all(response.bytes);
   if (rows) {
-    CHECK(co_await request(socket) == 'Q');
-    co_await socket.write_all(answer().bytes);
+    CHECK((co_await extended(socket)).starts_with("PB"));
+    wire::Writer rows_reply;
+    rows_reply.message('1');
+    rows_reply.message('2');
+    rows_reply.raw(answer().bytes);
+    co_await socket.write_all(rows_reply.bytes);
   }
   CHECK(co_await request(socket) == 'X');
 }
@@ -495,11 +510,12 @@ TEST_CASE("PostgreSQL random ordering preserves security stops, cancellation and
 
 static weave::Task<void> balanced_address_peer(weave::TcpListener &listener, unsigned &visits)
 {
-  for (unsigned iteration = 0; iteration < 8; ++iteration) {
-    auto result = co_await weave::as_result(weave::timeout(250ms, startup_peer(listener, false, false, &visits)));
-    if (!result) {
-      if (result.error() != std::errc::timed_out) {
-        co_await weave::fail(result.error());
+  for (;;) {
+    auto served = co_await weave::as_result(startup_peer(listener, false, false, &visits));
+    if (!served) {
+      // The test cancels its peers once the client has finished.
+      if (served.error() != std::errc::operation_canceled) {
+        co_await weave::fail(served.error());
       }
       co_return;
     }
@@ -539,11 +555,13 @@ TEST_CASE("PostgreSQL random single-host selection resolves native localhost add
   }
 
   unsigned visits = 0;
-  auto result = ctx->run(
-    weave::when_all(
-      balanced_address_peer(*v4, visits),
-      balanced_address_peer(*v6, visits),
-      balanced_address_client(v4->local_port())));
+  auto exercise = weave::scope([&](weave::TaskScope &peers) -> weave::Task<void> {
+    co_await weave::unwrap(peers.spawn(balanced_address_peer(*v4, visits)));
+    co_await weave::unwrap(peers.spawn(balanced_address_peer(*v6, visits)));
+    co_await balanced_address_client(v4->local_port());
+    peers.cancel();
+  });
+  auto result = ctx->run(weave::timeout(30s, std::move(exercise)));
   CHECK(result);
   CHECK(visits == 8);
 }
@@ -634,15 +652,10 @@ static weave::Task<void> pending_reset(
   const pg::Options &options,
   [[maybe_unused]] weave::Task<T> pending)
 {
-  auto result = co_await weave::as_result(connection.reset(options));
+  auto result = co_await weave::as_result(connection.advanced().reset(options));
   REQUIRE_FALSE(result);
   CHECK(result.error() == pg::Error::busy);
   CHECK(connection.open());
-}
-
-static weave::Task<void> discard_row(const std::vector<pg::Column> &, pg::Row &)
-{
-  co_return;
 }
 
 static weave::Task<void> deferred_client(weave::u16 port)
@@ -653,24 +666,24 @@ static weave::Task<void> deferred_client(weave::u16 port)
   co_await pending_reset(connection, options, connection.execute("SELECT 42"));
   co_await pending_reset(connection, options, connection.prepare("statement", "SELECT 42"));
   co_await pending_reset(connection, options, connection.execute_prepared("statement"));
-  co_await pending_reset(connection, options, connection.describe("statement"));
+  co_await pending_reset(connection, options, connection.advanced().describe("statement"));
   co_await pending_reset(connection, options, connection.close_prepared("statement"));
-  co_await pending_reset(connection, options, connection.call_function(42));
+  co_await pending_reset(connection, options, connection.advanced().call_function(42));
   co_await pending_reset(connection, options, connection.batch({}));
 
-  co_await pending_reset(connection, options, connection.start_copy("COPY table_name TO STDOUT"));
-  co_await pending_reset(connection, options, connection.write_copy({}));
-  co_await pending_reset(connection, options, connection.read_copy());
-  co_await pending_reset(connection, options, connection.end_copy());
-  co_await pending_reset(connection, options, connection.start_rows("SELECT 42"));
-  co_await pending_reset(connection, options, connection.read_row());
+  co_await pending_reset(connection, options, connection.advanced().start_copy("COPY table_name TO STDOUT"));
+  co_await pending_reset(connection, options, connection.advanced().write_copy({}));
+  co_await pending_reset(connection, options, connection.advanced().read_copy());
+  co_await pending_reset(connection, options, connection.advanced().end_copy());
+  co_await pending_reset(connection, options, connection.advanced().start_rows("SELECT 42"));
+  co_await pending_reset(connection, options, connection.advanced().read_row());
 
-  co_await pending_reset(connection, options, connection.open_portal("portal", "SELECT 42"));
-  co_await pending_reset(connection, options, connection.fetch("portal"));
-  co_await pending_reset(connection, options, connection.close_portal("portal"));
+  co_await pending_reset(connection, options, connection.advanced().open_portal("portal", "SELECT 42"));
+  co_await pending_reset(connection, options, connection.advanced().fetch("portal"));
+  co_await pending_reset(connection, options, connection.advanced().close_portal("portal"));
   co_await pending_reset(connection, options, connection.wait_notification());
   co_await pending_reset(connection, options, connection.disconnect());
-  co_await pending_reset(connection, options, connection.for_each_row("SELECT 42", discard_row));
+  co_await pending_reset(connection, options, connection.stream("SELECT 42"));
 
   namespace lo = pg::lo;
   co_await pending_reset(connection, options, lo::create(connection));
@@ -696,34 +709,96 @@ TEST_CASE("PostgreSQL reset rejects every deferred session task without freeing 
   CHECK(ctx->run(weave::when_all(startup_peer(*listener, false), deferred_client(listener->local_port()))));
 }
 
-struct ResetFromRow {
-  pg::Connection &connection;
-  const pg::Options &options;
-
-  weave::Task<void> operator()(const std::vector<pg::Column> &columns, pg::Row &row)
-  {
-    auto result = co_await weave::as_result(connection.reset(options));
-    REQUIRE_FALSE(result);
-    CHECK(result.error() == pg::Error::busy);
-    CHECK(columns.size() == 1);
-    CHECK(columns.front().name == "value");
-    CHECK(row.front().integer<int>() == 42);
-  }
-};
-
-static weave::Task<void> callback_client(weave::u16 port)
+static weave::Task<void> streaming_client(weave::u16 port)
 {
   pg::Options options{.host = "127.0.0.1", .port = port, .user = "test", .plaintext = true};
   auto connection = co_await pg::connect(options);
-  co_await connection.for_each_row("SELECT 42", ResetFromRow{connection, options});
+  auto stream = co_await connection.stream("SELECT 42");
+  auto row = co_await stream.next();
+  auto result = co_await weave::as_result(connection.advanced().reset(options));
+  REQUIRE_FALSE(result);
+  CHECK(result.error() == pg::Error::busy);
+  CHECK(stream.columns().size() == 1);
+  CHECK(stream.columns().front().name == "value");
+  CHECK((row && row->front().integer<int>() == 42));
+  co_await stream.finish();
   co_await connection.disconnect();
 }
 
-TEST_CASE("PostgreSQL row callbacks retain session metadata through nested reset rejection")
+TEST_CASE("A PostgreSQL row stream keeps its columns when a reset is rejected")
 {
   auto ctx = weave::Context::create();
   REQUIRE(ctx);
   auto listener = weave::tcp::listen(*ctx, "127.0.0.1", 0);
   REQUIRE(listener);
-  CHECK(ctx->run(weave::when_all(startup_peer(*listener, false, true), callback_client(listener->local_port()))));
+  CHECK(ctx->run(weave::when_all(startup_peer(*listener, false, true), streaming_client(listener->local_port()))));
+}
+
+static weave::Task<void> pool_peer(weave::TcpListener &listener)
+{
+  auto socket = co_await listener.accept();
+  static_cast<void>(co_await startup(socket));
+  wire::Writer authentication;
+  authentication.integer(0);
+  wire::Writer greeting;
+  greeting.message('R', authentication);
+  greeting.raw(ready().bytes);
+  co_await socket.write_all(greeting.bytes);
+
+  for (int index = 0; index < 3; ++index) {
+    if (index) {
+      CHECK(co_await request(socket) == 'Q');
+      wire::Writer discarded;
+      wire::Writer command;
+      command.string("DISCARD ALL");
+      discarded.message('C', command);
+      discarded.raw(ready().bytes);
+      co_await socket.write_all(discarded.bytes);
+    }
+    CHECK((co_await extended(socket)).starts_with("PB"));
+    wire::Writer response;
+    response.message('1');
+    response.message('2');
+    response.raw(answer().bytes);
+    co_await socket.write_all(response.bytes);
+  }
+  std::array<std::byte, 1> byte;
+  static_cast<void>(co_await weave::as_result(socket.read(byte)));
+}
+
+static weave::Task<void> pool_client(weave::u16 port)
+{
+  const auto url = "postgresql://test@127.0.0.1:" + std::to_string(port) + "/test?sslmode=disable";
+  auto pool = co_await pg::Pool::create(url, {.max_connections = 1});
+  CHECK(co_await pool.scalar<int>("SELECT $1", 42) == 42);
+  CHECK(pool.stats().idle == 1);
+  CHECK(co_await pool.query_all<int>("SELECT 42") == std::vector{42});
+
+  // The Task owns its inputs and the pool's state, even when the pool goes first.
+  auto pending = pool.query_optional<int>("SELECT 42");
+  auto moved = std::move(pool);
+  CHECK(co_await std::move(pending) == 42);
+  CHECK(moved.stats().created == 1);
+}
+
+TEST_CASE("PostgreSQL pools run queries directly, returning the connection each time")
+{
+  auto ctx = weave::Context::create();
+  REQUIRE(ctx);
+  auto listener = weave::tcp::listen(*ctx, "127.0.0.1", 0);
+  REQUIRE(listener);
+  auto both = weave::when_all(pool_peer(*listener), pool_client(listener->local_port()));
+  CHECK(ctx->run(weave::timeout(5s, std::move(both))));
+}
+
+TEST_CASE("PostgreSQL rejects missing and invalid connection URLs without connecting")
+{
+  auto ctx = weave::Context::create();
+  REQUIRE(ctx);
+  const char *missing = nullptr;
+  CHECK_FALSE(ctx->run(pg::connect(missing)));
+  CHECK_FALSE(ctx->run(pg::connect("")));
+  CHECK_FALSE(ctx->run(pg::connect("mysql://localhost/app")));
+  CHECK_FALSE(ctx->run(pg::Pool::create(missing)));
+  CHECK_FALSE(pg::BlockingConnection::connect(missing));
 }

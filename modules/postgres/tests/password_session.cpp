@@ -44,7 +44,7 @@ static weave::Task<void> exercise(weave::Context &ctx, pg::Options options, std:
     .content = pg::TraceContent::application,
     .payload_bytes = 65536};
   auto connection = co_await pg::connect(options, {}, std::move(trace));
-  auto observer = connection.on_notice([&](const pg::Diagnostic &notice) noexcept {
+  auto observer = connection.advanced().on_notice([&](const pg::Diagnostic &notice) noexcept {
     if (notice.message() == "PENDING") {
       int marker = 1;
       check(markers.try_send(marker).has_value());
@@ -72,7 +72,7 @@ static weave::Task<void> exercise(weave::Context &ctx, pg::Options options, std:
   std::string password(127, '~');
 
   if (mode == "cancel_show" || mode == "cancel_alter") {
-    auto operation = connection.change_password(user, password, policy);
+    auto operation = connection.advanced().change_password(user, password, policy);
     auto copy = fixture::credential_copy(password);
     check(!copy.empty());
     fixture::CredentialAllocation witness{copy};
@@ -89,7 +89,7 @@ static weave::Task<void> exercise(weave::Context &ctx, pg::Options options, std:
     check(pending.submitted == pending.completed + 1);
     auto busy = co_await weave::as_result(connection.query("NOOP"));
     check(!busy && busy.error() == pg::Error::busy && connection.open());
-    auto reset = co_await weave::as_result(connection.reset(options));
+    auto reset = co_await weave::as_result(connection.advanced().reset(options));
     check(!reset && reset.error() == pg::Error::busy && connection.open());
     cancellation.cancel();
     auto result = co_await weave::as_result(std::move(*job));
@@ -103,7 +103,7 @@ static weave::Task<void> exercise(weave::Context &ctx, pg::Options options, std:
     co_return;
   }
 
-  auto result = co_await weave::as_result(connection.change_password(user, password, policy));
+  auto result = co_await weave::as_result(connection.advanced().change_password(user, password, policy));
   const std::array malformed{"no_rows", "two_rows", "null", "binary", "two_columns", "no_columns"};
   bool malformed_shape = std::ranges::find(malformed, mode) != malformed.end();
   if (malformed_shape) {

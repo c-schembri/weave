@@ -120,7 +120,7 @@ static weave::Task<void> client(pg::Options options)
             "Explicit bounded application body");
           check(message.length > message.payload.size() + 4, "Original full frame length retained");
           if (active) {
-            auto rejected = active->on_trace({});
+            auto rejected = active->advanced().on_trace({});
             check(!rejected && rejected.error() == pg::Error::busy, "No reentrant receiver replacement");
           }
         }
@@ -135,14 +135,14 @@ static weave::Task<void> client(pg::Options options)
   }
   check(frames == before, "Dropped unstarted task emits nothing");
   co_await connection.query("TRACE-SQL-SECRET");
-  co_await connection.reset(options);
+  co_await connection.advanced().reset(options);
   co_await connection.query("TRACE-RESET");
   auto borrowed = connection.query("TRACE-DEFERRED");
-  auto busy = connection.on_trace({});
+  auto busy = connection.advanced().on_trace({});
   check(!busy && busy.error() == pg::Error::busy, "Deferred borrower retains receiver");
   co_await std::move(borrowed);
   unsigned metadata = 0;
-  auto application = connection.on_trace({.handler = [&metadata](const pg::TraceMessage &message) noexcept {
+  auto application = connection.advanced().on_trace({.handler = [&metadata](const pg::TraceMessage &message) noexcept {
     ++metadata;
     check(
       message.payload.empty() && message.payload.data() == nullptr && message.redacted && !message.truncated,
@@ -153,14 +153,14 @@ static weave::Task<void> client(pg::Options options)
     "Replacement returns owning application configuration");
   co_await connection.query("METADATA-PRIVATE-DATA");
   check(metadata == 3, "One query, command completion and ready frame");
-  auto saved = connection.on_trace(std::move(*application));
+  auto saved = connection.advanced().on_trace(std::move(*application));
   check(saved && saved->handler, "Application configuration restored");
-  auto invalid = connection.on_trace({.content = static_cast<pg::TraceContent>(99)});
+  auto invalid = connection.advanced().on_trace({.content = static_cast<pg::TraceContent>(99)});
   check(!invalid && invalid.error() == std::errc::invalid_argument, "Invalid replacement leaves receiver intact");
   auto rejected = co_await weave::as_result(connection.query("INJECT-AUTH-KEY"));
   check(!rejected && rejected.error() == pg::Error::protocol, "Invalid backend key is still rejected");
   check(queries == 4 && keys == 3 && passwords == 2, "Reset retains one receiver; late key remains redacted");
-  auto previous = connection.on_trace({});
+  auto previous = connection.advanced().on_trace({});
   check(previous && previous->handler, "Synchronous disable returns owning prior configuration");
 }
 

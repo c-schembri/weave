@@ -43,18 +43,18 @@ static weave::Task<void> session(pg::Options options, std::string mode)
     co_return;
   }
   check(connection.has_value());
-  auto configuration = connection->configuration();
+  auto configuration = connection->advanced().configuration();
   check(configuration.has_value());
   configured(*configuration, options.server_name_indication);
-  auto old = connection->cancel_handle();
+  auto old = connection->advanced().cancel_handle();
   check(old.has_value());
 
   options.server_name_indication = !options.server_name_indication;
-  co_await connection->reset(options);
-  configuration = connection->configuration();
+  co_await connection->advanced().reset(options);
+  configuration = connection->advanced().configuration();
   check(configuration.has_value());
   configured(*configuration, options.server_name_indication);
-  auto current = connection->cancel_handle();
+  auto current = connection->advanced().cancel_handle();
   check(current.has_value());
   co_await old->request();
   co_await current->request();
@@ -72,18 +72,18 @@ static void blocking(pg::Options options, const std::string &mode)
     return;
   }
   check(connection.has_value());
-  auto configuration = connection->configuration();
+  auto configuration = connection->advanced().configuration();
   check(configuration.has_value());
   configured(*configuration, options.server_name_indication);
-  auto old = connection->cancel_handle();
+  auto old = connection->advanced().cancel_handle();
   check(old.has_value());
 
   options.server_name_indication = !options.server_name_indication;
-  check(connection->reset(options).has_value());
-  configuration = connection->configuration();
+  check(connection->advanced().reset(options).has_value());
+  configuration = connection->advanced().configuration();
   check(configuration.has_value());
   configured(*configuration, options.server_name_indication);
-  auto current = connection->cancel_handle();
+  auto current = connection->advanced().cancel_handle();
   check(current.has_value());
   check(old->request_blocking().has_value());
   check(current->request_blocking().has_value());

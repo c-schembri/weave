@@ -216,10 +216,25 @@ struct Server {
         log.push_back("close");
         continue;
       }
+      if (command == 31) {
+        log.push_back("reset");
+        status = 2;
+        co_await ok();
+        continue;
+      }
       if (command == 22) {
         statement = sql;
         log.push_back(sql);
         co_await prepare();
+        continue;
+      }
+      if (command == 3 && sql.starts_with("SELECT DATABASE()")) {
+        // The pool checks the selected database after a reset. 0xfb is a text NULL.
+        co_await send({std::byte{1}});
+        co_await send(column("current_database", 253));
+        co_await eof();
+        co_await send({std::byte{0xfb}});
+        co_await eof();
         continue;
       }
       if (command == 3) {
@@ -347,6 +362,50 @@ TEST_CASE("MySQL query helpers decode one, optional, all and scalar results")
     CHECK(db.open());
     co_await db.disconnect();
   });
+}
+
+TEST_CASE("MySQL pools run queries and transactions directly on a reset connection")
+{
+  auto exercise = []() -> weave::Task<void> {
+    auto listener = co_await weave::tcp::listen("127.0.0.1", 0);
+    std::vector<std::string> log;
+    auto server = [&]() -> weave::Task<void> {
+      Server peer{co_await listener.accept(), log};
+      static_cast<void>(co_await weave::as_result(peer.run()));
+    };
+    auto client = [&]() -> weave::Task<void> {
+      const auto url = "mysql://test:test@127.0.0.1:" + std::to_string(listener.local_port()) + "?ssl-mode=disabled";
+      auto pool = co_await weave::mysql::Pool::create(url, {.max_connections = 1});
+      CHECK(co_await pool.scalar<int>("SELECT one WHERE id = ?", 9) == 1);
+      CHECK(std::ranges::count(log, "reset") == 0);
+      CHECK(co_await pool.query_all<int>("SELECT two WHERE id < ?", 9) == std::vector{1, 2});
+      CHECK(std::ranges::count(log, "reset") == 1);
+      CHECK_FALSE(co_await pool.query_optional<Item>("SELECT name none WHERE id = ?", 9));
+      auto item = co_await pool.query_one<Item>("SELECT name one WHERE id = ?", 1);
+      CHECK(item.name == "bolt");
+      co_await pool.execute("UPDATE items");
+
+      auto duplicate = co_await weave::as_result(pool.execute("DUPLICATE"));
+      CHECK((!duplicate && duplicate.error() == weave::mysql::server_error(1062)));
+
+      auto value = co_await weave::mysql::transaction(pool, [](weave::mysql::Connection &tx) {
+        return tx.scalar<int>("SELECT one WHERE id = ?", 1);
+      });
+      CHECK(value == 1);
+      CHECK(std::ranges::count(log, "COMMIT") == 1);
+      CHECK(pool.stats().created == 1);
+      CHECK(pool.stats().borrowed == 0);
+    };
+    co_await weave::when_all(server(), client());
+  };
+
+  auto ctx = weave::Context::create();
+  REQUIRE(ctx);
+  if (!ctx) {
+    return;
+  }
+  auto result = ctx->run(weave::timeout(10s, exercise()));
+  CHECK_MESSAGE(result, (result ? "" : result.error().message()));
 }
 
 TEST_CASE("MySQL parameterized streams close their statement and free the session")

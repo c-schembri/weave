@@ -219,7 +219,7 @@ static weave::Task<void> exercise(weave::Context &ctx, pg::Options options, std:
   if (mode.starts_with("reset") || mode == "busy") {
     check(connection.has_value());
     check(report.completed && !report.error);
-    auto before = connection->configuration();
+    auto before = connection->advanced().configuration();
     check(before.has_value() && before->user == options.user);
     auto reset_options = options;
     reset_options.application_name = "new-reset-configuration";
@@ -228,20 +228,20 @@ static weave::Task<void> exercise(weave::Context &ctx, pg::Options options, std:
     }
     auto reset_report = sentinel();
     {
-      auto dropped = connection->reset(reset_options, reset_report);
+      auto dropped = connection->advanced().reset(reset_options, reset_report);
     }
     check(!reset_report.completed && reset_report.truncated);
     if (mode == "busy") {
       auto deferred = connection->query("unused");
-      auto reset = co_await weave::as_result(connection->reset(std::move(reset_options), reset_report));
+      auto reset = co_await weave::as_result(connection->advanced().reset(std::move(reset_options), reset_report));
       check(!reset && reset.error() == pg::Error::busy);
       verify(reset_report, "busy", reset.error());
       check(connection->open());
     } else {
-      auto reset = co_await weave::as_result(connection->reset(std::move(reset_options), reset_report));
+      auto reset = co_await weave::as_result(connection->advanced().reset(std::move(reset_options), reset_report));
       verify(reset_report, mode == "reset_fail" ? "sql" : "reset_success", reset ? std::error_code{} : reset.error());
       check(connection->open() == (mode == "reset_success"));
-      auto after = connection->configuration();
+      auto after = connection->advanced().configuration();
       check(after.has_value() && after->user == options.user);
       check(
         after->application_name == (mode == "reset_success" ? "new-reset-configuration" : options.application_name));
@@ -311,16 +311,16 @@ int main(int argc, char **argv)
       auto connection = pg::BlockingConnection::connect(options, report);
       if (mode.starts_with("reset")) {
         check(connection.has_value());
-        auto before = connection->configuration();
+        auto before = connection->advanced().configuration();
         check(before.has_value() && before->user == options.user);
         auto reset_options = options;
         reset_options.application_name = "new-reset-configuration";
         if (mode == "reset_fail") {
           reset_options.user = "fail";
         }
-        auto reset = connection->reset(std::move(reset_options), report);
+        auto reset = connection->advanced().reset(std::move(reset_options), report);
         verify(report, mode == "reset_fail" ? "sql" : "reset_success", reset ? std::error_code{} : reset.error());
-        auto after = connection->configuration();
+        auto after = connection->advanced().configuration();
         check(after.has_value() && after->user == options.user);
         check(
           after->application_name == (mode == "reset_success" ? "new-reset-configuration" : options.application_name));

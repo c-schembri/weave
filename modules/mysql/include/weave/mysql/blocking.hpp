@@ -20,6 +20,8 @@ class BlockingConnection {
 public:
   /// Copy/move configuration now and complete connection setup before returning.
   static Result<BlockingConnection> connect(Options options);
+  /// Connect with a URL, with the same rules as mysql::connect(url).
+  static Result<BlockingConnection> connect(db::ConnectionUrl url);
   BlockingConnection(BlockingConnection &&) noexcept;
   BlockingConnection(const BlockingConnection &) = delete;
   ~BlockingConnection();

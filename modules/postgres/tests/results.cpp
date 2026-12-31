@@ -63,7 +63,7 @@ static weave::Task<void> typed_queries(pg::Connection &connection, pg::Options &
   std::string name = "Ada";
   auto query = connection.query_one<Account>("ACCOUNT", 42, std::string_view(name), true, nullptr);
   name.clear();
-  auto blocked = co_await weave::as_result(connection.reset(options));
+  auto blocked = co_await weave::as_result(connection.advanced().reset(options));
   check(!blocked && blocked.error() == pg::Error::busy);
   auto account = co_await std::move(query);
   check(account.name == "Ada" && account.id == 42);
@@ -89,22 +89,22 @@ static weave::Task<void> exercise(weave::Context &ctx, pg::Options options, std:
     co_await connection.disconnect();
     co_return;
   }
-  auto invalid = co_await weave::as_result(connection.query_outcomes(std::string{"bad\0sql", 7}));
+  auto invalid = co_await weave::as_result(connection.advanced().query_outcomes(std::string{"bad\0sql", 7}));
   check(!invalid && invalid.error() == std::errc::invalid_argument && connection.open());
   {
-    auto deferred = connection.query_outcomes("must_not_send");
-    auto blocked = co_await weave::as_result(connection.reset(options));
+    auto deferred = connection.advanced().query_outcomes("must_not_send");
+    auto blocked = co_await weave::as_result(connection.advanced().reset(options));
     check(!blocked && blocked.error() == pg::Error::busy && connection.open());
   }
   {
-    auto pipeline = connection.pipeline();
+    auto pipeline = connection.advanced().pipeline();
     check(pipeline.has_value());
-    auto blocked = co_await weave::as_result(connection.query_outcomes("must_not_send"));
+    auto blocked = co_await weave::as_result(connection.advanced().query_outcomes("must_not_send"));
     check(!blocked && blocked.error() == pg::Error::busy);
     check(pipeline->finish().has_value());
   }
   if (mode.starts_with("extended")) {
-    auto result = co_await weave::as_result(connection.execute_outcome("PROBE"));
+    auto result = co_await weave::as_result(connection.advanced().execute_outcome("PROBE"));
     if (mode == "extended_error") {
       check(result && !result->result && result->error.sqlstate() == "22012" && connection.open());
       check(pg::status_name(*result) == "sql_error");
@@ -119,7 +119,7 @@ static weave::Task<void> exercise(weave::Context &ctx, pg::Options options, std:
   }
   if (mode == "cancel") {
     weave::Channel<int> markers{1};
-    check(connection
+    check(connection.advanced()
         .on_notice([&](const pg::Diagnostic &notice) noexcept {
           if (notice.message() == "PENDING") {
             int marker = 1;
@@ -128,7 +128,7 @@ static weave::Task<void> exercise(weave::Context &ctx, pg::Options options, std:
         })
         .has_value());
     weave::CancelSource cancellation;
-    auto job = ctx.spawn(connection.query_outcomes("PROBE"), {.cancel = cancellation.token()});
+    auto job = ctx.spawn(connection.advanced().query_outcomes("PROBE"), {.cancel = cancellation.token()});
     check(job.has_value());
     check(co_await markers.receive() == 1);
     while (ctx.metrics().submitted == ctx.metrics().completed) {
@@ -142,7 +142,7 @@ static weave::Task<void> exercise(weave::Context &ctx, pg::Options options, std:
     check(ctx.metrics().submitted == ctx.metrics().completed);
     co_return;
   }
-  auto result = co_await weave::as_result(connection.query_outcomes("PROBE"));
+  auto result = co_await weave::as_result(connection.advanced().query_outcomes("PROBE"));
   if (mode != "normal") {
     check(!result && !connection.open());
     if (mode == "oversized" || mode == "retained_resource") {
@@ -167,7 +167,7 @@ static weave::Task<void> exercise(weave::Context &ctx, pg::Options options, std:
   check(result.has_value());
   outcomes(*result);
   auto retained = *result;
-  auto reusable = co_await connection.query_outcomes("NOOP");
+  auto reusable = co_await connection.advanced().query_outcomes("NOOP");
   check(reusable.size() == 1 && reusable[0].result->kind == pg::ResultKind::command);
   check(connection.last_error().fields.empty());
   co_await connection.disconnect();
@@ -188,10 +188,10 @@ int main(int argc, char **argv)
   if (mode == "blocking") {
     auto connection = pg::BlockingConnection::connect(options);
     check(connection.has_value());
-    auto results = connection->query_outcomes("PROBE");
+    auto results = connection->advanced().query_outcomes("PROBE");
     check(results.has_value());
     outcomes(*results);
-    check(connection->query_outcomes("NOOP").has_value());
+    check(connection->advanced().query_outcomes("NOOP").has_value());
     check(connection->disconnect().has_value());
     outcomes(*results);
   }

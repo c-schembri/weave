@@ -108,11 +108,11 @@ static pg::EventHandler handler(std::shared_ptr<State> state, unsigned index)
       check(event.connection && event.result && !event.source && event.source_data && *event.source_data);
       check(event.result == state->target && !event.data);
       shape(*event.result);
-      auto nested = event.connection->attach_events(*state->target);
+      auto nested = event.connection->advanced().attach_events(*state->target);
       check(!nested && nested.error() == pg::Error::busy);
       if (state->other && state->other != event.connection) {
         auto unobserved = make_result();
-        auto blocked = state->other->attach_events(unobserved);
+        auto blocked = state->other->advanced().attach_events(unobserved);
         check(!blocked && blocked.error() == pg::Error::busy);
         check(!unobserved.event_data(state->ids[0]));
       }
@@ -145,9 +145,9 @@ static weave::Task<pg::ResultSet> attach(pg::Options options, std::shared_ptr<St
   auto connection = co_await pg::connect(options);
   auto result = make_result();
   state->target = &result;
-  check(bool(connection.attach_events(result)) && state->owners == 0 && state->data == 0);
+  check(bool(connection.advanced().attach_events(result)) && state->owners == 0 && state->data == 0);
   for (unsigned index = 0; index < 3; ++index) {
-    auto id = connection.on_event("owner-" + std::to_string(index), handler(state, index));
+    auto id = connection.advanced().on_event("owner-" + std::to_string(index), handler(state, index));
     check(bool(id));
     state->ids[index] = *id;
   }
@@ -156,17 +156,17 @@ static weave::Task<pg::ResultSet> attach(pg::Options options, std::shared_ptr<St
   state->zero_error = true;
   {
     auto deferred = connection.query("HOLD");
-    auto attached = connection.attach_events(result);
+    auto attached = connection.advanced().attach_events(result);
     check(!attached && attached.error() == pg::Error::busy && state->created[0] == 0);
   }
   {
-    auto pipeline = connection.pipeline();
+    auto pipeline = connection.advanced().pipeline();
     check(bool(pipeline));
-    auto attached = connection.attach_events(result);
+    auto attached = connection.advanced().attach_events(result);
     check(!attached && attached.error() == pg::Error::busy);
   }
   auto moved = std::move(connection);
-  auto attached = moved.attach_events(result);
+  auto attached = moved.advanced().attach_events(result);
   check(!attached && attached.error() == std::error_code{});
   state->zero_error = false;
   auto saved = result.event_data(state->ids[2]);
@@ -175,24 +175,24 @@ static weave::Task<pg::ResultSet> attach(pg::Options options, std::shared_ptr<St
   check(state->created[0] == 1 && state->created[1] == 1 && state->created[2] == 1 && state->data == 4);
   check(!result.event_data(state->ids[0]) && !result.event_data(state->ids[1]));
   check(bool(result.event_data(state->ids[2])));
-  auto repeated = moved.attach_events(result);
+  auto repeated = moved.advanced().attach_events(result);
   check(!repeated && repeated.error() == std::errc::permission_denied);
   auto empty = result.event_data(state->ids[2]);
   check(empty && !*empty);
   check(bool(result.set_event_data(state->ids[2], std::move(*saved))));
   check(state->created[0] == 2 && state->created[1] == 2 && state->created[2] == 1 && state->data == 4);
   state->reject[0] = false;
-  auto partial = moved.attach_events(result);
+  auto partial = moved.advanced().attach_events(result);
   check(!partial && partial.error() == std::errc::io_error && state->data == 5);
   state->reject[1] = false;
-  check(bool(moved.attach_events(result)) && state->data == 6);
+  check(bool(moved.advanced().attach_events(result)) && state->data == 6);
   auto counts = std::array{state->created[0].load(), state->created[1].load(), state->created[2].load()};
-  check(bool(moved.attach_events(result)));
+  check(bool(moved.advanced().attach_events(result)));
   for (unsigned index = 0; index < 3; ++index) {
     check(state->created[index] == counts[index]);
   }
 
-  co_await moved.reset(options);
+  co_await moved.advanced().reset(options);
   check(std::static_pointer_cast<Data>(*result.event_data(state->ids[0]))->value == 100);
   const std::array kinds{
     pg::ResultKind::uninitialized,
@@ -206,7 +206,7 @@ static weave::Task<pg::ResultSet> attach(pg::Options options, std::shared_ptr<St
     auto next = result.copy({.observers = false});
     next.kind = kind;
     state->target = &next;
-    check(bool(moved.attach_events(next)) && next.kind == kind);
+    check(bool(moved.advanced().attach_events(next)) && next.kind == kind);
     check(std::static_pointer_cast<Data>(*next.event_data(state->ids[0]))->value == 101);
     auto copy = next;
     check(copy.kind == kind && copy.event_data(state->ids[0]));
@@ -214,18 +214,18 @@ static weave::Task<pg::ResultSet> attach(pg::Options options, std::shared_ptr<St
   state->target = &result;
   auto other = co_await pg::connect(options);
   state->other = &moved;
-  auto foreign = other.on_event("foreign", handler(state, 3));
+  auto foreign = other.advanced().on_event("foreign", handler(state, 3));
   check(bool(foreign));
   state->ids[3] = *foreign;
-  check(bool(other.attach_events(result)) && result.event_data(*foreign));
-  check(bool(moved.attach_events(result)) && bool(other.attach_events(result)));
+  check(bool(other.advanced().attach_events(result)) && result.event_data(*foreign));
+  check(bool(moved.advanced().attach_events(result)) && bool(other.advanced().attach_events(result)));
   check(state->created[3] == 1);
   state->other = nullptr;
   check(bool(moved.close()));
   {
     auto closed_result = make_result();
     state->target = &closed_result;
-    check(bool(moved.attach_events(closed_result)) && !moved.open());
+    check(bool(moved.advanced().attach_events(closed_result)) && !moved.open());
     shape(closed_result);
   }
   state->target = nullptr;
@@ -266,21 +266,21 @@ static void blocking(pg::Options options)
     check(bool(connection));
     auto result = make_result();
     state->target = &result;
-    auto key = connection->on_event("blocking", handler(state, 0));
+    auto key = connection->advanced().on_event("blocking", handler(state, 0));
     check(bool(key));
     state->reject[0] = true;
     state->zero_error = true;
-    auto rejected = connection->attach_events(result);
+    auto rejected = connection->advanced().attach_events(result);
     check(!rejected && rejected.error() == std::error_code{} && state->data == 1);
     state->reject[0] = false;
     state->zero_error = false;
-    check(bool(connection->attach_events(result)) && result.event_data(*key));
-    check(bool(connection->attach_events(result)) && state->created[0] == 2);
-    check(bool(connection->reset(options)));
+    check(bool(connection->advanced().attach_events(result)) && result.event_data(*key));
+    check(bool(connection->advanced().attach_events(result)) && state->created[0] == 2);
+    check(bool(connection->advanced().reset(options)));
     check(bool(connection->close()));
     auto next = make_result();
     state->target = &next;
-    check(bool(connection->attach_events(next)) && next.event_data(*key));
+    check(bool(connection->advanced().attach_events(next)) && next.event_data(*key));
     check(std::static_pointer_cast<Data>(*next.event_data(*key))->value == 101);
     state->target = nullptr;
   }

@@ -301,6 +301,56 @@ TEST_CASE("Redis pool bounds admission, drains wait cancellation and wakes waite
   run(capacity(true));
 }
 
+static weave::Task<void> direct()
+{
+  auto listener = co_await weave::tcp::listen("127.0.0.1", 0);
+
+  auto server = [&]() -> weave::Task<void> {
+    auto socket = co_await listener.accept();
+    Peer peer{socket};
+    co_await peer.expect({"SET", "key", "value"});
+    co_await peer.send("+OK\r\n");
+    // Typed commands leave nothing to reset.
+    co_await peer.expect({"GET", "key"});
+    co_await peer.send("$5\r\nvalue\r\n");
+    co_await peer.expect({"INCRBY", "key", "1"});
+    co_await peer.send("-ERR not an integer\r\n");
+    co_await peer.expect({"SELECT", "9"});
+    co_await peer.send("+OK\r\n");
+    // A raw command might have changed the session.
+    co_await peer.expect({"RESET"});
+    co_await peer.send("+RESET\r\n");
+    co_await peer.expect({"HSET", "hash", "field", "1"});
+    co_await peer.send(":1\r\n");
+    co_await peer.eof();
+  };
+
+  auto client = [&]() -> weave::Task<void> {
+    auto pool = co_await Pool::create(
+      "redis://127.0.0.1:" + std::to_string(listener.local_port()),
+      {.max_connections = 1});
+    std::string key = "key";
+    auto pending = pool.set(key, "value");
+    key = "changed";
+    co_await std::move(pending);
+    CHECK(co_await pool.get("key") == "value");
+    auto failed = co_await weave::as_result(pool.increment("key"));
+    CHECK((!failed && failed.error() == ClientError::server_error));
+    co_await pool.execute({"SELECT", "9"});
+    CHECK(co_await pool.hset("hash", {{"field", "1"}}) == 1);
+    CHECK(pool.stats().created == 1);
+    CHECK(pool.stats().idle == 1);
+    pool.close();
+  };
+
+  co_await weave::when_all(server(), client());
+}
+
+TEST_CASE("Redis pools run commands directly and reset only after raw ones")
+{
+  run(direct());
+}
+
 static weave::Task<void> expiry(bool lifetime)
 {
   auto listener = co_await weave::tcp::listen("127.0.0.1", 0);

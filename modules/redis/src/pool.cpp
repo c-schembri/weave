@@ -3,6 +3,7 @@
 #include <weave/timer.hpp>
 #include <weave/io/detail/context_access.hpp>
 #include <weave/database/detail/pool_admission.hpp>
+#include <weave/database/detail/url.hpp>
 #include "pool_access.hpp"
 
 namespace weave::redis {
@@ -56,6 +57,15 @@ Pool::~Pool()
 Task<Pool> Pool::create(Options options, PoolOptions limits)
 {
   return create_impl(std::move(options), limits);
+}
+
+Task<Pool> Pool::create(db::ConnectionUrl url, PoolOptions limits)
+{
+  auto options = Options::parse(url.text());
+  if (!options) {
+    return db::detail::failed<Pool>(options.error());
+  }
+  return create(std::move(*options), limits);
 }
 
 Task<Pool> Pool::create_impl(Options options, PoolOptions limits)
@@ -195,7 +205,7 @@ Connection *PooledConnection::operator->() const noexcept
   return &**this;
 }
 
-void PooledConnection::return_connection(bool discard) noexcept
+void PooledConnection::return_connection(bool discard, bool dirty) noexcept
 {
   if (!entry_) {
     return;
@@ -208,8 +218,8 @@ void PooledConnection::return_connection(bool discard) noexcept
 
   auto permit = std::move(entry->permit);
   entry->permit.reset();
-  pool->return_entry(entry, !discard && reusable, [](Entry &returned) noexcept {
-    returned.dirty = true;
+  pool->return_entry(entry, !discard && reusable, [dirty](Entry &returned) noexcept {
+    returned.dirty = dirty;
     returned.returned = std::chrono::steady_clock::now();
   });
 

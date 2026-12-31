@@ -26,8 +26,8 @@ static weave::Task<void> check(weave::pg::Options options, bool expected_failure
     co_await weave::fail(connection.error());
   }
 
-  if (connection->authentication_method() != weave::pg::Authentication::scram_sha256 ||
-    connection->protocol_version() != weave::pg::ProtocolVersion::v32) {
+  if (connection->advanced().authentication_method() != weave::pg::Authentication::scram_sha256 ||
+    connection->advanced().protocol_version() != weave::pg::ProtocolVersion::v32) {
     co_await weave::fail(std::errc::bad_message);
   }
 

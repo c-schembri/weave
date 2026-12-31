@@ -21,11 +21,16 @@ cmake --build build/mysql-examples --config Release --parallel 4
 
 The programs are in `build/mysql-examples/modules/mysql/examples/`, or its `Release/` folder on Windows.
 
-They connect as `weave` to `127.0.0.1:3306`, with the password from `MYSQL_PASSWORD`. Pass a different port
-as an argument. The server's certificate must be trusted and valid for `127.0.0.1`. For a private CA:
+They connect to the server in `MYSQL_URL`:
 
 ```sh
-./build/mysql-examples/modules/mysql/examples/mysql_tls /path/to/ca.pem 3306
+export MYSQL_URL="mysql://weave:password@127.0.0.1:3306/shipping"
+```
+
+The server's certificate must be trusted and valid for that host. For a private CA:
+
+```sh
+./build/mysql-examples/modules/mysql/examples/mysql_tls /path/to/ca.pem
 ```
 
 Only the migration example changes tables. It needs a `shipping` database made for it.

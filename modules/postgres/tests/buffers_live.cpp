@@ -36,7 +36,7 @@ static weave::Task<void> primitives(pg::Connection &database)
 {
   const std::array formats{pg::Format::text, pg::Format::binary};
   for (auto format : formats) {
-    auto result = co_await database.execute_borrowed(
+    auto result = co_await database.advanced().execute_borrowed(
       "SELECT 42::bigint AS id, (-32768)::smallint AS rating, 3::integer AS quantity, "
       "1.25::real AS voltage, (-4.5)::double precision AS temperature, "
       "true AS active, 'Ada'::text AS name, NULL::text AS notes",
@@ -83,21 +83,23 @@ static weave::Task<void> primitives(pg::Connection &database)
 
   auto simple = co_await database.query("SELECT 7 AS id");
   check(simple.size() == 1 && simple.front().rows.front().get<int>("id") == 7);
-  auto duplicate = co_await database.execute_borrowed("SELECT 1 AS id, 2 AS id");
+  auto duplicate = co_await database.advanced().execute_borrowed("SELECT 1 AS id, 2 AS id");
   auto ambiguous = duplicate.rows.front()["id"].as<int>();
   check(!ambiguous && ambiguous.error() == pg::DecodeError::ambiguous_column);
 
-  co_await database.start_rows("SELECT 9 AS streamed");
-  auto retained = co_await database.read_row();
+  co_await database.advanced().start_rows("SELECT 9 AS streamed");
+  auto retained = co_await database.advanced().read_row();
   check(retained && retained->get<int>("streamed") == 9);
-  check(!(co_await database.read_row()));
-  co_await database.start_rows("SELECT 10 AS next_stream");
+  check(!(co_await database.advanced().read_row()));
+  co_await database.advanced().start_rows("SELECT 10 AS next_stream");
   check(retained->get<int>("streamed") == 9);
-  auto next = co_await database.read_row();
+  auto next = co_await database.advanced().read_row();
   check(next && next->get<int>("next_stream") == 10);
-  check(!(co_await database.read_row()));
+  check(!(co_await database.advanced().read_row()));
 
-  auto exchange = co_await database.exchange("SELECT g AS value FROM generate_series(1, 3) g", {.chunk_rows = 1});
+  auto exchange = co_await database.advanced().exchange(
+    "SELECT g AS value FROM generate_series(1, 3) g",
+    {.chunk_rows = 1});
   int rows = 0;
   while (auto event = co_await exchange.next()) {
     if (auto *result = std::get_if<pg::ResultSet>(&*event)) {
@@ -121,39 +123,39 @@ static weave::Task<void> exercise(pg::Options options)
     pg::ParameterView{.type = 25}};
   const std::string_view sql = "SELECT octet_length($1::text), $2::bytea, $3::text";
   const std::array<weave::u32, 3> types{25, 17, 25};
-  auto deferred = database.execute_borrowed(sql, parameters, pg::Format::binary);
-  auto reset = co_await weave::as_result(database.reset(options));
+  auto deferred = database.advanced().execute_borrowed(sql, parameters, pg::Format::binary);
+  auto reset = co_await weave::as_result(database.advanced().reset(options));
   check(!reset && reset.error() == pg::Error::busy);
   auto result = co_await std::move(deferred);
   check(result.rows[0][0].binary_integer<int>() == 4096);
   check(result.rows[0][1].bytes() == std::string_view{bytes.data(), bytes.size()});
   check(result.rows[0][2].is_null());
-  co_await database.prepare_borrowed("borrowed", sql, types);
-  result = co_await database.execute_prepared_borrowed("borrowed", parameters, pg::Format::binary);
+  co_await database.advanced().prepare_borrowed("borrowed", sql, types);
+  result = co_await database.advanced().execute_prepared_borrowed("borrowed", parameters, pg::Format::binary);
   check(result.rows[0][0].binary_integer<int>() == 4096);
-  auto outcome = co_await database.execute_prepared_outcome_borrowed("borrowed", parameters);
+  auto outcome = co_await database.advanced().execute_prepared_outcome_borrowed("borrowed", parameters);
   check(outcome.result && outcome.result->rows[0][0].integer<int>() == 4096);
-  outcome = co_await database.execute_outcome_borrowed("SELECT 1/0");
+  outcome = co_await database.advanced().execute_outcome_borrowed("SELECT 1/0");
   check(outcome.error.sqlstate() == "22012" && database.open());
-  result = co_await database.execute_borrowed("SELECT 42");
+  result = co_await database.advanced().execute_borrowed("SELECT 42");
   check(result.rows[0][0].integer<int>() == 42);
-  auto invalid = co_await weave::as_result(database.execute_borrowed(std::string_view{"SELECT\0", 7}));
+  auto invalid = co_await weave::as_result(database.advanced().execute_borrowed(std::string_view{"SELECT\0", 7}));
   check(!invalid && invalid.error() == std::errc::invalid_argument && database.open());
 
-  co_await database.start_copy("COPY (SELECT repeat('x', 20) FROM generate_series(1, 3)) TO STDOUT");
+  co_await database.advanced().start_copy("COPY (SELECT repeat('x', 20) FROM generate_series(1, 3)) TO STDOUT");
   std::array<std::byte, 3> buffer;
-  auto empty = co_await weave::as_result(database.read_copy(std::span<std::byte>{}));
+  auto empty = co_await weave::as_result(database.advanced().read_copy(std::span<std::byte>{}));
   check(!empty && empty.error() == std::errc::invalid_argument && database.open());
-  auto chunk = co_await database.read_copy(buffer);
+  auto chunk = co_await database.advanced().read_copy(buffer);
   check(chunk && chunk->size == 3 && !chunk->end_of_message);
-  auto replacement = database.on_trace({});
+  auto replacement = database.advanced().on_trace({});
   check(!replacement);
   check(replacement.error() == pg::Error::busy);
-  auto owning = co_await weave::as_result(database.read_copy());
+  auto owning = co_await weave::as_result(database.advanced().read_copy());
   check(!owning && owning.error() == pg::Error::busy && database.open());
   std::string message(reinterpret_cast<const char *>(buffer.data()), chunk->size);
   std::size_t messages = 0;
-  while (auto read = co_await database.read_copy(buffer)) {
+  while (auto read = co_await database.advanced().read_copy(buffer)) {
     message.append(reinterpret_cast<const char *>(buffer.data()), read->size);
     if (read->end_of_message) {
       check(message == std::string(20, 'x') + "\n");
@@ -161,10 +163,10 @@ static weave::Task<void> exercise(pg::Options options)
       ++messages;
     }
   }
-  check(messages == 3 && database.copy_result()->command == "COPY 3");
+  check(messages == 3 && database.advanced().copy_result()->command == "COPY 3");
 
   std::vector<std::string> traces;
-  auto observer = database.on_trace(
+  auto observer = database.advanced().on_trace(
     {.handler =
         [&](const pg::TraceMessage &message) noexcept {
           if (message.direction == pg::TraceDirection::backend && message.kind == 'd') {
@@ -175,20 +177,20 @@ static weave::Task<void> exercise(pg::Options options)
       .content = pg::TraceContent::application,
       .payload_bytes = 5});
   check(observer.has_value());
-  co_await database.start_copy("COPY (SELECT repeat('y', 20) FROM generate_series(1, 2)) TO STDOUT");
-  while (co_await database.read_copy(buffer)) {
+  co_await database.advanced().start_copy("COPY (SELECT repeat('y', 20) FROM generate_series(1, 2)) TO STDOUT");
+  while (co_await database.advanced().read_copy(buffer)) {
   }
   check(traces.size() == 2 && traces[0] == "yyyyy" && traces[1] == "yyyyy");
-  check(database.on_trace({}).has_value());
+  check(database.advanced().on_trace({}).has_value());
 
-  co_await database.start_copy("COPY (SELECT 'a' FROM generate_series(1, 2)) TO STDOUT");
-  auto stale = database.read_copy(buffer);
-  while (co_await database.read_copy()) {
+  co_await database.advanced().start_copy("COPY (SELECT 'a' FROM generate_series(1, 2)) TO STDOUT");
+  auto stale = database.advanced().read_copy(buffer);
+  while (co_await database.advanced().read_copy()) {
   }
-  co_await database.start_copy("COPY (SELECT 'b') TO STDOUT");
+  co_await database.advanced().start_copy("COPY (SELECT 'b') TO STDOUT");
   auto rejected = co_await weave::as_result(std::move(stale));
   check(!rejected && rejected.error() == std::errc::invalid_argument && database.open());
-  while (co_await database.read_copy(buffer)) {
+  while (co_await database.advanced().read_copy(buffer)) {
   }
   co_await database.disconnect();
 }
@@ -245,20 +247,20 @@ int main()
   check(blocking.has_value());
   const std::array parameters{pg::ParameterView{.data = "42", .type = 23}};
   const std::array<weave::u32, 1> types{23};
-  auto rows = blocking->execute_borrowed("SELECT $1::int", parameters);
+  auto rows = blocking->advanced().execute_borrowed("SELECT $1::int", parameters);
   check(rows && rows->rows[0][0].integer<int>() == 42);
-  check(blocking->prepare_borrowed("blocking", "SELECT $1::int", types).has_value());
-  rows = blocking->execute_prepared_borrowed("blocking", parameters);
+  check(blocking->advanced().prepare_borrowed("blocking", "SELECT $1::int", types).has_value());
+  rows = blocking->advanced().execute_prepared_borrowed("blocking", parameters);
   check(rows && rows->rows[0][0].integer<int>() == 42);
-  auto outcome = blocking->execute_prepared_outcome_borrowed("blocking", parameters);
+  auto outcome = blocking->advanced().execute_prepared_outcome_borrowed("blocking", parameters);
   check(outcome && outcome->result && outcome->result->rows[0][0].integer<int>() == 42);
-  outcome = blocking->execute_outcome_borrowed("SELECT 1/0");
+  outcome = blocking->advanced().execute_outcome_borrowed("SELECT 1/0");
   check(outcome && outcome->error.sqlstate() == "22012");
-  check(blocking->start_copy("COPY (SELECT repeat('z', 20)) TO STDOUT").has_value());
+  check(blocking->advanced().start_copy("COPY (SELECT repeat('z', 20)) TO STDOUT").has_value());
   std::array<std::byte, 3> buffer;
   std::string text;
   for (;;) {
-    auto received = blocking->read_copy(buffer);
+    auto received = blocking->advanced().read_copy(buffer);
     check(received.has_value());
     if (!*received) {
       break;

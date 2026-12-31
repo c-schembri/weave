@@ -7,6 +7,8 @@
 - [Several hosts and health checks](#host-selection-and-liveness)
 - [Cancelling and resetting](#cancellation-and-reset)
 
+`change_password`, `password_verifier`, `cancel_handle` and `reset` are on `db.advanced()`.
+
 ## Configuration
 
 ```cpp
@@ -181,7 +183,7 @@ List several hosts and Weave tries them in order, or shuffled. It connects to th
 ## Cancellation And Reset
 
 ```cpp
-auto cancel = co_await weave::unwrap(database.cancel_handle());
+auto cancel = co_await weave::unwrap(database.advanced().cancel_handle());
 
 // Elsewhere, while a query is running:
 co_await cancel.request();

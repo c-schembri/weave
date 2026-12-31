@@ -121,11 +121,11 @@ static weave::Task<void> local_client(std::string host, pg::ProtocolVersion vers
   options.required_peer_user = geteuid();
 #endif
   auto connection = co_await pg::connect(std::move(options));
-  CHECK(connection.protocol_version() == version);
+  CHECK(connection.advanced().protocol_version() == version);
   auto results = co_await connection.query("SELECT 42");
   CHECK(results.size() == 1);
   CHECK(results.front().rows.front().front().integer<int>() == 42);
-  auto handle = connection.cancel_handle();
+  auto handle = connection.advanced().cancel_handle();
   if (!handle) {
     co_await weave::fail(handle.error());
   }

@@ -1,23 +1,9 @@
 #include <weave>
 #include <cstdlib>
-#include <string_view>
 
-int main(int argc, char **argv)
+int main()
 {
-  auto port = weave::parse_port(argc >= 2 ? argv[1] : "6379");
-  const bool plaintext = argc == 3 && std::string_view{argv[2]} == "--plaintext";
-  if (!port || argc > 3 || (argc == 3 && !plaintext)) {
-    WEAVE_LOG_ERROR("Usage: redis_batch [port] [--plaintext]");
-    return EXIT_FAILURE;
-  }
-
-  weave::redis::Options options{.port = *port, .plaintext = plaintext, .protocol = weave::redis::Protocol::resp3};
-  options.password = std::getenv("REDIS_PASSWORD");
-  if (const auto *user = std::getenv("REDIS_USER")) {
-    options.user = user;
-  }
-
-  auto db = weave::redis::BlockingConnection::connect(std::move(options));
+  auto db = weave::redis::BlockingConnection::connect(std::getenv("REDIS_URL"));
   if (!db) {
     return weave::report_error(db);
   }

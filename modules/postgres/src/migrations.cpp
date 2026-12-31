@@ -52,7 +52,7 @@ class Compiler {
       error_ = invalid();
       return {};
     }
-    auto escaped = connection_.escape_identifier(name);
+    auto escaped = connection_.advanced().escape_identifier(name);
     if (!escaped) {
       error_ = escaped.error();
       return {};
@@ -76,7 +76,7 @@ class Compiler {
         if constexpr (std::same_as<T, std::monostate>) {
           return {};
         } else if constexpr (std::same_as<T, std::string>) {
-          auto escaped = connection_.escape_literal(input);
+          auto escaped = connection_.advanced().escape_literal(input);
           if (!escaped) {
             error_ = escaped.error();
             return {};
@@ -467,10 +467,10 @@ Task<void> command(RunState &state, std::string sql, std::vector<Parameter> para
 Result<void> validate_session(RunState &state)
 {
   if (!state.connection.open() || state.connection.transaction() != Transaction::idle ||
-    state.connection.pipeline_status() != PipelineStatus::off) {
+    state.connection.advanced().pipeline_status() != PipelineStatus::off) {
     return std::unexpected(db::make_error_code(MigrationError::invalid_session));
   }
-  auto encoding = state.connection.client_encoding();
+  auto encoding = state.connection.advanced().client_encoding();
   if (!encoding || *encoding != Encoding::utf8) {
     return std::unexpected(db::make_error_code(MigrationError::unsupported));
   }

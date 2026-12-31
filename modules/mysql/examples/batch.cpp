@@ -2,9 +2,9 @@
 #include <cstdlib>
 #include <vector>
 
-static weave::Task<void> query(weave::u16 port)
+static weave::Task<void> query()
 {
-  auto db = co_await weave::mysql::connect({.port = port, .user = "weave", .password = std::getenv("MYSQL_PASSWORD")});
+  auto db = co_await weave::mysql::connect(std::getenv("MYSQL_URL"));
   std::vector<weave::mysql::Command> commands{
     {.sql = "SELECT 1 AS id"},
     {.sql = "SELECT * FROM information_schema.weave_example_missing_table"},
@@ -23,13 +23,7 @@ static weave::Task<void> query(weave::u16 port)
   co_await db.disconnect();
 }
 
-int main(int argc, char **argv)
+int main()
 {
-  auto port = weave::parse_port(argc == 2 ? argv[1] : "3306");
-  if (argc > 2 || !port) {
-    WEAVE_LOG_ERROR("Usage: mysql_batch [port]");
-    return EXIT_FAILURE;
-  }
-
-  return weave::run_main(query(*port));
+  return weave::run_main(query());
 }

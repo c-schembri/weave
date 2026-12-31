@@ -1,6 +1,6 @@
 # Sentinel
 
-`redis_sentinel [sentinel-port] [service] [--plaintext]` ([source](main.cpp)) finds the primary server, then
+`redis_sentinel [service]` ([source](main.cpp)) finds the primary server, then
 writes and reads a key.
 
-Sentinel and the data server have separate logins. See the [Sentinel guide](../../docs/sentinel.md).
+Reads `REDIS_SENTINEL_URL`, such as `redis://localhost:26379`, for Sentinel and `REDIS_URL` for the data server, which has its own login. See the [Sentinel guide](../../docs/sentinel.md).

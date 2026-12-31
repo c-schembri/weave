@@ -28,20 +28,20 @@ static weave::Task<void> exercise(pg::Options options)
   std::string search_path;
   {
     auto database = co_await pool.acquire();
-    process = database->backend_process();
+    process = database->advanced().backend_process();
     auto settings = co_await database->query("SHOW search_path");
     search_path = settings.front().rows.front().front().bytes();
     co_await database->query(
       "CREATE TEMP TABLE pool_leak(x int); PREPARE pool_statement AS SELECT 1; "
       "LISTEN pool_channel; SELECT pg_advisory_lock(42); SET search_path=pg_catalog");
-    co_await database->set_client_encoding(pg::Encoding::sql_ascii);
+    co_await database->advanced().set_client_encoding(pg::Encoding::sql_ascii);
     co_await database->query("BEGIN; INSERT INTO pool_leak VALUES (42)");
   }
 
   {
     auto database = co_await pool.acquire();
-    check(database->backend_process() == process && database->transaction() == pg::Transaction::idle);
-    check(database->client_encoding() == pg::Encoding::utf8);
+    check(database->advanced().backend_process() == process && database->transaction() == pg::Transaction::idle);
+    check(database->advanced().client_encoding() == pg::Encoding::utf8);
     auto restored = co_await database->query("SHOW search_path");
     check(restored.front().rows.front().front().bytes() == search_path);
     auto clean = co_await database->query(
@@ -60,12 +60,12 @@ static weave::Task<void> exercise(pg::Options options)
 
   {
     auto database = co_await pool.acquire();
-    check(database->transaction() == pg::Transaction::idle && database->backend_process() == process);
+    check(database->transaction() == pg::Transaction::idle && database->advanced().backend_process() == process);
     co_await database->disconnect();
   }
   {
     auto database = co_await pool.acquire();
-    check(database->backend_process() != process && pool.stats().created == 2);
+    check(database->advanced().backend_process() != process && pool.stats().created == 2);
     auto result = co_await database->query("SELECT 42");
     check(result.front().rows.front().front().bytes() == "42");
   }

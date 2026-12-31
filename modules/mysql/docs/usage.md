@@ -2,12 +2,25 @@
 
 Start with the [overview](../README.md) and the [examples](../examples/README.md).
 
-- [Queries](#queries), [parameters](#parameters) and [transactions](#transactions)
+- [Connecting](#connecting), [queries](#queries), [parameters](#parameters) and [transactions](#transactions)
 - [Reading rows](#reading-rows) and [streaming](#streaming)
 - [Pooling](#pooling) and [blocking use](#blocking-use)
 - [Security](#security), [errors and cancellation](#errors-and-cancellation)
 - [Not supported](#not-supported)
 - [Testing](#test-against-a-server) and [benchmarks](#benchmarks)
+
+## Connecting
+
+```cpp
+auto db = co_await weave::mysql::connect("mysql://app:secret@db.example:3306/shipping");
+```
+
+`Pool::create` and `BlockingConnection::connect` take the same URLs. For more settings, fill in `Options`, or start
+from `Options::parse(url)`.
+
+- TLS is on and verified. Add `?ssl-mode=disabled` to turn it off. No other option is accepted.
+- Percent-encode special characters in the user name, password and database: `@` is `%40`, `/` is `%2F`.
+- `connect(std::getenv("MYSQL_URL"))` fails with an error if the variable isn't set.
 
 ## Queries
 
@@ -101,10 +114,17 @@ co_await stream.finish();
 ## Pooling
 
 ```cpp
-auto pool = co_await weave::mysql::Pool::create(options, {.max_connections = 8});
-auto db = co_await pool.acquire();
-auto result = co_await db->execute("SELECT 42 AS id");
+auto pool = co_await weave::mysql::Pool::create(url, {.max_connections = 8});
+auto shipments = co_await pool.query_all<Shipment>("SELECT id, recipient FROM shipments WHERE id > ?", id);
+co_await weave::mysql::transaction(pool, [&](weave::mysql::Connection &tx) {
+  return tx.execute("DELETE FROM shipments WHERE id = ?", id);
+});
 ```
+
+- A pool has `execute`, `query_one`, `query_optional`, `query_all` and `scalar`. Each borrows a connection and
+  returns it, so two calls may use different sessions.
+- For streams, `last_failure()` or several statements on one session, borrow one yourself:
+  `auto db = co_await pool.acquire()`, then `db->execute(...)`.
 
 - The session is reset before it is used again. Transactions, temporary tables, variables and locks don't
   carry over.

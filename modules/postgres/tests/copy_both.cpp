@@ -138,17 +138,17 @@ static weave::Task<void> duplex_send(pg::Connection &connection)
 {
   wire::Bytes bytes(1024 * 1024, std::byte{'y'});
   co_await weave::when_all(
-    connection.write_copy(bytes),
-    connection.write_copy(bytes),
-    connection.write_copy(bytes),
-    connection.write_copy(bytes));
-  co_await connection.finish_copy_send();
+    connection.advanced().write_copy(bytes),
+    connection.advanced().write_copy(bytes),
+    connection.advanced().write_copy(bytes),
+    connection.advanced().write_copy(bytes));
+  co_await connection.advanced().finish_copy_send();
 }
 
 static weave::Task<void> duplex_read(pg::Connection &connection)
 {
   std::size_t bytes = 0;
-  while (auto data = co_await connection.read_copy()) {
+  while (auto data = co_await connection.advanced().read_copy()) {
     bytes += data->size();
   }
   CHECK(bytes == 4 * 1024 * 1024);
@@ -157,14 +157,14 @@ static weave::Task<void> duplex_read(pg::Connection &connection)
 static weave::Task<void> duplex_client(weave::u16 port)
 {
   auto connection = co_await pg::connect({.host = "127.0.0.1", .port = port, .user = "test", .plaintext = true});
-  auto format = co_await connection.start_copy("START_REPLICATION");
+  auto format = co_await connection.advanced().start_copy("START_REPLICATION");
   CHECK(format.direction == pg::CopyDirection::both);
   {
-    auto deferred = connection.finish_copy_send();
+    auto deferred = connection.advanced().finish_copy_send();
     pg::Options options;
     options.user = "test";
     options.plaintext = true;
-    auto reset = co_await weave::as_result(connection.reset(options));
+    auto reset = co_await weave::as_result(connection.advanced().reset(options));
     CHECK_FALSE(reset);
     CHECK(reset.error() == pg::make_error_code(pg::Error::busy));
     auto finish = co_await weave::as_result(connection.disconnect());
@@ -172,8 +172,8 @@ static weave::Task<void> duplex_client(weave::u16 port)
     CHECK(finish.error() == pg::make_error_code(pg::Error::busy));
   }
   co_await weave::when_all(duplex_send(connection), duplex_read(connection));
-  co_await connection.end_copy();
-  CHECK(connection.copy_results()->size() == 2);
+  co_await connection.advanced().end_copy();
+  CHECK(connection.advanced().copy_results()->size() == 2);
   co_await connection.disconnect();
 }
 
@@ -257,31 +257,31 @@ static weave::Task<void> probe_backend(weave::TcpListener &listener, CopyProbe m
 static weave::Task<void> probe_client(weave::u16 port, CopyProbe mode)
 {
   auto connection = co_await pg::connect({.host = "127.0.0.1", .port = port, .user = "test", .plaintext = true});
-  auto started = co_await weave::as_result(connection.start_copy("START_REPLICATION"));
+  auto started = co_await weave::as_result(connection.advanced().start_copy("START_REPLICATION"));
   if (mode == CopyProbe::malformed) {
     CHECK_FALSE(started);
     CHECK(started.error() == pg::make_error_code(pg::Error::protocol));
   } else if (mode == CopyProbe::deadline) {
-    auto read = co_await weave::as_result(weave::timeout(10ms, connection.read_copy()));
+    auto read = co_await weave::as_result(weave::timeout(10ms, connection.advanced().read_copy()));
     CHECK_FALSE(read);
     CHECK(read.error() == std::errc::timed_out);
   } else if (mode == CopyProbe::error) {
-    auto read = co_await weave::as_result(connection.read_copy());
+    auto read = co_await weave::as_result(connection.advanced().read_copy());
     CHECK_FALSE(read);
     CHECK(pg::sqlstate(read.error()) == "XX000");
     CHECK(connection.last_error().message() == "failed stream");
   } else {
-    CHECK_FALSE(co_await connection.read_copy());
-    CHECK_FALSE(connection.copy_results());
+    CHECK_FALSE(co_await connection.advanced().read_copy());
+    CHECK_FALSE(connection.advanced().copy_results());
     if (mode == CopyProbe::after_done) {
       std::array data{std::byte{'x'}};
-      co_await connection.write_copy(data);
+      co_await connection.advanced().write_copy(data);
     }
-    auto completed = co_await weave::as_result(connection.end_copy());
+    auto completed = co_await weave::as_result(connection.advanced().end_copy());
     if (mode == CopyProbe::timeline) {
       CHECK(completed.has_value());
-      CHECK(connection.copy_results()->size() == 2);
-      CHECK(connection.copy_results()->front().rows.front().front().bytes() == "42");
+      CHECK(connection.advanced().copy_results()->size() == 2);
+      CHECK(connection.advanced().copy_results()->front().rows.front().front().bytes() == "42");
       co_await connection.disconnect();
       co_return;
     }

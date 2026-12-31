@@ -6,17 +6,17 @@ A native Redis client. It doesn't use hiredis or need a Runtime. Include `<weave
 ```cpp
 #include <weave>
 
-weave::Task<void> example(weave::redis::Options options)
+weave::Task<void> example()
 {
-  auto db = co_await weave::redis::connect(std::move(options));
+  auto db = co_await weave::redis::connect("rediss://app:secret@cache.example");
   co_await db.set("recipient", "Ada");
   auto recipient = co_await db.get("recipient"); // Empty if the key doesn't exist.
   co_await db.disconnect();
 }
 ```
 
-- **TLS is required and verified by default.** Set `plaintext = true` for a server without TLS. Passwords
-  are never sent that way.
+- **`rediss://` uses TLS and verifies it.** `redis://` doesn't, and refuses to send a password. `Options` uses TLS
+  unless you set `plaintext = true`.
 - A connection runs one operation at a time.
 - Nothing is retried for you.
 

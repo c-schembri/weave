@@ -19,12 +19,15 @@ Start with the [overview](../README.md) and the [examples](../examples/README.md
 | `execute` | One statement with parameters |
 | `query` | SQL without parameters, including several statements |
 | `prepare`, `execute_prepared` | Statements you run often |
+| `stream` | [Big results, row by row](#streaming-and-copy) |
 | `batch` | Several commands in one trip |
-| `pipeline` | Full control over [grouped commands](advanced.md#pipelines) |
-| `call_function` | PostgreSQL's old function-call protocol |
+
+Everything else is on `db.advanced()`: [pipelines](advanced.md#pipelines), [COPY](#streaming-and-copy),
+[borrowed inputs](#borrowed-inputs), cancel handles, encodings and connection details. It is the same connection, so
+the same rules apply.
 
 An SQL error fails the Task. To get it as a value instead, use `query_outcomes`, `execute_outcome` or
-`execute_prepared_outcome`. Lost connections still fail the Task.
+`execute_prepared_outcome` there. Lost connections still fail the Task.
 
 `query` stops at the first statement that fails.
 
@@ -58,13 +61,14 @@ auto total = co_await weave::pg::transaction(
 - After a failure, `last_error()` still has the server's message for it.
 - Ignoring an SQL error inside the function doesn't help: PostgreSQL refuses to commit, so the transaction
   rolls back and fails.
+- `transaction(pool, body)` borrows a connection from a [pool](#pooling) for it.
 - Transactions don't nest, and aren't retried after a deadlock or serialization failure.
 - If rolling back fails, the connection closes. The server then rolls back by itself.
 - If the connection is lost during the commit, you can't tell whether it happened.
 
 ## Borrowed Inputs
 
-Normal calls copy your SQL and parameters. To avoid that in hot paths, use the `_borrowed` methods:
+Normal calls copy your SQL and parameters. To avoid that in hot paths, use the `_borrowed` methods on `db.advanced()`:
 
 ```cpp
 const std::array parameters{
@@ -83,19 +87,23 @@ the [example](../examples/queries/borrowed.cpp).
 ## Pooling
 
 ```cpp
-weave::Task<void> example(weave::pg::Options options)
+auto pool = co_await weave::pg::Pool::create("postgresql://app@db.example/app", {.max_connections = 16});
+auto shipments = co_await pool.query_all<Shipment>("SELECT id, recipient FROM shipments WHERE id > $1", id);
+co_await weave::pg::transaction(pool, [&](weave::pg::Connection &tx) {
+  return tx.execute("DELETE FROM shipments WHERE id = $1", id);
+});
+```
+
+A pool has `execute`, `query_one`, `query_optional`, `query_all` and `scalar`. Each borrows a connection and returns
+it, so two calls may use different sessions. For streams, `last_error()` or several statements on one session, borrow
+one yourself:
+
+```cpp
 {
-  auto pool = co_await weave::pg::Pool::create(
-    std::move(options),
-    {.max_connections = 16, .min_connections = 2});
-
-  {
-    auto database = co_await pool.acquire();
-    auto result = co_await database->execute("SELECT 42");
-  } // The connection goes back to the pool here.
-
-  pool.close();
-}
+  auto database = co_await pool.acquire();
+  co_await database->execute("SET search_path = shipping");
+  auto count = co_await database->scalar<weave::i64>("SELECT count(*) FROM shipments");
+} // The connection goes back to the pool here.
 ```
 
 | `PoolOptions` | Default | Meaning |
@@ -138,18 +146,17 @@ while (auto row = co_await rows.next()) {
 You can use the connection again after the last row. To stop early, call `finish()`, which skips the rest.
 Dropping an unfinished stream closes the connection.
 
-For SQL with several statements, use `for_each_row`, or `start_rows` and `read_row`. If a `for_each_row`
-callback fails, the connection closes.
+For SQL with several statements, use `start_rows` and `read_row` on `db.advanced()`.
 
-To receive rows in groups, use `exchange(sql, {.chunk_rows = 256})`. See
+To receive rows in groups, use `db.advanced().exchange(sql, {.chunk_rows = 256})`. See
 [mixed exchanges](advanced.md#mixed-exchanges).
 
-`start_copy`, `write_copy`, `read_copy` and `end_copy` run a `COPY`. To read into your own buffer:
+On `db.advanced()`, `start_copy`, `write_copy`, `read_copy` and `end_copy` run a `COPY`. To read into your own buffer:
 
 ```cpp
 std::array<std::byte, 8192> buffer;
 
-while (auto received = co_await database.read_copy(buffer)) {
+while (auto received = co_await database.advanced().read_copy(buffer)) {
   auto bytes = std::span{buffer}.first(received->size);
   // Use the bytes before the next read.
 }
@@ -160,7 +167,7 @@ valid; only `nullopt` means the end.
 
 ## Encoding And Quoting
 
-Text is sent and received as is. `set_client_encoding` changes the session's encoding.
+These are on `db.advanced()`. Text is sent and received as is. `set_client_encoding` changes the session's encoding.
 
 Use parameters rather than building SQL from text. When you can't, for example for a table name,
 `escape_identifier` and `escape_literal` return quoted text. Don't change the encoding before you use it.
@@ -173,7 +180,8 @@ Use parameters rather than building SQL from text. When you can't, for example f
 - **Creating a Task reserves the connection**, even before you await it.
 - **Cancelling a running query closes the connection.** PostgreSQL may still finish it.
 
-To stop a query but keep the connection, use a `CancelHandle`: call `request()`, then keep waiting for the
+To stop a query but keep the connection, use a `CancelHandle` from
+`db.advanced().cancel_handle()`: call `request()`, then keep waiting for the
 query. It may have finished anyway. See
 [cancellation and reset](connections.md#cancellation-and-reset).
 

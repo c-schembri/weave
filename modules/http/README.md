@@ -72,8 +72,9 @@ weave::Task<void> listen()
 
 - Unknown paths return 404, and known paths with the wrong method return 405.
 - Handlers can run at the same time, so protect any data they share.
-- Return a response for errors the client should see. If a handler's Task fails, the client loses its
-  connection or stream instead.
+- Return a response for errors the client should see, or end the handler with one:
+  `co_await weave::fail(http::status_error(404))`.
+- Any other failure in a handler sends a plain 500 and logs the error. The client never sees the reason.
 
 If a route is invalid or registered twice, `serve` fails with that error before it starts listening.
 `router.check()` returns it earlier. `serve` also accepts a single handler instead of a router.
@@ -102,12 +103,8 @@ struct User {
 
 weave::Task<http::Response> create_user(http::Request &request)
 {
-  auto user = http::read_json<User>(request);
-  if (!user) {
-    co_return http::text("Invalid user", 400);
-  }
-
-  co_return co_await weave::unwrap(http::json(*user, 201));
+  auto user = co_await http::unwrap_json<User>(request); // Sends a 400 if the body is invalid.
+  co_return http::json(user, 201);
 }
 ```
 

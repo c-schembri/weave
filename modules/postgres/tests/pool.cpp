@@ -57,7 +57,7 @@ static weave::Task<void> exercise(
   {
     auto second = co_await pool.acquire();
     check(second->transaction() == pg::Transaction::idle);
-    auto reset = co_await weave::as_result(second->reset(options));
+    auto reset = co_await weave::as_result(second->advanced().reset(options));
     check(!reset && reset.error() == std::errc::operation_not_supported);
   }
 

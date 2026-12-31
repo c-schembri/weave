@@ -30,7 +30,6 @@ Sentinel passwords need Redis 5.0.1+, and user names 6.2+. Reading from replicas
 supported.
 
 The [example](../examples/sentinel/README.md) overwrites `weave:example:sentinel:recipient`. It reads
-`REDIS_SENTINEL_USER` and `REDIS_SENTINEL_PASSWORD` for Sentinel, and `REDIS_USER` and `REDIS_PASSWORD` for
-the data server.
+`REDIS_SENTINEL_URL`, such as `redis://localhost:26379`, for Sentinel, and `REDIS_URL` for the data server.
 
 [Running Sentinel](https://redis.io/docs/latest/operate/oss_and_stack/management/sentinel/)

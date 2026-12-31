@@ -1,5 +1,6 @@
 #pragma once
 
+#include <weave/database/url.hpp>
 #include <weave/tls.hpp>
 #include <weave/postgres/row.hpp>
 #include <weave/postgres/configuration.hpp>
@@ -661,7 +662,7 @@ class Exchange {
 
   explicit Exchange(std::unique_ptr<Impl> impl) noexcept;
   Impl &state() const noexcept;
-  friend class Connection;
+  friend class AdvancedConnection;
 
 public:
   Exchange(Exchange &&other) noexcept;
@@ -730,7 +731,7 @@ class Pipeline {
 
   explicit Pipeline(std::unique_ptr<Impl> impl) noexcept;
   Impl &state() const noexcept;
-  friend class Connection;
+  friend class AdvancedConnection;
 
 public:
   Pipeline(Pipeline &&other) noexcept;
@@ -821,12 +822,16 @@ Task<Connection> connect(Options options, ConnectionReport &report, NoticeHandle
 /// Callback-captured references remain caller-owned; do not access report concurrently while pending.
 Task<Connection> connect(Options options, ConnectionReport &report, NoticeHandler notices, Trace trace);
 
+/// Connect with a URL: co_await pg::connect("postgresql://user:password@host:5432/database"). Copies what it needs
+/// before returning, so a temporary is fine. A missing or invalid URL fails the Task. See Options::parse.
+Task<Connection> connect(db::ConnectionUrl url);
+
 /// Shared immutable cancellation snapshot independent of Connection lifetime.
 /// Requests target the captured backend, not a later reset session; acceptance is not query completion.
 class CancelHandle {
   struct Impl;
   std::shared_ptr<const Impl> impl_;
-  friend class Connection;
+  friend class AdvancedConnection;
 
   explicit CancelHandle(std::shared_ptr<const Impl> impl) noexcept;
 
@@ -843,7 +848,7 @@ public:
 class RowStream {
   struct State;
   std::shared_ptr<State> state_;
-  friend class Connection;
+  friend class AdvancedConnection;
 
   explicit RowStream(std::shared_ptr<State> state) noexcept;
   static Task<db::NextRow<Row>> ended(std::shared_ptr<State> state);
@@ -865,12 +870,10 @@ public:
   bool done() const noexcept;
 };
 
-/// An owned session. Method Tasks borrow this session even before they start;
-/// keep it alive and drain those Tasks before moving or destroying it.
-/// By-value strings/containers are owned by operations; view/span inputs are borrowed unless documented as snapshotted.
-/// Serialize protocol use on compatible execution; independent runtime roots must not race this session.
-/// Dedicated pipeline/COPY APIs provide their documented duplex coordination, not arbitrary concurrent queries.
-class Connection {
+/// Everything a session can do beyond everyday queries: COPY, portals, pipelines, borrowed inputs, SQL errors as
+/// outcomes, observers and session details. Reach it with Connection::advanced(). It is the same session, so
+/// Connection's rules on lifetimes and serialized use apply, and it can't be created, moved or kept separately.
+class AdvancedConnection {
   struct Impl;
   struct NoticeReceiver;
   struct NotificationReceiver;
@@ -881,7 +884,7 @@ class Connection {
     Impl *impl = nullptr;
 
     Borrow() noexcept = default;
-    explicit Borrow(Connection &connection) noexcept;
+    explicit Borrow(const AdvancedConnection &connection) noexcept;
     explicit Borrow(Impl &owner) noexcept;
     Borrow(Borrow &&other) noexcept;
     Borrow(const Borrow &) = delete;
@@ -889,21 +892,9 @@ class Connection {
     void release() noexcept;
   };
 
-  explicit Connection(std::unique_ptr<Impl> impl) noexcept;
+  AdvancedConnection() noexcept;
+  ~AdvancedConnection();
   Impl &state() const noexcept;
-  static Task<Connection> establish(
-    detail::OwnedOptions options,
-    Diagnostic *diagnostic,
-    std::shared_ptr<NoticeReceiver> notices,
-    std::shared_ptr<TraceReceiver> trace,
-    std::shared_ptr<NotificationReceiver> notifications = {},
-    ConnectionReport *report = nullptr);
-  static Task<Connection> establish_reported(
-    detail::OwnedOptions options,
-    ConnectionReport &report,
-    std::shared_ptr<NoticeReceiver> notices,
-    std::shared_ptr<TraceReceiver> trace);
-  static Task<ServerStatus> probe(detail::OwnedOptions options);
   Task<void> reset_impl(
     detail::OwnedOptions options,
     Diagnostic *diagnostic,
@@ -911,6 +902,7 @@ class Connection {
     ConnectionReport *report = nullptr);
   Task<void> reset_reported(detail::OwnedOptions options, ConnectionReport &report, Borrow borrow);
   Task<Exchange> begin_exchange(std::string sql, RowOptions rows, Borrow borrow);
+  friend class Connection;
   friend Task<Connection> connect(Options, NoticeHandler);
   friend Task<Connection> connect(Options, Diagnostic &, NoticeHandler);
   friend Task<Connection> connect(Options, NoticeHandler, Trace);
@@ -926,29 +918,240 @@ class Connection {
   friend class Exchange;
   friend class RowStream;
 
-  template <class F>
-  static Task<void> each_row(Connection &connection, [[maybe_unused]] Borrow borrow, std::string sql, F handler)
-  {
-    struct Cleanup {
-      Connection &connection;
-      bool completed = false;
+public:
+  AdvancedConnection(const AdvancedConnection &) = delete;
 
-      ~Cleanup()
-      {
-        if (!completed) {
-          static_cast<void>(connection.close());
-        }
-      }
-    } cleanup{connection};
+  /// Like query(), with owned SQL and SQL errors returned as outcomes rather than Task failures.
+  Task<std::vector<Outcome>> query_outcomes(std::string sql);
 
-    co_await connection.start_rows(std::move(sql));
-    while (auto row = co_await connection.read_row()) {
-      const auto &columns = connection.row_columns();
-      co_await weave::detail::invoke(handler, std::as_const(columns), *row);
-    }
+  /// Start an exchange owning its SQL; the returned exchange borrows this session until finished.
+  Task<Exchange> exchange(std::string sql, RowOptions rows = {});
 
-    cleanup.completed = true;
-  }
+  /// Like execute(), owning SQL/parameters and returning SQL errors as outcomes.
+  Task<Outcome> execute_outcome(std::string sql, std::vector<Parameter> parameters = {}, Format format = Format::text);
+
+  /// Borrow SQL, the parameter array and each parameter's data without owning input copies.
+  /// Keep that storage alive and unchanged from this call through Task completion, including cancellation cleanup.
+  /// Returned results still own their data; borrowed inputs do not make the entire operation allocation-free.
+  Task<ResultSet> execute_borrowed(
+    std::string_view sql,
+    std::span<const ParameterView> parameters = {},
+    Format format = Format::text);
+
+  /// Like execute_borrowed(), including input lifetimes, but returns SQL errors as outcomes.
+  Task<Outcome> execute_outcome_borrowed(
+    std::string_view sql,
+    std::span<const ParameterView> parameters = {},
+    Format format = Format::text);
+
+  /// Borrow name, SQL and type IDs; keep their storage alive and unchanged
+  /// through Task completion, including cancellation cleanup.
+  Task<void> prepare_borrowed(std::string_view name, std::string_view sql, std::span<const u32> types = {});
+
+  /// Borrow the statement name, parameter array and parameter data through Task completion/cancellation cleanup.
+  /// Returned results own their data; the prepared statement itself belongs to this session.
+  Task<ResultSet> execute_prepared_borrowed(
+    std::string_view name,
+    std::span<const ParameterView> parameters = {},
+    Format format = Format::text);
+
+  /// Like execute_prepared_borrowed(), including input lifetimes, but returns SQL errors as outcomes.
+  Task<Outcome> execute_prepared_outcome_borrowed(
+    std::string_view name,
+    std::span<const ParameterView> parameters = {},
+    Format format = Format::text);
+
+  /// Like execute_prepared(), with owned inputs and SQL errors returned as outcomes.
+  Task<Outcome> execute_prepared_outcome(
+    std::string name,
+    std::vector<Parameter> parameters = {},
+    Format format = Format::text);
+
+  /// Own a prepared statement name and return its parameter/column description.
+  Task<ResultSet> describe(std::string name);
+
+  /// Own a portal name and return its column description.
+  Task<ResultSet> describe_portal(std::string name);
+
+  /// Invoke a PostgreSQL function by OID using the fast-path protocol; owns parameters and returned Value.
+  Task<Value> call_function(u32 function, std::vector<Parameter> parameters = {}, Format format = Format::binary);
+
+  /// Synchronously acquire an exclusive pipeline lease on an idle session; does not perform I/O.
+  Result<Pipeline> pipeline();
+
+  /// Snapshot the selected backend before suspension and request server cancellation separately.
+  /// This is not local I/O cancellation and does not wait for the target query to finish.
+  Task<void> request_cancel();
+
+  /// Synchronously copy a backend cancellation snapshot; it remains independent of later reset/close.
+  Result<CancelHandle> cancel_handle() const;
+
+  /// Own SQL and enter a COPY exchange; subsequent COPY calls must complete before session reuse.
+  Task<CopyFormat> start_copy(std::string sql);
+
+  /// Send one borrowed CopyData payload; keep storage alive unchanged through completion/cancellation.
+  Task<void> write_copy(std::span<const std::byte> data);
+
+  /// Close only the COPY send half; COPY BOTH may still receive and needs end_copy().
+  Task<void> finish_copy_send();
+
+  /// Receive one owned CopyData message; nullopt is receive EOF, an empty vector is an empty message.
+  Task<std::optional<std::vector<std::byte>>> read_copy();
+
+  /// Receive into nonempty borrowed storage, retained through completion/cancellation.
+  /// nullopt is EOF; engaged zero size is an empty message. end_of_message marks the final fragment.
+  Task<std::optional<CopyRead>> read_copy(std::span<std::byte> buffer);
+
+  /// Own an optional COPY failure message, finish sends and drain terminal results before session reuse.
+  Task<ResultSet> end_copy(std::optional<std::string> error = std::nullopt);
+
+  /// Copy the retained terminal COPY result synchronously, when available.
+  Result<ResultSet> copy_result() const;
+
+  /// Copy all retained terminal COPY results in wire order, including replication completion results.
+  Result<Results> copy_results() const;
+
+  /// Own SQL and start single-row streaming; consume read_row() to completion before reusing the session.
+  Task<void> start_rows(std::string sql);
+
+  /// Return the next retained row or nullopt after ReadyForQuery; SQL/transport failures fail the task.
+  Task<db::NextRow<Row>> read_row();
+
+  /// Borrow the active streaming schema; invalidated by session/schema replacement or destruction.
+  const std::vector<Column> &row_columns() const noexcept;
+
+  /// Own name, SQL and parameters to bind a session/transaction-scoped portal; return its description.
+  Task<ResultSet> open_portal(std::string name, std::string sql, std::vector<Parameter> parameters = {});
+
+  /// Own a portal name and fetch a bounded batch; suspended indicates more portal rows remain.
+  Task<ResultSet> fetch(std::string name, u32 rows = 128);
+
+  /// Own the name and close a session-bound portal.
+  Task<void> close_portal(std::string name);
+
+  /// Reconnect using an owned configuration captured before the lazy Task starts.
+  /// reset(options) copies; reset(std::move(options)) transfers. The source Options is not borrowed.
+  Task<void> reset(Options options);
+
+  /// Reset with owned options (copy lvalues, transfer rvalues); diagnostic is borrowed through
+  /// Task completion/cancellation cleanup and must not be accessed concurrently while pending.
+  Task<void> reset(Options options, Diagnostic &diagnostic);
+
+  /// Reset with owned options (copy lvalues, transfer rvalues); report is borrowed through
+  /// Task completion/cancellation cleanup and must not be accessed concurrently while pending.
+  Task<void> reset(Options options, ConnectionReport &report);
+
+  /// Mark the session closed and request local transport cancellation, not a server CancelRequest.
+  /// Pending Tasks must still drain; this does not leave a reusable connected session.
+  Result<void> cancel() noexcept;
+
+  /// Lease/recovery state, not transport health; a failed pipeline retains its lease until released.
+  PipelineStatus pipeline_status() const noexcept;
+
+  /// Selected backend PID, not its cancellation secret.
+  u32 backend_process() const noexcept;
+
+  /// Negotiated wire protocol version.
+  ProtocolVersion protocol_version() const noexcept;
+
+  /// Authentication method used for the selected session.
+  Authentication authentication_method() const noexcept;
+
+  /// Whether transport uses GSS encryption (distinct from GSS authentication).
+  bool gss_encrypted() const noexcept;
+
+  /// Return an owning negotiated-session snapshot without secret credentials.
+  Result<ConnectionInfo> info() const;
+
+  /// Return an owning redacted configuration snapshot without reloading ambient sources.
+  Result<OptionsInfo> configuration() const;
+
+  /// Inspect the tracked client encoding synchronously.
+  Result<Encoding> client_encoding() const noexcept;
+
+  /// Set server client_encoding through protocol I/O and update tracked encoding after success.
+  Task<void> set_client_encoding(Encoding encoding);
+
+  /// Own the username and copy the password view into secret storage before the lazy Task starts.
+  /// Unlike borrowed query inputs, the caller's password buffer need not survive Task execution.
+  Task<std::string> password_verifier(std::string user, std::string_view password, PasswordOptions options = {});
+
+  /// Own the username and snapshot the password view before the lazy Task starts; caller buffers are not retained.
+  Task<ResultSet> change_password(std::string user, std::string_view password, PasswordOptions options = {});
+
+  /// Copy a tracked ParameterStatus value; nullopt is unknown. Name is borrowed only during this call.
+  Result<std::optional<std::string>> parameter(std::string_view name) const;
+
+  /// Quote a literal using tracked session encoding; borrows input only here and owns output.
+  Result<std::string> escape_literal(std::string_view text) const;
+
+  /// Quote an identifier using tracked session encoding; borrows input only here and owns output.
+  Result<std::string> escape_identifier(std::string_view text) const;
+
+  /// Own/replace the inline noexcept notice observer, returning the previous observer.
+  Result<NoticeHandler> on_notice(NoticeHandler handler);
+
+  /// Own/replace the inline noexcept notification observer, returning the previous observer.
+  Result<NotificationHandler> on_notification(NotificationHandler handler);
+
+  /// Own/replace tracing policy and return the old policy; application payload tracing is sensitive.
+  Result<Trace> on_trace(Trace trace);
+
+  /// Register an owned named lifecycle observer; callback references and Event arguments remain borrowed.
+  Result<EventId> on_event(std::string name, EventHandler handler);
+
+  /// Attach registered lifecycle observers to an application result synchronously.
+  Result<void> attach_events(ResultSet &result);
+
+  /// Copy shared application data for a registered lifecycle observer.
+  Result<EventData> event_data(EventId id) const;
+
+  /// Replace application event data synchronously; unknown registrations fail.
+  Result<void> set_event_data(EventId id, EventData data);
+
+  /// Move queued owning notices out and clear the queue; no protocol I/O.
+  std::vector<Diagnostic> take_notices();
+
+  /// Move queued owning notifications out and clear the queue; does not wait for new messages.
+  std::vector<Notification> take_notifications();
+};
+
+/// An owned session. Method Tasks borrow this session even before they start;
+/// keep it alive and drain those Tasks before moving or destroying it.
+/// By-value strings/containers are owned by operations; view/span inputs are borrowed unless documented as snapshotted.
+/// Serialize protocol use on compatible execution; independent runtime roots must not race this session.
+/// Dedicated pipeline/COPY APIs provide their documented duplex coordination, not arbitrary concurrent queries.
+/// Less common operations are on advanced().
+class Connection : private AdvancedConnection {
+  explicit Connection(std::unique_ptr<Impl> impl) noexcept;
+  static Task<Connection> establish(
+    detail::OwnedOptions options,
+    Diagnostic *diagnostic,
+    std::shared_ptr<NoticeReceiver> notices,
+    std::shared_ptr<TraceReceiver> trace,
+    std::shared_ptr<NotificationReceiver> notifications = {},
+    ConnectionReport *report = nullptr);
+  static Task<Connection> establish_reported(
+    detail::OwnedOptions options,
+    ConnectionReport &report,
+    std::shared_ptr<NoticeReceiver> notices,
+    std::shared_ptr<TraceReceiver> trace);
+  static Task<ServerStatus> probe(detail::OwnedOptions options);
+  friend class AdvancedConnection;
+  friend Task<Connection> connect(Options, NoticeHandler);
+  friend Task<Connection> connect(Options, Diagnostic &, NoticeHandler);
+  friend Task<Connection> connect(Options, NoticeHandler, Trace);
+  friend Task<Connection> connect(Options, Diagnostic &, NoticeHandler, Trace);
+  friend Task<Connection> connect(Options, ConnectionReport &, NoticeHandler);
+  friend Task<Connection> connect(Options, ConnectionReport &, NoticeHandler, Trace);
+  friend Task<ServerStatus> ping(Options);
+  friend struct detail::LargeObjectAccess;
+  friend struct detail::PoolAccess;
+  friend struct detail::MigrationAccess;
+  friend struct detail::TransactionAccess;
+  friend class Pipeline;
+  friend class Exchange;
+  friend class RowStream;
 
 public:
   /// Move an idle, unborrowed, non-pooled session; pending method Tasks/leases prohibit movement.
@@ -957,15 +1160,13 @@ public:
   /// Destroy after all borrowers/active operations drain; does not asynchronously finish protocol work.
   ~Connection();
 
+  /// The rest of this session's operations, such as COPY, pipelines and observers. Borrows this Connection.
+  AdvancedConnection &advanced() noexcept;
+  const AdvancedConnection &advanced() const noexcept;
+
   /// Run SQL owned before the lazy Task starts. Lvalue strings copy; std::move(sql) transfers.
   /// Returned results own their data independently of the connection.
   Task<Results> query(std::string sql);
-
-  /// Like query(), with owned SQL and SQL errors returned as outcomes rather than Task failures.
-  Task<std::vector<Outcome>> query_outcomes(std::string sql);
-
-  /// Start an exchange owning its SQL; the returned exchange borrows this session until finished.
-  Task<Exchange> exchange(std::string sql, RowOptions rows = {});
 
   /// Own SQL and parameter data before the lazy Task starts; lvalues copy and rvalues transfer.
   /// Returned results own their data. Use execute_borrowed() to avoid copying caller input storage.
@@ -997,188 +1198,52 @@ public:
   template <class T, class... Args>
   Task<T> scalar(std::string sql, Args &&...args);
 
-  /// Like execute(), owning SQL/parameters and returning SQL errors as outcomes.
-  Task<Outcome> execute_outcome(std::string sql, std::vector<Parameter> parameters = {}, Format format = Format::text);
-
   /// Own name, SQL and type IDs before the lazy Task starts; lvalues copy and rvalues transfer.
   Task<void> prepare(std::string name, std::string sql, std::vector<u32> types = {});
 
-  /// Borrow SQL, the parameter array and each parameter's data without owning input copies.
-  /// Keep that storage alive and unchanged from this call through Task completion, including cancellation cleanup.
-  /// Returned results still own their data; borrowed inputs do not make the entire operation allocation-free.
-  Task<ResultSet> execute_borrowed(
-    std::string_view sql,
-    std::span<const ParameterView> parameters = {},
-    Format format = Format::text);
-  /// Like execute_borrowed(), including input lifetimes, but returns SQL errors as outcomes.
-  Task<Outcome> execute_outcome_borrowed(
-    std::string_view sql,
-    std::span<const ParameterView> parameters = {},
-    Format format = Format::text);
-  /// Borrow name, SQL and type IDs; keep their storage alive and unchanged
-  /// through Task completion, including cancellation cleanup.
-  Task<void> prepare_borrowed(std::string_view name, std::string_view sql, std::span<const u32> types = {});
-  /// Borrow the statement name, parameter array and parameter data through Task completion/cancellation cleanup.
-  /// Returned results own their data; the prepared statement itself belongs to this session.
-  Task<ResultSet> execute_prepared_borrowed(
-    std::string_view name,
-    std::span<const ParameterView> parameters = {},
-    Format format = Format::text);
-  /// Like execute_prepared_borrowed(), including input lifetimes, but returns SQL errors as outcomes.
-  Task<Outcome> execute_prepared_outcome_borrowed(
-    std::string_view name,
-    std::span<const ParameterView> parameters = {},
-    Format format = Format::text);
   /// Own the statement name and parameter data before the lazy Task starts; lvalues copy and rvalues transfer.
   Task<ResultSet> execute_prepared(
     std::string name,
     std::vector<Parameter> parameters = {},
     Format format = Format::text);
-  /// Like execute_prepared(), with owned inputs and SQL errors returned as outcomes.
-  Task<Outcome> execute_prepared_outcome(
-    std::string name,
-    std::vector<Parameter> parameters = {},
-    Format format = Format::text);
-  /// Own a prepared statement name and return its parameter/column description.
-  Task<ResultSet> describe(std::string name);
-  /// Own a portal name and return its column description.
-  Task<ResultSet> describe_portal(std::string name);
+
   /// Own a name and close its session-bound prepared statement.
   Task<void> close_prepared(std::string name);
-  /// Invoke a PostgreSQL function by OID using the fast-path protocol; owns parameters and returned Value.
-  Task<Value> call_function(u32 function, std::vector<Parameter> parameters = {}, Format format = Format::binary);
+
   /// Own all commands and return ordered SQL outcomes; transport/protocol failures fail the task.
   Task<std::vector<Outcome>> batch(std::vector<Command> commands);
-  /// Synchronously acquire an exclusive pipeline lease on an idle session; does not perform I/O.
-  Result<Pipeline> pipeline();
-  /// Snapshot the selected backend before suspension and request server cancellation separately.
-  /// This is not local I/O cancellation and does not wait for the target query to finish.
-  Task<void> request_cancel();
-  /// Synchronously copy a backend cancellation snapshot; it remains independent of later reset/close.
-  Result<CancelHandle> cancel_handle() const;
-  /// Own SQL and enter a COPY exchange; subsequent COPY calls must complete before session reuse.
-  Task<CopyFormat> start_copy(std::string sql);
-  /// Send one borrowed CopyData payload; keep storage alive unchanged through completion/cancellation.
-  Task<void> write_copy(std::span<const std::byte> data);
-  /// Close only the COPY send half; COPY BOTH may still receive and needs end_copy().
-  Task<void> finish_copy_send();
-  /// Receive one owned CopyData message; nullopt is receive EOF, an empty vector is an empty message.
-  Task<std::optional<std::vector<std::byte>>> read_copy();
-  /// Receive into nonempty borrowed storage, retained through completion/cancellation.
-  /// nullopt is EOF; engaged zero size is an empty message. end_of_message marks the final fragment.
-  Task<std::optional<CopyRead>> read_copy(std::span<std::byte> buffer);
-  /// Own an optional COPY failure message, finish sends and drain terminal results before session reuse.
-  Task<ResultSet> end_copy(std::optional<std::string> error = std::nullopt);
-  /// Copy the retained terminal COPY result synchronously, when available.
-  Result<ResultSet> copy_result() const;
-  /// Copy all retained terminal COPY results in wire order, including replication completion results.
-  Result<Results> copy_results() const;
+
   /// Own SQL and parameters, start one statement and return its rows as a RowStream. SQL errors found
   /// before the first row fail this Task. The session is busy until the stream ends.
   Task<RowStream> stream(std::string sql, std::vector<Parameter> parameters = {});
+
   /// Start a stream with values in order for $1, $2 and so on. Include <weave/postgres.hpp>.
   template <class... Args>
     requires(sizeof...(Args) > 0 && (detail::Bindable<Args> && ...))
   Task<RowStream> stream(std::string sql, Args &&...args);
-  /// Own SQL and start single-row streaming; consume read_row() to completion before reusing the session.
-  Task<void> start_rows(std::string sql);
-  /// Return the next retained row or nullopt after ReadyForQuery; SQL/transport failures fail the task.
-  Task<db::NextRow<Row>> read_row();
-  /// Borrow the active streaming schema; invalidated by session/schema replacement or destruction.
-  const std::vector<Column> &row_columns() const noexcept;
-  /// Own name, SQL and parameters to bind a session/transaction-scoped portal; return its description.
-  Task<ResultSet> open_portal(std::string name, std::string sql, std::vector<Parameter> parameters = {});
-  /// Own a portal name and fetch a bounded batch; suspended indicates more portal rows remain.
-  Task<ResultSet> fetch(std::string name, u32 rows = 128);
-  /// Own the name and close a session-bound portal.
-  Task<void> close_portal(std::string name);
+
   /// Wait for an owning LISTEN/NOTIFY event; session must not have a competing protocol reader.
   Task<Notification> wait_notification();
+
   /// Gracefully send Terminate and close the session; unlike close(), may perform network I/O.
   Task<void> disconnect();
-  /// Reconnect using an owned configuration captured before the lazy Task starts.
-  /// reset(options) copies; reset(std::move(options)) transfers. The source Options is not borrowed.
-  Task<void> reset(Options options);
-
-  /// Reset with owned options (copy lvalues, transfer rvalues); diagnostic is borrowed through
-  /// Task completion/cancellation cleanup and must not be accessed concurrently while pending.
-  Task<void> reset(Options options, Diagnostic &diagnostic);
-
-  /// Reset with owned options (copy lvalues, transfer rvalues); report is borrowed through
-  /// Task completion/cancellation cleanup and must not be accessed concurrently while pending.
-  Task<void> reset(Options options, ConnectionReport &report);
-
-  /// Own SQL/callback and await each (columns, Row&) -> Task<void> invocation before reading again.
-  /// Callback arguments are borrowed through that invocation only; failure/early exit closes the session.
-  template <class F>
-    requires std::same_as<std::invoke_result_t<F &, const std::vector<Column> &, Row &>, Task<void>>
-  Task<void> for_each_row(std::string sql, F handler)
-  {
-    return each_row(*this, Borrow{*this}, std::move(sql), std::move(handler));
-  }
 
   /// Abort transport synchronously; active protocol work or observer re-entry can return busy.
   /// Deferred Tasks/leases still borrow this Connection and must drain before destruction.
   Result<void> close() noexcept;
-  /// Mark the session closed and request local transport cancellation, not a server CancelRequest.
-  /// Pending Tasks must still drain; this does not leave a reusable connected session.
-  Result<void> cancel() noexcept;
+
   /// Whether the session is locally open; not a liveness probe of the peer.
   bool open() const noexcept;
+
   /// Synchronous serialized inspection, including callbacks; closed/moved sessions report unknown.
   Transaction transaction() const noexcept;
-  /// Lease/recovery state, not transport health; a failed pipeline retains its lease until released.
-  PipelineStatus pipeline_status() const noexcept;
-  /// Selected backend PID, not its cancellation secret.
-  u32 backend_process() const noexcept;
-  /// Negotiated wire protocol version.
-  ProtocolVersion protocol_version() const noexcept;
-  /// Authentication method used for the selected session.
-  Authentication authentication_method() const noexcept;
-  /// Whether transport uses GSS encryption (distinct from GSS authentication).
-  bool gss_encrypted() const noexcept;
-  /// Return an owning negotiated-session snapshot without secret credentials.
-  Result<ConnectionInfo> info() const;
-  /// Return an owning redacted configuration snapshot without reloading ambient sources.
-  Result<OptionsInfo> configuration() const;
-  /// Inspect the tracked client encoding synchronously.
-  Result<Encoding> client_encoding() const noexcept;
-  /// Set server client_encoding through protocol I/O and update tracked encoding after success.
-  Task<void> set_client_encoding(Encoding encoding);
-  /// Own the username and copy the password view into secret storage before the lazy Task starts.
-  /// Unlike borrowed query inputs, the caller's password buffer need not survive Task execution.
-  Task<std::string> password_verifier(std::string user, std::string_view password, PasswordOptions options = {});
-  /// Own the username and snapshot the password view before the lazy Task starts; caller buffers are not retained.
-  Task<ResultSet> change_password(std::string user, std::string_view password, PasswordOptions options = {});
-  /// Copy a tracked ParameterStatus value; nullopt is unknown. Name is borrowed only during this call.
-  Result<std::optional<std::string>> parameter(std::string_view name) const;
-  /// Quote a literal using tracked session encoding; borrows input only here and owns output.
-  Result<std::string> escape_literal(std::string_view text) const;
-  /// Quote an identifier using tracked session encoding; borrows input only here and owns output.
-  Result<std::string> escape_identifier(std::string_view text) const;
+
   /// Copy the last retained server diagnostic; client/native errors may have no server fields.
   Diagnostic last_error() const;
+
   /// Copy the last error-code/diagnostic pair; no previous failure yields a zero-code/empty pair.
   /// Conflicting pending use or a moved-from session returns busy/closed instead.
   Result<Failure> last_failure() const;
-  /// Own/replace the inline noexcept notice observer, returning the previous observer.
-  Result<NoticeHandler> on_notice(NoticeHandler handler);
-  /// Own/replace the inline noexcept notification observer, returning the previous observer.
-  Result<NotificationHandler> on_notification(NotificationHandler handler);
-  /// Own/replace tracing policy and return the old policy; application payload tracing is sensitive.
-  Result<Trace> on_trace(Trace trace);
-  /// Register an owned named lifecycle observer; callback references and Event arguments remain borrowed.
-  Result<EventId> on_event(std::string name, EventHandler handler);
-  /// Attach registered lifecycle observers to an application result synchronously.
-  Result<void> attach_events(ResultSet &result);
-  /// Copy shared application data for a registered lifecycle observer.
-  Result<EventData> event_data(EventId id) const;
-  /// Replace application event data synchronously; unknown registrations fail.
-  Result<void> set_event_data(EventId id, EventData data);
-  /// Move queued owning notices out and clear the queue; no protocol I/O.
-  std::vector<Diagnostic> take_notices();
-  /// Move queued owning notifications out and clear the queue; does not wait for new messages.
-  std::vector<Notification> take_notifications();
 };
 
 } // namespace weave::pg

@@ -37,10 +37,13 @@ These rules apply everywhere. **Before changing an area below, read its own rule
   - `co_await fail(error)` fails the Task.
   - `co_await unwrap(result)` takes the value or fails the Task. It never suspends on success, and is the
     only explicit Result adapter.
+  - `co_return result` in a Task that returns a value takes the value or fails the Task.
   - `co_await row["id"].unwrap_as<int>()` is `unwrap(as<int>())` for database values, fields and rows.
 - `report_error(result)` prints a failed Result's error and returns 1. Don't pass `result.error()`.
 - `WEAVE_LOG_*` uses `std::format` syntax. Pass values as they are, including a `std::error_code`: no casts,
   `.c_str()` or `.message()`.
+- A failing HTTP handler answers 500, or the status in `http::status_error`, without the reason. Never send an error's
+  text to the client. A broken body read or cancellation still ends the connection or stream.
 - Prefer `unwrap` and `unwrap_as` in examples and docs over a check followed by `fail()`.
 - Contracts that application code can break use `require(condition, reason)`, naming the misuse in plain
   words. Never put payloads, SQL, credentials or endpoints in a reason.

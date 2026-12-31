@@ -267,7 +267,7 @@ static weave::Task<void> stream_client(weave::u16 port, StreamCase configuration
   options.limits.result_bytes = configuration.result_bytes;
   options.limits.pipeline_commands = configuration.capacity;
   auto connection = co_await pg::connect(options);
-  auto pipeline = connection.pipeline();
+  auto pipeline = connection.advanced().pipeline();
   REQUIRE(pipeline);
   REQUIRE(pipeline->execute({"SELECT 1"}, {.chunk_rows = configuration.chunk_rows}));
   bool sql_error = configuration.mode == StreamMode::sql_error || configuration.mode == StreamMode::partial_error;
@@ -374,7 +374,7 @@ static weave::Task<void> abandoned_pipeline(weave::u16 port)
   options.limits.result_bytes = 16384;
   auto connection = co_await pg::connect(options);
   {
-    auto pipeline = connection.pipeline();
+    auto pipeline = connection.advanced().pipeline();
     REQUIRE(pipeline);
     REQUIRE(pipeline->execute({"SELECT 1"}));
     REQUIRE(pipeline->sync());

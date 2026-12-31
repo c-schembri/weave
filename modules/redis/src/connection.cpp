@@ -1,4 +1,5 @@
 #include <weave/redis/connection.hpp>
+#include <weave/database/detail/url.hpp>
 #include <weave/tls.hpp>
 #include <weave/timer.hpp>
 #include <weave/scope.hpp>
@@ -619,6 +620,39 @@ Task<Connection> Connection::establish(Options options, ConnectPhase *phase)
   co_return Connection{std::move(impl)};
 }
 
+Result<Options> Options::parse(std::string_view url)
+{
+  const auto invalid = std::unexpected(make_error_code(ClientError::invalid_options));
+  db::detail::UrlParts parts;
+  if (!db::detail::parse_url(url, parts) || (parts.scheme != "redis" && parts.scheme != "rediss")) {
+    return invalid;
+  }
+
+  Options options;
+  options.host = parts.host;
+  options.port = parts.port.value_or(options.port);
+  options.user = parts.user;
+  options.plaintext = parts.scheme == "redis";
+  if (parts.password) {
+    options.password = Password(std::string_view(*parts.password));
+  }
+  if (!parts.path.empty()) {
+    if (weave::detail::parse_number(parts.path, options.database) != std::errc{}) {
+      return invalid;
+    }
+  }
+
+  bool chosen = false;
+  for (const auto &[name, value] : parts.options) {
+    if (name != "protocol" || chosen || (value != "2" && value != "3")) {
+      return invalid;
+    }
+    chosen = true;
+    options.protocol = value == "3" ? Protocol::resp3 : Protocol::resp2;
+  }
+  return options;
+}
+
 Task<Connection> connect(Options options)
 {
   const auto deadline = options.connect_timeout;
@@ -626,6 +660,15 @@ Task<Connection> connect(Options options)
     return Connection::establish(std::move(options));
   }
   return timeout(deadline, Connection::establish(std::move(options)));
+}
+
+Task<Connection> connect(db::ConnectionUrl url)
+{
+  auto options = Options::parse(url.text());
+  if (!options) {
+    return db::detail::failed<Connection>(options.error());
+  }
+  return connect(std::move(*options));
 }
 
 template <class T>

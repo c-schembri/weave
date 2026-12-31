@@ -58,7 +58,7 @@ static weave::Task<void> receive(pg::Exchange &exchange)
 static weave::Task<void> probe(pg::Options options, std::string mode)
 {
   auto connection = co_await pg::connect(options);
-  auto exchange = co_await connection.exchange("probe");
+  auto exchange = co_await connection.advanced().exchange("probe");
   if (mode == "abandon") {
     auto event = co_await exchange.next();
     co_await check(event && std::holds_alternative<pg::CopyFormat>(*event));

@@ -71,14 +71,14 @@ static pg::Trace observe(std::shared_ptr<Observer> state)
 static weave::Task<void> send_copy(pg::Connection &connection)
 {
   std::vector<std::byte> data(128 * 1024, std::byte{'y'});
-  co_await weave::when_all(connection.write_copy(data), connection.write_copy(data));
-  co_await connection.finish_copy_send();
+  co_await weave::when_all(connection.advanced().write_copy(data), connection.advanced().write_copy(data));
+  co_await connection.advanced().finish_copy_send();
 }
 
 static weave::Task<void> read_copy(pg::Connection &connection)
 {
   std::size_t size = 0;
-  while (auto data = co_await connection.read_copy()) {
+  while (auto data = co_await connection.advanced().read_copy()) {
     check(data->front() == std::byte{'x'}, "COPY data preserved");
     size += data->size();
   }
@@ -94,15 +94,15 @@ static weave::Task<void> asynchronous(pg::Options options)
 
   auto failed_options = options;
   failed_options.user = "bad";
-  auto failed = co_await weave::as_result(connection.reset(std::move(failed_options)));
+  auto failed = co_await weave::as_result(connection.advanced().reset(std::move(failed_options)));
   check(!failed && pg::sqlstate(failed.error()) == "28P01" && !connection.open(), "Failed reset is terminal");
   check(state->startup == 2 && released == 0, "Failed reset retains observer");
-  co_await connection.reset(options);
+  co_await connection.advanced().reset(options);
   check(state->startup == 3 && state->backend['K'] == 2, "Successful reset reuses observer");
 
-  auto pipeline = connection.pipeline();
+  auto pipeline = connection.advanced().pipeline();
   check(bool(pipeline), "Pipeline lease");
-  auto rejected = connection.on_trace({});
+  auto rejected = connection.advanced().on_trace({});
   check(!rejected && rejected.error() == pg::Error::busy, "Pipeline owns registration");
   for (unsigned index = 0; index < 32; ++index) {
     check(bool(pipeline->execute({"SELECT 1"})), "Queue extended command");
@@ -121,26 +121,26 @@ static weave::Task<void> asynchronous(pg::Options options)
   }
   check(state->frontend['S'] == 1 && state->backend['C'] == 32, "Correlated protocol barriers");
 
-  auto copy = co_await connection.start_copy("COPY BOTH");
+  auto copy = co_await connection.advanced().start_copy("COPY BOTH");
   check(copy.direction == pg::CopyDirection::both, "Duplex COPY");
   co_await weave::when_all(send_copy(connection), read_copy(connection));
-  co_await connection.end_copy();
+  co_await connection.advanced().end_copy();
   check(state->frontend['d'] == 2 && state->backend['d'] == 2, "Independent COPY directions traced");
   check(state->frontend['c'] == 1 && state->backend['c'] == 1, "Independent completion frames");
 
-  auto invalid = connection.on_trace({.payload_bytes = 16 * 1024 * 1024 + 1});
+  auto invalid = connection.advanced().on_trace({.payload_bytes = 16 * 1024 * 1024 + 1});
   check(!invalid && invalid.error() == std::errc::invalid_argument, "Invalid payload bound leaves registration");
   const auto before = state->backend['C'];
   auto malformed = co_await weave::as_result(connection.query("MALFORMED"));
   check(!malformed && malformed.error() == pg::Error::protocol, "Malformed wire length rejected");
   check(state->backend['C'] == before, "Incomplete invalid frames never traced");
-  co_await connection.reset(options);
+  co_await connection.advanced().reset(options);
 
   auto cancellation = co_await weave::as_result(weave::timeout(20ms, connection.query("CANCEL")));
   check(!cancellation && cancellation.error() == std::errc::timed_out && !connection.open(), "Cancellation drains");
   check(state->frontend['Q'] == 3, "COPY, malformed and cancelled writes submitted exactly once");
   check(state->disclosed > 150, "Application content opt-in actually delivers frames");
-  auto saved = connection.on_trace({});
+  auto saved = connection.advanced().on_trace({});
   check(saved && saved->handler, "Return owning callback");
   state.reset();
   check(released == 0, "Previous registration retains owner");
@@ -156,7 +156,7 @@ static void blocking(pg::Options options)
     check(message.redacted && message.payload.data() == nullptr, "Blocking defaults to metadata only");
   }});
   check(bool(connection) && frames == 6, "Blocking observes full startup");
-  auto pipeline = connection->pipeline();
+  auto pipeline = connection->advanced().pipeline();
   check(bool(pipeline), "Blocking pipeline");
   check(bool(pipeline->execute({"SELECT 1"})) && bool(pipeline->sync()), "Blocking enqueue");
   check(bool(pipeline->flush()), "Blocking duplex flush");
@@ -170,9 +170,9 @@ static void blocking(pg::Options options)
     ++count;
   }
   check(count == 2 && bool(pipeline->finish()), "Blocking drain");
-  check(frames > 12 && bool(connection->reset(options)), "Blocking trace reset");
+  check(frames > 12 && bool(connection->advanced().reset(options)), "Blocking trace reset");
   unsigned zero = 0;
-  auto previous = connection->on_trace(
+  auto previous = connection->advanced().on_trace(
     {.handler =
         [&zero](const auto &message) noexcept {
           ++zero;
@@ -183,7 +183,9 @@ static void blocking(pg::Options options)
       .payload_bytes = 0});
   check(previous && previous->handler, "Blocking owning save");
   check(bool(connection->query("SELECT 1")) && zero == 3, "Blocking application zero cap");
-  check(bool(connection->on_trace({})) && bool(connection->disconnect()), "Blocking disable before terminate");
+  check(
+    bool(connection->advanced().on_trace({})) && bool(connection->disconnect()),
+    "Blocking disable before terminate");
 }
 
 int main(int argc, char **argv)
